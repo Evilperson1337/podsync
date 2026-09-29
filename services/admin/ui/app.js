@@ -131,7 +131,14 @@ function feedRow(feed) {
       feed.next_run ? el("div", { class: "muted small", text: "Next " + relative(feed.next_run), title: exact(feed.next_run) }) : null,
     ]),
     el("td", {}, [lastRun(feed)]),
-    el("td", {}, [episodeChips(feed.episodes || {})]),
+    el("td", {}, [
+      episodeChips(feed.episodes || {}),
+      feed.premium_skipped ? el("div", { class: "chips" }, [el("span", {
+        class: "chip warn",
+        text: `${feed.premium_skipped} need Premium`,
+        title: "Premium episodes are skipped until a Rumble session with Premium access is configured",
+      })]) : null,
+    ]),
     el("td", {}, [abs]),
     el("td", {}, [updateNowButton(feed.id)]),
   ]);
@@ -158,6 +165,43 @@ function updateNowButton(feedID) {
   return button;
 }
 
+// Rumble session states from the server, mapped to a label and a notice tone.
+const RUMBLE_SESSION = {
+  entitled: ["Premium access confirmed", "ok"],
+  unchecked: ["Not checked yet", ""],
+  none: ["No session configured", ""],
+  no_premium: ["No Premium access", "warn"],
+  expired: ["Session expired", "warn"],
+  error: ["Cookies file unusable", "error"],
+};
+
+function renderRumbleSession(session) {
+  const box = document.getElementById("rumble-session");
+  if (!session) {
+    box.hidden = true;
+    return;
+  }
+  const [label, tone] = RUMBLE_SESSION[session.state] || [session.state, ""];
+  const details = [];
+  if (session.cookies_file) details.push(session.cookies_file);
+  if (session.state !== "none" && session.state !== "error") {
+    details.push(`${session.cookies} rumble.com cookie${session.cookies === 1 ? "" : "s"}` +
+      (session.expired_cookies ? ` (${session.expired_cookies} expired)` : ""));
+  }
+  if (session.earliest_expiry) details.push("earliest expiry " + relative(session.earliest_expiry));
+  if (session.last_check_at) details.push(`last checked ${relative(session.last_check_at)} by ${session.last_check_feed}`);
+
+  box.className = `notice session ${tone}`.trim();
+  // replaceChildren would render a null argument as the text "null", so drop absent parts first.
+  box.replaceChildren(...[
+    el("div", { class: "notice-title" }, ["Rumble session: ", el("span", { class: `state ${tone === "ok" ? "ok" : tone ? "bad" : "idle"}`, text: label })]),
+    el("div", { text: session.message }),
+    details.length ? el("div", { class: "muted small", text: details.join(" · "), title: session.earliest_expiry ? "Earliest expiry: " + exact(session.earliest_expiry) : "" }) : null,
+    session.insecure_permissions ? el("div", { class: "warn-text small", text: "The cookies file is readable by other users. It holds a login session: restrict it with chmod 600." }) : null,
+  ].filter(Boolean));
+  box.hidden = false;
+}
+
 function stat(value, label) {
   return el("div", { class: "stat" }, [el("div", { class: "value", text: String(value) }), el("div", { class: "label", text: label })]);
 }
@@ -179,6 +223,7 @@ function renderStatus(status) {
   table.tBodies[0].replaceChildren(...feeds.map(feedRow));
   table.hidden = feeds.length === 0;
   document.getElementById("feeds-empty").hidden = feeds.length !== 0;
+  renderRumbleSession(status.rumble);
   if (status.config_path) document.getElementById("config-path").textContent = status.config_path;
   document.getElementById("updated").textContent = "Updated " + new Date(status.generated_at).toLocaleTimeString();
 }
@@ -270,10 +315,70 @@ function showView(name) {
   if (name === "history" && window.PodsyncEditor) window.PodsyncEditor.showHistory();
 }
 
+// saveSetup applies the first-run form through the same config API the editor uses. Feeds and the
+// Rumble session take effect as soon as the file is saved; the new admin password after a restart.
+async function saveSetup(event) {
+  event.preventDefault();
+  const box = document.getElementById("setup-message");
+  const show = (tone, text, items) => {
+    box.className = `notice ${tone}`;
+    box.replaceChildren(...[
+      el("div", { text }),
+      items && items.length ? el("ul", {}, items.map((item) => el("li", { text: item }))) : null,
+    ].filter(Boolean));
+    box.hidden = false;
+  };
+
+  const password = document.getElementById("setup-password").value;
+  if (password !== document.getElementById("setup-password-repeat").value) {
+    show("error", "The admin passwords do not match.");
+    return;
+  }
+  let loaded;
+  try {
+    loaded = await api("api/config");
+  } catch (err) {
+    show("error", "Could not load the configuration: " + err.message);
+    return;
+  }
+  const doc = loaded.document;
+  doc.feeds = doc.feeds || {};
+  doc.feeds[document.getElementById("setup-feed-id").value.trim()] = {
+    url: document.getElementById("setup-feed-url").value.trim(),
+    format: document.getElementById("setup-format").value,
+  };
+  const cookies = document.getElementById("setup-rumble-cookies").value.trim();
+  if (cookies) {
+    doc.providers = doc.providers || {};
+    doc.providers.rumble = Object.assign({}, doc.providers.rumble, { cookies_file: cookies });
+  }
+  const hashResponse = await apiSend("POST", "api/password-hash", { password });
+  if (!hashResponse.ok) {
+    show("error", (hashResponse.data && hashResponse.data.error) || "Could not create the admin password.");
+    return;
+  }
+  doc.admin = doc.admin || {};
+  doc.admin.password_hash = hashResponse.data.hash;
+
+  // Save against the version this form was built from, so a concurrent edit is reported, not lost.
+  const response = await apiSend("PUT", "api/config", { document: doc, version: loaded.version });
+  if (!response.ok) {
+    const issues = (response.data && response.data.validation && response.data.validation.errors) || [];
+    show("error", (response.data && response.data.error) || `Setup could not be saved (HTTP ${response.status}).`,
+      issues.map((issue) => (issue.path && issue.path.length ? issue.path.join(".") + ": " : "") + issue.message));
+    return;
+  }
+  show("ok", "Setup saved. The feed is added now and its first update starts right away. Restart Podsync when convenient to switch to your new admin password.");
+  loadStatus();
+}
+
 async function loadIdentity() {
   try {
     const me = await api("api/me");
     document.getElementById("who").textContent = `${me.user} · ${me.auth_mode} auth · ${me.version}`;
+    document.getElementById("setup-banner").hidden = !me.setup;
+    for (const node of document.querySelectorAll("[data-requires-setup]")) node.hidden = !me.setup;
+    if (me.setup) showView("setup");
     // With the editor available, it replaces the read-only settings reference.
     for (const tab of document.querySelectorAll("[data-requires-editor]")) tab.hidden = !me.editable;
     for (const tab of document.querySelectorAll("[data-read-only]")) tab.hidden = me.editable;
@@ -284,7 +389,14 @@ async function loadIdentity() {
 
 document.addEventListener("DOMContentLoaded", () => {
   for (const tab of document.querySelectorAll(".tab")) tab.addEventListener("click", () => showView(tab.dataset.view));
+  for (const link of document.querySelectorAll("[data-open-view]")) {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      showView(link.dataset.openView);
+    });
+  }
   document.getElementById("refresh").addEventListener("click", loadStatus);
+  document.getElementById("setup-form").addEventListener("submit", saveSetup);
   loadIdentity();
   loadStatus();
   setInterval(() => { if (!document.hidden) loadStatus(); }, REFRESH_MS);

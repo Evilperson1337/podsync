@@ -21,13 +21,15 @@ import (
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
 
+	"github.com/mxpv/podsync/internal/cookiefile"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/pkg/ytdl"
 )
 
 const (
 	rumbleBaseURL          = "https://rumble.com"
-	rumbleUserAgent        = "PodsyncRumble/1.0 (+https://github.com/mxpv/podsync)"
+	rumbleUserAgent        = ytdl.RumbleUserAgent
 	rumbleRateLimit        = 500 * time.Millisecond
 	rumbleRequestJitterMin = 100 * time.Millisecond
 	rumbleRequestJitterMax = 500 * time.Millisecond
@@ -45,6 +47,8 @@ type rumbleCacheEntry struct {
 type rumbleItem struct {
 	episode *model.Episode
 	status  string
+	// viewerPremium is the page's per-viewer has_access_to_premium flag; false when absent.
+	viewerPremium bool
 }
 
 type rumbleGridPayload struct {
@@ -63,31 +67,76 @@ type rumbleGridItem struct {
 	LivestreamStatus json.RawMessage `json:"livestream_status"`
 	LiveStreamedOn   string          `json:"live_streamed_on"`
 	PermalinkID      string          `json:"permalink_id"`
+	// Availability is "premium" for Rumble Premium content and null for public content.
+	Availability *string `json:"availability"`
+	// HasAccessToPremium describes the viewer, not the item: true only when the request carried a
+	// session entitled to Premium content.
+	HasAccessToPremium bool `json:"has_access_to_premium"`
 }
 
+// RumbleBuilder scrapes Rumble's public HTML pages, since Rumble has no public API. It caches
+// parsed video listings per channel to reduce repeated scraping load within a single process
+// lifetime.
 type RumbleBuilder struct {
 	client     *http.Client
 	cache      map[string]rumbleCacheEntry
 	cacheLock  sync.RWMutex
 	clientSeed *rand.Rand
+	// authenticated is true when requests carry a Rumble session from a cookie file.
+	authenticated bool
 }
 
 var (
 	rumbleLimiterLock sync.Mutex
 	rumbleLastRequest time.Time
+
+	rumbleGUIDPattern = regexp.MustCompile(`/v([a-z0-9]+)`)
 )
 
-func NewRumbleBuilder(_key string) (*RumbleBuilder, error) {
+// NewRumbleBuilder creates a RumbleBuilder. When cookiesFile names a Netscape cookie file, listing
+// requests carry its unexpired rumble.com cookies, so Rumble reports whether the session is entitled
+// to Premium content (see model.Feed.ViewerPremiumAccess). The file is read here, on every build,
+// so a replaced file takes effect without a restart. An unusable file is logged and the builder
+// continues anonymously: Premium episodes are then skipped rather than the whole feed failing.
+func NewRumbleBuilder(cookiesFile string) (*RumbleBuilder, error) {
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 	}
-	return &RumbleBuilder{
+	b := &RumbleBuilder{
 		client:     &http.Client{Timeout: 15 * time.Second, Transport: transport},
 		cache:      make(map[string]rumbleCacheEntry),
 		clientSeed: rand.New(rand.NewSource(time.Now().UnixNano())),
-	}, nil
+	}
+	if strings.TrimSpace(cookiesFile) != "" {
+		b.attachSession(cookiesFile)
+	}
+	return b, nil
 }
 
+// attachSession loads the session cookies into the client. Cookie values are never logged.
+func (r *RumbleBuilder) attachSession(cookiesFile string) {
+	logger := log.WithFields(log.Fields{"provider": "rumble", "cookies_file": cookiesFile})
+	entries, err := cookiefile.LoadFile(cookiesFile)
+	if err != nil {
+		logger.WithError(err).Warn("rumble cookies file is unusable; continuing without a Rumble session")
+		return
+	}
+	selected, expired := cookiefile.Select(entries, time.Now(), "rumble.com")
+	if len(selected) == 0 {
+		logger.WithField("expired", expired).Warn("rumble cookies file has no unexpired rumble.com cookies; continuing without a Rumble session")
+		return
+	}
+	jar, err := cookiefile.NewJar(selected)
+	if err != nil {
+		logger.WithError(err).Warn("failed to build rumble cookie jar; continuing without a Rumble session")
+		return
+	}
+	r.client.Jar = jar
+	r.authenticated = true
+	logger.WithFields(log.Fields{"cookies": len(selected), "expired": expired}).Debug("loaded rumble session cookies")
+}
+
+// Build implements Builder by scraping cfg.URL's Rumble channel/user page for its video listing.
 func (r *RumbleBuilder) Build(ctx context.Context, cfg *feed.Config) (*model.Feed, error) {
 	info, err := ParseURL(cfg.URL)
 	if err != nil {
@@ -111,7 +160,7 @@ func (r *RumbleBuilder) Build(ctx context.Context, cfg *feed.Config) (*model.Fee
 
 	feedURL, fallbackURL := rumbleChannelURL(info.ItemID, info.LinkType)
 	known := r.cachedGUIDs(r.cacheKey(info.ItemID, info.LinkType))
-	items, usedURL, err := r.fetchWithFallback(ctx, feedURL, fallbackURL, info.LinkType, feedModel.PageSize, known, logger)
+	items, viewerPremium, usedURL, err := r.fetchWithFallback(ctx, feedURL, fallbackURL, info.LinkType, feedModel.PageSize, known, logger)
 	if err != nil {
 		cacheKey := r.cacheKey(info.ItemID, info.LinkType)
 		if cached, stale, ok := r.getCached(cacheKey); ok {
@@ -134,6 +183,17 @@ func (r *RumbleBuilder) Build(ctx context.Context, cfg *feed.Config) (*model.Fee
 	items = r.dedupeWithOtherFeed(info.ItemID, info.LinkType, items, logger)
 	feedModel.ItemURL = usedURL
 	feedModel.Episodes = items
+	feedModel.ViewerPremiumAccess = viewerPremium
+	feedModel.SessionAttached = r.authenticated
+	if r.authenticated && len(items) > 0 {
+		if viewerPremium {
+			logger.Debug("rumble session is entitled to premium content")
+		} else {
+			// A session that no longer works still gets normal pages, just rendered anonymously, so
+			// this is the only sign that it has expired.
+			logger.Warn("rumble session is configured but Rumble reports no premium access: the session may have expired or the account has no Premium; premium episodes will be skipped")
+		}
+	}
 	feedModel.Title = fmt.Sprintf("Rumble %s", info.ItemID)
 	feedModel.Author = info.ItemID
 	if len(items) > 0 {
@@ -172,25 +232,28 @@ func (r *RumbleBuilder) fetchWithFallback(
 	pageSize int,
 	known map[string]struct{},
 	logger log.FieldLogger,
-) ([]*model.Episode, string, error) {
-	items, err := r.scrapeListing(ctx, primary, linkType, pageSize, known, logger)
+) ([]*model.Episode, bool, string, error) {
+	items, viewerPremium, err := r.scrapeListing(ctx, primary, linkType, pageSize, known, logger)
 	if err == nil && len(items) > 0 {
-		return items, primary, nil
+		return items, viewerPremium, primary, nil
 	}
 	logger.WithError(err).Warn("rumble primary listing failed, trying fallback")
 
-	items, fallbackErr := r.scrapeListing(ctx, fallback, linkType, pageSize, known, logger)
+	items, viewerPremium, fallbackErr := r.scrapeListing(ctx, fallback, linkType, pageSize, known, logger)
 	if fallbackErr != nil {
 		if err != nil {
-			return nil, fallback, errors.Wrapf(fallbackErr, "fallback failed after primary error: %v", err)
+			return nil, false, fallback, errors.Wrapf(fallbackErr, "fallback failed after primary error: %v", err)
 		}
-		return nil, fallback, fallbackErr
+		return nil, false, fallback, fallbackErr
 	}
-	return items, fallback, nil
+	return items, viewerPremium, fallback, nil
 }
 
-func (r *RumbleBuilder) scrapeListing(ctx context.Context, startURL string, linkType model.Type, pageSize int, known map[string]struct{}, logger log.FieldLogger) ([]*model.Episode, error) {
+// scrapeListing collects up to pageSize episodes from startURL and the pages after it. The bool
+// reports whether any listed item said the viewer has Premium access.
+func (r *RumbleBuilder) scrapeListing(ctx context.Context, startURL string, linkType model.Type, pageSize int, known map[string]struct{}, logger log.FieldLogger) ([]*model.Episode, bool, error) {
 	items := make([]*model.Episode, 0, pageSize)
+	viewerPremium := false
 	seen := make(map[string]struct{})
 	visited := make(map[string]struct{})
 	current := startURL
@@ -206,23 +269,24 @@ func (r *RumbleBuilder) scrapeListing(ctx context.Context, startURL string, link
 
 		html, err := r.fetchHTML(ctx, current)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 
 		doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
 		if err != nil {
-			return nil, errors.Wrap(err, "failed to parse rumble html")
+			return nil, false, errors.Wrap(err, "failed to parse rumble html")
 		}
 
 		pageItems, nextURL, parseErr := r.parseListing(doc, current, linkType, logger)
 		if parseErr != nil {
-			return nil, parseErr
+			return nil, false, parseErr
 		}
 
 		for _, item := range pageItems {
 			if item.episode == nil || item.episode.ID == "" {
 				continue
 			}
+			viewerPremium = viewerPremium || item.viewerPremium
 			logger.WithFields(log.Fields{
 				"guid":     item.episode.ID,
 				"title":    item.episode.Title,
@@ -236,13 +300,13 @@ func (r *RumbleBuilder) scrapeListing(ctx context.Context, startURL string, link
 			}
 			if _, ok := known[item.episode.ID]; ok {
 				logger.WithField("guid", item.episode.ID).Debug("rumble known guid encountered, stopping pagination")
-				return items, nil
+				return items, viewerPremium, nil
 			}
 			seen[item.episode.ID] = struct{}{}
 			items = append(items, item.episode)
 			if len(items) >= pageSize {
 				logger.WithField("count", len(items)).Debug("rumble page size reached")
-				return items[:pageSize], nil
+				return items[:pageSize], viewerPremium, nil
 			}
 		}
 
@@ -253,7 +317,7 @@ func (r *RumbleBuilder) scrapeListing(ctx context.Context, startURL string, link
 		page++
 	}
 
-	return items, nil
+	return items, viewerPremium, nil
 }
 
 func (r *RumbleBuilder) fetchHTML(ctx context.Context, pageURL string) (string, error) {
@@ -311,7 +375,15 @@ func (r *RumbleBuilder) fetchHTML(ctx context.Context, pageURL string) (string, 
 	return "", errors.Wrap(lastErr, "rumble request failed after retries")
 }
 
+// parseListing extracts a listing page's videos. The embedded grid JSON is preferred: current pages
+// render the first page's list client-side from it (the HTML holds only a "featured" card), and it
+// is the only source of access-level data. The HTML selectors remain a fallback for older markup.
 func (r *RumbleBuilder) parseListing(doc *goquery.Document, pageURL string, linkType model.Type, logger log.FieldLogger) ([]*rumbleItem, string, error) {
+	nextURL := extractNextPageURL(doc, pageURL)
+	if gridItems := parseRumbleGridItems(doc, pageURL, linkType, logger); len(gridItems) > 0 {
+		return gridItems, nextURL, nil
+	}
+
 	items := make([]*rumbleItem, 0)
 	found := false
 
@@ -352,18 +424,10 @@ func (r *RumbleBuilder) parseListing(doc *goquery.Document, pageURL string, link
 	}
 
 	if !found {
-		jsonItems := parseRumbleGridItems(doc, pageURL, linkType, logger)
-		if len(jsonItems) > 0 {
-			items = append(items, jsonItems...)
-			found = true
-		}
-	}
-
-	if !found {
 		logger.WithField("url", pageURL).Warn("no rumble items found in listing")
 	}
 
-	return items, extractNextPageURL(doc, pageURL), nil
+	return items, nextURL, nil
 }
 
 func parseRumbleGridItems(doc *goquery.Document, pageURL string, linkType model.Type, logger log.FieldLogger) []*rumbleItem {
@@ -445,8 +509,26 @@ func parseRumbleGridItem(gridItem rumbleGridItem, pageURL string, linkType model
 			VideoURL:    videoURL,
 			PubDate:     pubDate,
 			Status:      model.EpisodeNew,
+			AccessLevel: rumbleAccessLevel(gridItem.Availability, guid, logger),
 		},
-		status: status,
+		status:        status,
+		viewerPremium: gridItem.HasAccessToPremium,
+	}
+}
+
+// rumbleAccessLevel maps the grid's availability field. An unrecognized tier is left unknown ("")
+// rather than guessed, so the updater treats it as not downloadable instead of possibly fetching
+// content the account is not entitled to.
+func rumbleAccessLevel(availability *string, guid string, logger log.FieldLogger) model.AccessLevel {
+	if availability == nil || strings.TrimSpace(*availability) == "" {
+		return model.AccessPublic
+	}
+	switch value := strings.ToLower(strings.TrimSpace(*availability)); value {
+	case "premium":
+		return model.AccessPremium
+	default:
+		logger.WithFields(log.Fields{"guid": guid, "availability": value}).Warn("unrecognized rumble availability; treating access level as unknown")
+		return ""
 	}
 }
 
@@ -544,8 +626,7 @@ func parseRumbleItem(s *goquery.Selection, pageURL string, logger log.FieldLogge
 }
 
 func extractRumbleGUID(link string) string {
-	regex := regexp.MustCompile(`/v([a-z0-9]+)`)
-	matches := regex.FindStringSubmatch(link)
+	matches := rumbleGUIDPattern.FindStringSubmatch(link)
 	if len(matches) < 2 {
 		return ""
 	}

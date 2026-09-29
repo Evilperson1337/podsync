@@ -82,6 +82,13 @@ root_dir = "/app/data"
 enabled = false
 podcast_root = "/data/media/podcasts"
 
+# Optional Rumble session, so Podsync can download Rumble Premium episodes the account is entitled to.
+# Without it, Premium episodes are skipped (reason "entitlement_required") and public ones download
+# normally. Export a Netscape-format cookies.txt from a browser signed in to rumble.com; keep it
+# private (chmod 600). Replacing the file takes effect on the next update. See docs/rumble.md.
+[providers.rumble]
+# cookies_file = "/run/secrets/rumble.cookies.txt"
+
 # The list of data sources to be hosted by Podsync.
 # These are channels, users, playlists, etc.
 [feeds]
@@ -234,7 +241,8 @@ user_header = "Remote-User"          # e.g. "X-Forwarded-User" or "X-Auth-Reques
 self_update = true
 # Download timeout in minutes.
 timeout = 15
-# Optional path or name of a youtube-dl compatible binary (e.g. "yt-dlp"). Disables self_update.
+# Optional path or name of a youtube-dl compatible binary. Without it, Podsync uses yt-dlp from PATH,
+# falling back to youtube-dl. Setting it disables self_update.
 # custom_binary = "yt-dlp"
 
 # Optional log config. If not specified logs to the stdout

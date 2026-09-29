@@ -8,6 +8,31 @@ The configuration file stays the source of truth. The editor reads and writes th
 
 ## Enable it
 
+### First launch
+
+You normally do not need to create a configuration file manually. Start
+Podsync with the path you want to use:
+
+```bash
+./bin/podsync --config ./config.toml
+```
+
+If the path does not exist, Podsync creates a minimal configuration that
+contains only the admin interface, bound to `127.0.0.1:8081`, and prints its
+address, the `admin` username and a temporary password once. Every other option
+keeps its default until you change it.
+
+Sign in and the **Setup** tab opens: add your first feed, optionally a Rumble
+cookies file, and your own admin password. The feed starts syncing as soon as
+you save. Everything else (more feeds, API tokens, storage, the podcast server)
+is on the **Configuration** tab. Settings in `[admin]`, including the new
+password, take effect after a restart.
+
+The temporary password is intentionally printed only to the startup terminal.
+Do not put it in a shell history, paste it into a ticket, or expose port 8081
+to the network. For Docker, mount the directory containing the configuration so
+the generated file and later saves persist.
+
 ```toml
 [admin]
 enabled = true
@@ -124,6 +149,19 @@ The **Feeds** tab lists every configured feed with its schedule, next run, last 
 
 **Update now** queues an immediate update of a feed, outside its schedule. If the feed is already queued or updating, nothing extra is queued and the button says so.
 
+When a Rumble session is configured, or any feed is a Rumble feed, a **Rumble session** panel shows whether Premium episodes will download:
+
+| State | Meaning |
+| --- | --- |
+| Premium access confirmed | The last Rumble update saw Premium access. |
+| Not checked yet | The cookies file looks usable; the next Rumble update will confirm it. Also shown after the file is replaced. |
+| No session configured | Premium episodes are skipped. |
+| No Premium access | The last update saw no Premium access: the session has probably expired. |
+| Session expired | Every rumble.com cookie in the file has expired. |
+| Cookies file unusable | The file is missing or not in Netscape `cookies.txt` format. |
+
+The panel also lists the file path, the number of usable cookies, the earliest cookie expiry, when the session was last checked, and a warning if the file is readable by other users. Cookie values are never shown. Feeds with skipped Premium episodes show an **N need Premium** chip. See [Rumble](rumble.md).
+
 ## Editing the configuration
 
 The **Configuration** tab shows every option, grouped by section, with its description. Feeds, API tokens, signature rules and hooks can be added, renamed, reordered and removed.
@@ -172,7 +210,7 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/me` | The signed-in user, auth mode and Podsync version. |
-| `GET /api/status` | Every configured feed with schedule, next run, last success/failure, episode counts by state and Audiobookshelf link count. |
+| `GET /api/status` | Every configured feed with schedule, next run, last success/failure, episode counts by state, Audiobookshelf link count and skipped Premium episodes, plus the Rumble session status. |
 | `GET /api/schema` | JSON Schema of the configuration, generated from Podsync's configuration types. Secret values are marked `x-secret`. |
 | `GET /api/config` | The configuration file as a document, with secrets masked, its `version`, environment overrides and sections waiting for a restart. |
 | `POST /api/config/validate` | Validate `{"document": ...}` without writing; returns errors, restart-only sections and a preview. |

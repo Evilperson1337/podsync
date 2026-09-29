@@ -1,14 +1,21 @@
+// Command podsync is Podsync's entry point: it loads the TOML configuration, then either runs one
+// round of feed updates and exits (--headless), validates the configuration (--check-config), or
+// starts the long-running service — the scheduler, cron, the public web server (services/web), and
+// optionally the authenticated admin interface (services/admin) — until it receives SIGINT/SIGTERM.
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -30,6 +37,7 @@ import (
 	"github.com/mxpv/podsync/pkg/ytdl"
 )
 
+// Opts are Podsync's command-line flags, parsed with go-flags.
 type Opts struct {
 	ConfigPath  string `long:"config" short:"c" default:"config.toml" env:"PODSYNC_CONFIG_PATH" description:"Path to the configuration file"`
 	Headless    bool   `long:"headless" description:"Run one update of every feed, then exit (no web server)"`
@@ -127,12 +135,16 @@ func main() {
 	if err != nil {
 		exitWithError(err.Error())
 	}
-	if created {
-		log.Warnf("No configuration file was found, so a starter configuration was created at %s. Add your feeds to it and restart Podsync.", absPath(opts.ConfigPath))
-		log.Warn("In Docker, mount the file (for example -v /path/to/config.toml:/app/config.toml) so your changes survive container restarts.")
+	if created && opts.Headless {
+		log.Error("headless mode cannot complete first-run setup; run Podsync normally and sign in to the admin interface")
+		os.Exit(2)
 	}
-	if len(cfg.Feeds) == 0 {
-		log.Warnf("No feeds are configured in %s. Podsync is running but has nothing to sync; add [feeds.<id>] sections and restart.", absPath(opts.ConfigPath))
+	if len(cfg.Feeds) == 0 && !created {
+		if cfg.Admin.Enabled {
+			log.Warnf("No feeds are configured yet. Add them in the admin interface at %s.", adminURL(cfg.Admin))
+		} else {
+			log.Warnf("No feeds are configured in %s. Add [feeds.<id>] sections to it (changes are picked up automatically), or enable the admin interface with [admin] enabled = true to configure Podsync from a browser; see docs/admin.md.", absPath(opts.ConfigPath))
+		}
 	}
 
 	if cfg.Log.Filename != "" {
@@ -196,6 +208,7 @@ func main() {
 	if err != nil {
 		log.WithError(err).Fatal("failed to create updater")
 	}
+	manager.SetRumbleCookiesFile(cfg.Providers.Rumble.CookiesFile)
 	opmlPublisher := update.NewOPMLPublisher(func(buildCtx context.Context) error {
 		return manager.BuildOPMLNow(buildCtx)
 	}, time.Second)
@@ -329,13 +342,14 @@ func main() {
 		validateRuntime := func(next *Config) error { return validateRuntimeDependencies(ctx, next) }
 		adminServer, err := admin.New(admin.Options{
 			Config:     cfg.Admin,
-			Runtime:    adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler},
+			Runtime:    adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler, sessions: manager},
 			DB:         database,
 			Version:    version,
 			ConfigPath: absPath(opts.ConfigPath),
 			Schema:     schema,
 			Store:      newFileConfigStore(opts.ConfigPath, schema, reloader, validateRuntime),
 			Files:      configFiles{reloader: reloader, probe: probeAudioFile},
+			Setup:      created,
 		})
 		if err != nil {
 			log.WithError(err).Fatal("failed to create admin interface")
@@ -397,14 +411,42 @@ func loadStartupConfig(path string) (*Config, bool, error) {
 		}
 		return cfg, false, nil
 	}
-	if writeErr := writeStarterConfig(path); writeErr != nil {
-		return nil, false, fmt.Errorf("%s\n\nA starter configuration could not be created automatically: %v", missingConfigHelp(absPath(path)), writeErr)
+	temporaryPassword, writeErr := writeFirstRunConfig(path)
+	if writeErr != nil {
+		return nil, false, fmt.Errorf("%s\n\nA configuration could not be created automatically: %v", missingConfigHelp(absPath(path)), writeErr)
 	}
 	cfg, err = LoadConfig(path)
 	if err != nil {
-		return nil, false, fmt.Errorf("failed to load generated starter configuration: %w", err)
+		return nil, false, fmt.Errorf("failed to load the generated configuration: %w", err)
 	}
+	printFirstRunInstructions(os.Stdout, absPath(path), cfg.Admin, temporaryPassword)
 	return cfg, true, nil
+}
+
+// printFirstRunInstructions tells the user how to sign in after a first launch. It goes to stdout
+// rather than the log so the temporary password is never written to a configured log file.
+func printFirstRunInstructions(w io.Writer, path string, adminCfg admin.Config, password string) {
+	fmt.Fprintf(w, `
+Podsync created a minimal configuration at %s.
+Finish setting up Podsync in the admin interface:
+
+  Address:             %s
+  Username:            %s
+  Temporary password:  %s
+
+This password is shown only once. Sign in to add your first feed and choose your own password
+on the Setup tab; the new password takes effect after a restart.
+
+`, path, adminURL(adminCfg), adminCfg.Username, password)
+}
+
+// adminURL is the address to open for the admin interface configured by cfg.
+func adminURL(cfg admin.Config) string {
+	host := strings.TrimSpace(cfg.BindAddress)
+	if host == "" || host == "*" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
+	return fmt.Sprintf("http://%s/", net.JoinHostPort(host, strconv.Itoa(cfg.Port)))
 }
 
 // runCheckConfig validates the configuration and runtime dependencies without starting Podsync.

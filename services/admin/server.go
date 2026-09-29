@@ -34,6 +34,8 @@ type Options struct {
 	Store ConfigStore
 	// Files enables directory and signature file helpers in the editor.
 	Files Files
+	// Setup marks a first-run configuration so the UI can guide the user through initial setup.
+	Setup bool
 }
 
 // Server is the admin HTTP server.
@@ -81,10 +83,11 @@ type meResponse struct {
 	AuthMode string `json:"auth_mode"`
 	Version  string `json:"version"`
 	Editable bool   `json:"editable"`
+	Setup    bool   `json:"setup"`
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, meResponse{User: UserFromContext(r.Context()), AuthMode: s.opts.Config.Auth, Version: s.opts.Version, Editable: s.opts.Store != nil})
+	writeJSON(w, meResponse{User: UserFromContext(r.Context()), AuthMode: s.opts.Config.Auth, Version: s.opts.Version, Editable: s.opts.Store != nil, Setup: s.opts.Setup})
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {

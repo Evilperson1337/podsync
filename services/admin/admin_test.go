@@ -19,9 +19,14 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 )
 
-type fakeRuntime struct{ feeds []FeedRuntime }
+type fakeRuntime struct {
+	feeds   []FeedRuntime
+	session RumbleSession
+}
 
 func (r fakeRuntime) Feeds() []FeedRuntime { return r.feeds }
+
+func (r fakeRuntime) RumbleSession() RumbleSession { return r.session }
 
 func (r fakeRuntime) UpdateNow(feedID string) (bool, error) {
 	for _, f := range r.feeds {

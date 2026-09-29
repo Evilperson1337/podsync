@@ -314,6 +314,8 @@ func (u *Manager) collectSponsorBlockMatches(ctx context.Context, feedConfig *fe
 	return result, nil
 }
 
+var rumbleVideoIDPattern = regexp.MustCompile(`/v([a-z0-9]+)`)
+
 func sponsorBlockVideoID(episode *model.Episode) string {
 	if episode == nil {
 		return ""
@@ -324,8 +326,7 @@ func sponsorBlockVideoID(episode *model.Episode) string {
 	if episode.VideoURL == "" {
 		return ""
 	}
-	regex := regexp.MustCompile(`/v([a-z0-9]+)`)
-	matches := regex.FindStringSubmatch(strings.ToLower(episode.VideoURL))
+	matches := rumbleVideoIDPattern.FindStringSubmatch(strings.ToLower(episode.VideoURL))
 	if len(matches) < 2 {
 		return ""
 	}

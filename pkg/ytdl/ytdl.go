@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,11 +21,35 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 )
 
+// binaryCandidates are the downloader names searched on PATH when downloader.custom_binary is
+// unset. yt-dlp, the maintained fork, comes first; youtube-dl is kept for existing installs, such as
+// the Docker image, which installs yt-dlp under that name.
+var binaryCandidates = []string{"yt-dlp", "youtube-dl"}
+
+// findBinary returns the path of the first binaryCandidates entry lookPath finds.
+func findBinary(lookPath func(string) (string, error)) (string, error) {
+	for _, name := range binaryCandidates {
+		if path, err := lookPath(name); err == nil {
+			return path, nil
+		}
+	}
+	return "", errors.Errorf("no youtube-dl compatible binary found on PATH (looked for %s); install yt-dlp or set downloader.custom_binary", strings.Join(binaryCandidates, ", "))
+}
+
+// RumbleUserAgent identifies Podsync to Rumble, for both scraping and yt-dlp. Rumble's Cloudflare
+// rules challenge (HTTP 403) requests that claim a browser User-Agent without being a browser,
+// which yt-dlp's default does, while an honestly identified client is served normally.
+const RumbleUserAgent = "PodsyncRumble/1.0 (+https://github.com/mxpv/podsync)"
+
 const (
+	// DefaultDownloadTimeout is the per-episode download timeout used when Config.Timeout is unset.
 	DefaultDownloadTimeout = 10 * time.Minute
-	UpdatePeriod           = 24 * time.Hour
+	// UpdatePeriod is how often New's background goroutine re-runs youtube-dl's self-update when
+	// Config.SelfUpdate is enabled.
+	UpdatePeriod = 24 * time.Hour
 )
 
+// PlaylistMetadataThumbnail is one thumbnail image reported by youtube-dl for a playlist.
 type PlaylistMetadataThumbnail struct {
 	Id         string `json:"id"`
 	Url        string `json:"url"`
@@ -33,6 +58,9 @@ type PlaylistMetadataThumbnail struct {
 	Height     int    `json:"height"`
 }
 
+// PlaylistMetadata is youtube-dl's JSON description of a YouTube playlist, as returned by
+// YoutubeDl.PlaylistMetadata. Only the fields Podsync uses are decoded; youtube-dl's output has
+// many more.
 type PlaylistMetadata struct {
 	Id          string                      `json:"id"`
 	Title       string                      `json:"title"`
@@ -44,6 +72,8 @@ type PlaylistMetadata struct {
 	WebpageUrl  string                      `json:"webpage_url"`
 }
 
+// ErrTooManyRequests is returned when youtube-dl's output indicates the provider responded with
+// HTTP 429, so callers can back off without treating it as a fatal download failure.
 var (
 	ErrTooManyRequests = errors.New(http.StatusText(http.StatusTooManyRequests))
 )
@@ -55,15 +85,27 @@ type Config struct {
 	// Timeout in minutes for youtube-dl process to finish download
 	Timeout int `toml:"timeout" doc:"Download timeout per episode, in minutes (default 10)."`
 	// CustomBinary is a custom path to youtube-dl, this allows using various youtube-dl forks.
-	CustomBinary string `toml:"custom_binary" doc:"Path or name of a youtube-dl compatible binary to use, e.g. \"yt-dlp\". Disables self_update."`
+	CustomBinary string `toml:"custom_binary" doc:"Path or name of a youtube-dl compatible binary to use. Defaults to yt-dlp, then youtube-dl, found on PATH. Disables self_update."`
 }
 
+// YoutubeDl runs a youtube-dl-compatible binary to download episode media and, for YouTube
+// playlists, to fetch metadata the Data API doesn't provide directly. Create one with New.
 type YoutubeDl struct {
-	path       string
-	timeout    time.Duration
-	updateLock sync.Mutex // Don't call youtube-dl while self updating
+	path    string
+	timeout time.Duration
+	// updateLock lets any number of downloads/metadata lookups (RLock) run concurrently with each
+	// other, while Update takes the exclusive Lock so no youtube-dl invocation races against the
+	// binary being replaced on disk mid-self-update.
+	updateLock sync.RWMutex
 }
 
+// New locates a youtube-dl-compatible binary (cfg.CustomBinary if set, otherwise the first of
+// binaryCandidates on PATH), verifies it runs and that ffmpeg or avconv is available, and returns a ready-to-use
+// YoutubeDl. If cfg.SelfUpdate is set (and no CustomBinary is configured), it performs a blocking
+// update immediately and starts a background goroutine that repeats it every UpdatePeriod. That
+// goroutine runs for the life of the process and does not observe ctx (each update uses its own
+// context.Background()) or otherwise exit early; a failed background update is logged and does not
+// stop the loop or fail New.
 func New(ctx context.Context, cfg Config) (*YoutubeDl, error) {
 	var (
 		path string
@@ -77,12 +119,12 @@ func New(ctx context.Context, cfg Config) (*YoutubeDl, error) {
 		log.Warnf("using custom youtube-dl binary, turning self updates off")
 		cfg.SelfUpdate = false
 	} else {
-		path, err = exec.LookPath("youtube-dl")
+		path, err = findBinary(exec.LookPath)
 		if err != nil {
-			return nil, errors.Wrap(err, "youtube-dl binary not found")
+			return nil, err
 		}
 
-		log.Debugf("found youtube-dl binary at %q", path)
+		log.Debugf("found youtube-dl compatible binary at %q", path)
 	}
 
 	timeout := DefaultDownloadTimeout
@@ -103,7 +145,7 @@ func New(ctx context.Context, cfg Config) (*YoutubeDl, error) {
 		return nil, errors.Wrap(err, "could not find youtube-dl")
 	}
 
-	log.Infof("using youtube-dl %s", version)
+	log.WithField("path", path).Infof("using %s %s", filepath.Base(path), strings.TrimSpace(version))
 
 	if err := ytdl.ensureDependencies(ctx); err != nil {
 		return nil, err
@@ -161,6 +203,11 @@ func (dl *YoutubeDl) ensureDependencies(ctx context.Context) error {
 	return nil
 }
 
+// Update runs the binary's self-update. It holds updateLock's exclusive lock for its duration, so a
+// concurrent Download or PlaylistMetadata call blocks until the update finishes (and vice versa,
+// Update waits for any in-flight downloads/lookups), avoiding a download racing against the binary
+// being replaced on disk mid-run. Unlike Update, Download and PlaylistMetadata only take the shared
+// read lock, so multiple downloads/lookups can run concurrently with each other.
 func (dl *YoutubeDl) Update(ctx context.Context) error {
 	dl.updateLock.Lock()
 	defer dl.updateLock.Unlock()
@@ -176,6 +223,9 @@ func (dl *YoutubeDl) Update(ctx context.Context) error {
 	return nil
 }
 
+// PlaylistMetadata fetches a YouTube playlist's metadata by running youtube-dl with
+// --playlist-items 0 (metadata only, no items) and -J (JSON output). It returns ErrTooManyRequests
+// if the provider responded with HTTP 429.
 func (dl *YoutubeDl) PlaylistMetadata(ctx context.Context, url string) (metadata PlaylistMetadata, err error) {
 	log.Info("getting playlist metadata for: ", url)
 	args := []string{
@@ -185,8 +235,8 @@ func (dl *YoutubeDl) PlaylistMetadata(ctx context.Context, url string) (metadata
 		"--no-warnings", // suppress warnings
 		url,
 	}
-	dl.updateLock.Lock()
-	defer dl.updateLock.Unlock()
+	dl.updateLock.RLock()
+	defer dl.updateLock.RUnlock()
 	output, err := dl.exec(ctx, args...)
 	if err != nil {
 		log.WithError(err).Errorf("youtube-dl error: %s", url)
@@ -201,10 +251,17 @@ func (dl *YoutubeDl) PlaylistMetadata(ctx context.Context, url string) (metadata
 	}
 
 	var playlistMetadata PlaylistMetadata
-	json.Unmarshal([]byte(output), &playlistMetadata)
+	if err := json.Unmarshal([]byte(output), &playlistMetadata); err != nil {
+		return PlaylistMetadata{}, errors.Wrap(err, "failed to parse youtube-dl playlist metadata")
+	}
 	return playlistMetadata, nil
 }
 
+// Download runs youtube-dl to fetch episode's media into a private temporary directory, per
+// feedConfig's format/quality/custom-format settings (see buildArgs), and returns it opened for
+// reading. The returned ReadCloser's Close removes the temporary directory (see tempFile), so
+// callers should always close it once done, including on error paths that received a non-nil
+// reader. It returns ErrTooManyRequests if the provider responded with HTTP 429.
 func (dl *YoutubeDl) Download(ctx context.Context, feedConfig *feed.Config, episode *model.Episode) (r io.ReadCloser, err error) {
 	tmpDir, err := os.MkdirTemp("", "podsync-")
 	if err != nil {
@@ -225,8 +282,8 @@ func (dl *YoutubeDl) Download(ctx context.Context, feedConfig *feed.Config, epis
 
 	args := buildArgs(feedConfig, episode, filePath)
 
-	dl.updateLock.Lock()
-	defer dl.updateLock.Unlock()
+	dl.updateLock.RLock()
+	defer dl.updateLock.RUnlock()
 
 	output, err := dl.exec(ctx, args...)
 	if err != nil {
@@ -303,9 +360,40 @@ func buildArgs(feedConfig *feed.Config, episode *model.Episode, outputFilePath s
 		args = append(args, "--audio-format", feedConfig.CustomFormat.Extension, "--format", feedConfig.CustomFormat.YouTubeDLFormat)
 	}
 
+	if isRumbleURL(episode.VideoURL) && !setsUserAgent(feedConfig.YouTubeDLArgs) {
+		args = append(args, "--user-agent", RumbleUserAgent)
+	}
+
 	// Insert additional per-feed youtube-dl arguments
 	args = append(args, feedConfig.YouTubeDLArgs...)
 
 	args = append(args, "--output", outputFilePath, episode.VideoURL)
 	return args
+}
+
+func isRumbleURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	return host == "rumble.com" || strings.HasSuffix(host, ".rumble.com")
+}
+
+// setsUserAgent reports whether per-feed arguments already choose a User-Agent, in which case the
+// user's choice is kept rather than producing a command line with two.
+func setsUserAgent(args []string) bool {
+	for i, arg := range args {
+		lower := strings.ToLower(arg)
+		if lower == "--user-agent" || strings.HasPrefix(lower, "--user-agent=") {
+			return true
+		}
+		if lower == "--add-header" && i+1 < len(args) && strings.HasPrefix(strings.ToLower(strings.TrimSpace(args[i+1])), "user-agent:") {
+			return true
+		}
+		if strings.HasPrefix(lower, "--add-header=user-agent:") {
+			return true
+		}
+	}
+	return false
 }

@@ -8,6 +8,7 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"github.com/mxpv/podsync/pkg/builder"
 	"github.com/mxpv/podsync/pkg/db"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/model"
@@ -30,6 +31,8 @@ type Runtime interface {
 	// UpdateNow queues an immediate update of a feed. It returns false when an update of that
 	// feed is already queued or running, and ErrFeedNotFound for an unknown feed.
 	UpdateNow(feedID string) (bool, error)
+	// RumbleSession reports the configured Rumble session and the last check of it.
+	RumbleSession() RumbleSession
 }
 
 // Status is the dashboard payload.
@@ -38,6 +41,8 @@ type Status struct {
 	Version     string       `json:"version"`
 	ConfigPath  string       `json:"config_path"`
 	Feeds       []FeedStatus `json:"feeds"`
+	// Rumble is nil when there is no Rumble session and no Rumble feed.
+	Rumble *RumbleSessionStatus `json:"rumble,omitempty"`
 }
 
 // FeedStatus summarizes one feed for the dashboard.
@@ -54,6 +59,8 @@ type FeedStatus struct {
 	Synced         bool                  `json:"synced"`
 	Episodes       map[string]int        `json:"episodes"`
 	Audiobookshelf *AudiobookshelfStatus `json:"audiobookshelf,omitempty"`
+	// PremiumSkipped counts episodes waiting on an entitled session (reason entitlement_required).
+	PremiumSkipped int `json:"premium_skipped,omitempty"`
 }
 
 // AudiobookshelfStatus summarizes a feed's Audiobookshelf export.
@@ -68,9 +75,14 @@ func buildStatus(ctx context.Context, database db.Storage, runtime Runtime) Stat
 	sort.Slice(feeds, func(i, j int) bool { return feeds[i].Config.ID < feeds[j].Config.ID })
 
 	status := Status{GeneratedAt: time.Now().UTC(), Feeds: make([]FeedStatus, 0, len(feeds))}
+	hasRumbleFeeds := false
 	for _, runtimeFeed := range feeds {
 		status.Feeds = append(status.Feeds, buildFeedStatus(ctx, database, runtimeFeed))
+		if info, err := builder.ParseURL(runtimeFeed.Config.URL); err == nil && info.Provider == model.ProviderRumble {
+			hasRumbleFeeds = true
+		}
 	}
+	status.Rumble = buildRumbleSessionStatus(runtime.RumbleSession(), hasRumbleFeeds, time.Now())
 	return status
 }
 
@@ -104,6 +116,10 @@ func buildFeedStatus(ctx context.Context, database db.Storage, runtimeFeed FeedR
 		status.Episodes[string(episode.Status)]++
 		if status.Audiobookshelf != nil && episode.AudiobookshelfLink != nil {
 			status.Audiobookshelf.Linked++
+		}
+		// The reason is the latest decision; an episode that errored earlier keeps its error status.
+		if episode.ReasonCode == model.ReasonEntitlementRequired && !model.IsEpisodePublishable(episode.Status) && episode.Status != model.EpisodeCleaned {
+			status.PremiumSkipped++
 		}
 	}
 	return status

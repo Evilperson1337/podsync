@@ -69,11 +69,16 @@ type Config struct {
 	Audiobookshelf audiobookshelf.FeedConfig `toml:"audiobookshelf" doc:"Hardlink this feed's episodes into an Audiobookshelf podcast directory (also requires [audiobookshelf] enabled)."`
 }
 
+// CustomFormat configures downloads when Config.Format is model.FormatCustom, for output formats
+// not covered by the built-in "audio"/"video" presets.
 type CustomFormat struct {
 	YouTubeDLFormat string `toml:"youtube_dl_format" doc:"youtube-dl format selector, e.g. \"bestaudio[ext=m4a]\"."`
 	Extension       string `toml:"extension" doc:"File extension of the result, e.g. \"m4a\"."`
 }
 
+// Filters restricts which of a feed's source episodes are downloaded. All configured conditions
+// must match (a regular expression filter that is empty is treated as "no restriction"); episodes
+// that don't match are recorded with a ReasonCode rather than downloaded.
 type Filters struct {
 	Title          string `toml:"title" doc:"Only download episodes whose title matches this regular expression."`
 	NotTitle       string `toml:"not_title" doc:"Skip episodes whose title matches this regular expression."`
@@ -86,6 +91,10 @@ type Filters struct {
 	// More filters to be added here
 }
 
+// Custom overrides podcast metadata that would otherwise come from the source provider, and holds
+// feed extras that don't fit elsewhere (SponsorBlock). It is also available under the feed_custom
+// TOML key (Config.FeedCustom): values set there win over Custom on a per-field basis, so per-field
+// merging happens outside this package (see mergeFeedCustom in cmd/podsync).
 type Custom struct {
 	CoverArt               string        `toml:"cover_art" doc:"Podcast artwork URL, replacing the channel image."`
 	CoverArtQuality        model.Quality `toml:"cover_art_quality" doc:"Channel artwork quality when cover_art is not set: \"high\" or \"low\"."`
@@ -105,11 +114,18 @@ type Custom struct {
 	SponsorBlock           SponsorBlock  `toml:"sponsorblock" doc:"Remove SponsorBlock segments (YouTube and Rumble) from downloaded episodes."`
 }
 
+// SponsorBlock configures SponsorBlock-based segment trimming for a feed. See
+// ValidSponsorBlockCategories for the accepted Categories values.
 type SponsorBlock struct {
 	Enabled    bool     `toml:"enabled" doc:"Trim SponsorBlock segments from episodes of this feed."`
 	Categories []string `toml:"categories" doc:"Segment categories to remove, e.g. \"sponsor\", \"intro\", \"outro\", \"selfpromo\"."`
 }
 
+// SponsorBlockConfig resolves the effective SponsorBlock settings for a feed. It prefers the
+// structured sponsorblock table over the older flat sponsorBlockEnabled/sponsorBlockCategories keys
+// whenever the table sets Enabled or Categories to anything non-zero; a sponsorblock table left
+// entirely at its zero value falls back to the legacy keys, so old configurations keep working
+// unchanged.
 func (c Custom) SponsorBlockConfig() SponsorBlock {
 	if c.SponsorBlock.Enabled || c.SponsorBlock.Categories != nil {
 		return c.SponsorBlock
@@ -120,6 +136,9 @@ func (c Custom) SponsorBlockConfig() SponsorBlock {
 	}
 }
 
+// Cleanup is a retention policy applied after each update: episodes beyond KeepLast, ordered newest
+// first by publish date, are deleted from storage (see docs/audiobookshelf.md for how this
+// interacts with Audiobookshelf hardlinks).
 type Cleanup struct {
 	// KeepLast defines how many episodes to keep
 	KeepLast int `toml:"keep_last" doc:"Number of most recent episodes to keep; older episodes are deleted."`

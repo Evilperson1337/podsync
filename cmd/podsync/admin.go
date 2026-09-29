@@ -11,6 +11,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/mxpv/podsync/services/admin"
+	"github.com/mxpv/podsync/services/update"
 )
 
 // adminRuntime exposes the running configuration and schedule to the admin interface.
@@ -18,6 +19,24 @@ type adminRuntime struct {
 	reloader *configReloader
 	schedule *feedSchedule
 	queue    feedEnqueuer
+	// sessions reports what updates learned about the Rumble session; nil reports nothing.
+	sessions rumbleSessionChecker
+}
+
+// rumbleSessionChecker is the part of update.Manager that reports Rumble session checks.
+type rumbleSessionChecker interface {
+	LastRumbleSessionCheck() (update.RumbleSessionCheck, bool)
+}
+
+// RumbleSession reports the configured Rumble cookies file and the last update's check of it.
+func (r adminRuntime) RumbleSession() admin.RumbleSession {
+	session := admin.RumbleSession{CookiesFile: r.reloader.Current().Providers.Rumble.CookiesFile}
+	if r.sessions != nil {
+		if check, ok := r.sessions.LastRumbleSessionCheck(); ok {
+			session.LastCheck = &admin.RumbleSessionCheck{CheckedAt: check.CheckedAt, FeedID: check.FeedID, PremiumAccess: check.PremiumAccess}
+		}
+	}
+	return session
 }
 
 // UpdateNow queues an immediate update through the scheduler, which merges duplicate requests.
@@ -30,6 +49,8 @@ func (r adminRuntime) UpdateNow(feedID string) (bool, error) {
 	return r.queue.Enqueue(feedConfig), nil
 }
 
+// Feeds lists the currently configured feeds along with their cron schedule and, when the
+// scheduler has already registered them, the next scheduled run time.
 func (r adminRuntime) Feeds() []admin.FeedRuntime {
 	cfg := r.reloader.Current()
 	feeds := make([]admin.FeedRuntime, 0, len(cfg.Feeds))

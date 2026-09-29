@@ -12,6 +12,10 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 )
 
+// BuildOPML renders an OPML document listing every feed in feeds with Config.OPML set, linking each
+// to its rendered RSS XML under hostname. A feed not yet present in db (e.g. its first update hasn't
+// completed) is skipped rather than failing the whole document, since OPML rebuilds run
+// independently of any single feed's update.
 func BuildOPML(ctx context.Context, feeds map[string]*Config, db feedProvider, hostname string) (string, error) {
 	doc := opml.OPML{Version: "1.0"}
 	doc.Head = opml.Head{Title: "Podsync feeds"}
@@ -23,7 +27,7 @@ func BuildOPML(ctx context.Context, feeds map[string]*Config, db feedProvider, h
 		}
 
 		f, err := db.GetFeed(ctx, feed.ID)
-		if err == model.ErrNotFound {
+		if errors.Is(err, model.ErrNotFound) {
 			// As we update OPML on per-feed basis, some feeds may not yet be populated in database.
 			log.Debugf("can't find configuration for feed %q, ignoring opml", feed.ID)
 			continue

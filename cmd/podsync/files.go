@@ -36,6 +36,9 @@ type configFiles struct {
 	probe func(path string) error
 }
 
+// AudiobookshelfDirectories lists the top-level, non-hidden directories under the configured
+// audiobookshelf.podcast_root, for the admin UI's folder picker. It fails with admin.ErrNotConfigured
+// when podcast_root is unset.
 func (f configFiles) AudiobookshelfDirectories() (admin.DirectoryListing, error) {
 	root := strings.TrimSpace(f.reloader.Current().Audiobookshelf.PodcastRoot)
 	if root == "" {
@@ -75,6 +78,8 @@ func (f configFiles) signatureDir(feedID string) (string, error) {
 	return update.SignaturesDir(root, feedID), nil
 }
 
+// SignatureFiles lists a feed's uploaded signature audio files, sorted by name. It returns an
+// empty listing (not an error) when the feed's signatures directory doesn't exist yet.
 func (f configFiles) SignatureFiles(feedID string) (admin.SignatureListing, error) {
 	dir, err := f.signatureDir(feedID)
 	if err != nil {
@@ -102,6 +107,11 @@ func (f configFiles) SignatureFiles(feedID string) (admin.SignatureListing, erro
 	return listing, nil
 }
 
+// SaveSignatureFile validates and stores an uploaded signature audio file for a feed: the name is
+// sanitized and checked against the supported audio extensions, the size is capped at
+// admin.MaxSignatureUpload, and (when f.probe is set) the content is verified to be readable audio
+// before it replaces or creates the target file. Without replace, an existing file of the same name
+// is rejected with admin.ErrFileExists rather than overwritten.
 func (f configFiles) SaveSignatureFile(feedID, name string, content io.Reader, replace bool) (admin.SignatureFile, error) {
 	dir, err := f.signatureDir(feedID)
 	if err != nil {

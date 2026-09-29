@@ -202,7 +202,14 @@ table.feeds {
 .notice.warn { border-color: var(--warn); }
 .notice.ok { border-color: var(--ok); }
 .notice-title { font-weight: 600; }
+.notice.session:not([hidden]) { display: grid; gap: 4px; }
+.notice.session .small { overflow-wrap: anywhere; }
+.feeds td .chips + .chips { margin-top: 4px; }
 .notice ul { margin: 6px 0 0; padding-left: 20px; }
+.form-grid { display: grid; gap: 14px; max-width: 720px; }
+.form-grid label { display: grid; gap: 5px; font-weight: 600; }
+.form-grid input, .form-grid select { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+.form-grid input:focus, .form-grid select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 
 .section-name { font-family: ui-monospace, Menlo, monospace; }
 .subsection, .entry {

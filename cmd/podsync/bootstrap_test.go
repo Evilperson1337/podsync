@@ -51,6 +51,10 @@ func TestLoadStartupConfig(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, created)
 		assert.Empty(t, cfg.Feeds)
+		assert.True(t, cfg.Admin.Enabled)
+		assert.Equal(t, "127.0.0.1", cfg.Admin.BindAddress)
+		assert.Equal(t, "password", cfg.Admin.Auth)
+		assert.NotEmpty(t, cfg.Admin.PasswordHash)
 		_, err = os.Stat(path)
 		assert.NoError(t, err)
 
@@ -78,6 +82,31 @@ func TestLoadStartupConfig(t *testing.T) {
 		assert.False(t, created)
 		assert.Contains(t, err.Error(), "sever")
 	})
+}
+
+func TestFirstRunConfigDataLoadsInEveryFormat(t *testing.T) {
+	t.Setenv("PODSYNC_SIGNATURES_DIR", "")
+	for _, name := range []string{"config.toml", "config.yaml", "config.json"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), name)
+			require.NoError(t, os.WriteFile(path, mustFirstRunConfigData(t, path), 0600))
+			cfg, err := LoadConfig(path)
+			require.NoError(t, err)
+			assert.True(t, cfg.Admin.Enabled)
+			assert.Equal(t, "127.0.0.1", cfg.Admin.BindAddress)
+			assert.Equal(t, "password", cfg.Admin.Auth)
+			assert.NotEmpty(t, cfg.Admin.PasswordHash)
+			assert.Empty(t, cfg.Feeds)
+			assert.Empty(t, cfg.Downloader.CustomBinary)
+		})
+	}
+}
+
+func mustFirstRunConfigData(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := firstRunConfigData(path, "$2a$10$7EqJtq98hPqEX7fNZaFWoO7eY8M5l5f8s4eXxPq9Z2kYz4j0xK2mW")
+	require.NoError(t, err)
+	return data
 }
 
 func TestLoadConfig_MissingFile(t *testing.T) {

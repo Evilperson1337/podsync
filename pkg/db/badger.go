@@ -30,12 +30,15 @@ type BadgerConfig struct {
 	FileIO   bool `toml:"file_io" doc:"Use standard file I/O instead of memory mapping, to reduce memory use."`
 }
 
+// Badger implements Storage on top of an embedded BadgerDB instance. See Storage for the semantics
+// of each method; Badger has no behavior beyond what Storage documents.
 type Badger struct {
 	db *badger.DB
 }
 
 var _ Storage = (*Badger)(nil)
 
+// NewBadger opens (creating if necessary) a BadgerDB database at config.Dir.
 func NewBadger(config *Config) (*Badger, error) {
 	var (
 		dir = config.Dir

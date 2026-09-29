@@ -41,6 +41,9 @@ type S3 struct {
 	prefix   string
 }
 
+// NewS3 creates an S3 storage backend from c. Credentials are resolved by the AWS SDK's default
+// chain (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY environment variables, shared config, etc.), not
+// from S3Config.
 func NewS3(c S3Config) (*S3, error) {
 	cfg := aws.NewConfig().
 		WithEndpoint(c.EndpointURL).
@@ -59,10 +62,14 @@ func NewS3(c S3Config) (*S3, error) {
 	}, nil
 }
 
+// Open always fails: S3 storage is used to host media externally (e.g. behind a CDN or bucket
+// website), so Podsync's own web server never serves S3-backed files directly.
 func (s *S3) Open(_name string) (http.File, error) {
 	return nil, errors.New("serving files from S3 is not supported")
 }
 
+// Delete removes name from the bucket, mapping a "not found" response to os.ErrNotExist so callers
+// can use os.IsNotExist regardless of backend.
 func (s *S3) Delete(ctx context.Context, name string) error {
 	key := s.buildKey(name)
 	_, err := s.api.DeleteObjectWithContext(ctx, &s3.DeleteObjectInput{
@@ -79,6 +86,8 @@ func (s *S3) Delete(ctx context.Context, name string) error {
 	return err
 }
 
+// Create uploads reader's content to name via a staged publish session, so a reader can never
+// observe a partially uploaded object at name.
 func (s *S3) Create(ctx context.Context, name string, reader io.Reader) (int64, error) {
 	session, err := s.BeginPublish(ctx, name)
 	if err != nil {
@@ -91,6 +100,8 @@ func (s *S3) Create(ctx context.Context, name string, reader io.Reader) (int64, 
 	return session.Commit(ctx)
 }
 
+// BeginPublish stages content to a local temporary file first, since S3 uploads need to know the
+// content length and MIME type up front; the upload itself happens in Commit.
 func (s *S3) BeginPublish(_ctx context.Context, name string) (PublishSession, error) {
 	tmp, err := os.CreateTemp("", "podsync-s3-publish-*")
 	if err != nil {
@@ -99,6 +110,8 @@ func (s *S3) BeginPublish(_ctx context.Context, name string) (PublishSession, er
 	return &s3PublishSession{storage: s, file: tmp, name: name, tmpPath: tmp.Name()}, nil
 }
 
+// Size returns the size in bytes of the object stored at name, mapping a "not found" response to
+// os.ErrNotExist so callers can use os.IsNotExist regardless of backend.
 func (s *S3) Size(ctx context.Context, name string) (int64, error) {
 	key := s.buildKey(name)
 	logger := log.WithField("key", key)
@@ -120,17 +133,15 @@ func (s *S3) Size(ctx context.Context, name string) (int64, error) {
 	return *resp.ContentLength, nil
 }
 
+// buildKey maps a storage name to its final bucket key, under the configured prefix.
 func (s *S3) buildKey(name string) string {
 	return path.Join(s.prefix, name)
 }
 
+// tempKey returns a unique staging key for name's upload, distinct from its final key so the
+// object at buildKey(name) is only ever created or replaced by the atomic copy in Commit.
 func (s *S3) tempKey(name string) string {
 	return fmt.Sprintf("%s.tmp-%d", s.buildKey(name), time.Now().UTC().UnixNano())
-}
-
-type readerWithN struct {
-	io.Reader
-	n int
 }
 
 type s3PublishSession struct {
@@ -151,6 +162,12 @@ func (s *s3PublishSession) Close() error {
 	return s.file.Close()
 }
 
+// Commit uploads the staged local file to a temporary key, then publishes it by copying that
+// object onto its final key (an atomic operation in S3), and finally removes the temporary object.
+// Uploading to a temporary key first, rather than uploading directly to the final key, means a
+// reader can never observe a partially uploaded object under the final name. The temporary object
+// is best-effort cleaned up on both the success and failure paths; a leftover ".tmp-<timestamp>"
+// object indicates a delete that didn't get through, not a stuck or ongoing publish.
 func (s *s3PublishSession) Commit(ctx context.Context) (int64, error) {
 	if err := s.Close(); err != nil {
 		return 0, err
@@ -179,9 +196,8 @@ func (s *s3PublishSession) Commit(ctx context.Context) (int64, error) {
 	}
 
 	logger.Infof("uploading staged file to %s", s.storage.bucket)
-	r := &readerWithN{Reader: body}
 	_, err = s.storage.uploader.UploadWithContext(ctx, &s3manager.UploadInput{
-		Body:        r,
+		Body:        body,
 		Bucket:      &s.storage.bucket,
 		ContentType: aws.String(m.String()),
 		Key:         &tempKey,
@@ -203,6 +219,8 @@ func (s *s3PublishSession) Commit(ctx context.Context) (int64, error) {
 	return info.Size(), nil
 }
 
+// Abort discards the local staging file. It is a safe no-op after a successful Commit, which has
+// already removed tmpPath; os.Remove's "not exist" error is swallowed in that case.
 func (s *s3PublishSession) Abort() error {
 	_ = s.Close()
 	if err := os.Remove(s.tmpPath); err != nil && !os.IsNotExist(err) {
@@ -211,12 +229,8 @@ func (s *s3PublishSession) Abort() error {
 	return nil
 }
 
-func (r *readerWithN) Read(p []byte) (n int, err error) {
-	n, err = r.Reader.Read(p)
-	r.n += n
-	return
-}
-
+// s3logger adapts the AWS SDK's request/response tracing (enabled via aws.LogDebug in NewS3) to
+// logrus, so it only appears in Podsync's own logs at debug level instead of on stderr.
 type s3logger struct{}
 
 func (s s3logger) Log(args ...interface{}) {

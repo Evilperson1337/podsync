@@ -105,6 +105,45 @@ func TestSchedulerRunsDifferentFeedsConcurrently(t *testing.T) {
 	assert.Equal(t, 0, scheduler.InFlight())
 }
 
+// TestSchedulerEnqueueDoesNotDeadlockOnFullQueue is a regression test for a deadlock where Enqueue
+// held the scheduler's mutex while blocked sending to a full queue. Since a worker needs that same
+// mutex (via finishFeed) to record completion and loop back to drain the queue, a single worker
+// finishing its update while another goroutine's Enqueue call is blocked on a full queue would
+// wedge the scheduler permanently: neither side could ever make progress.
+func TestSchedulerEnqueueDoesNotDeadlockOnFullQueue(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	updater := &schedulerTestUpdater{entered: make(chan string, 4), release: make(chan struct{}, 4)}
+	scheduler := NewScheduler(updater, 1, 1)
+	scheduler.Start(ctx)
+	t.Cleanup(scheduler.Stop)
+
+	require.True(t, scheduler.Enqueue(&feed.Config{ID: "feed-a"}))
+	<-updater.entered // worker has dequeued feed-a and is now blocked inside Update
+
+	require.True(t, scheduler.Enqueue(&feed.Config{ID: "feed-b"})) // fills the size-1 queue buffer
+
+	enqueuedC := make(chan bool, 1)
+	go func() { enqueuedC <- scheduler.Enqueue(&feed.Config{ID: "feed-c"}) }() // blocks: queue full, worker busy
+
+	// Give the feed-c Enqueue call time to actually block on the full channel before releasing feed-a.
+	time.Sleep(20 * time.Millisecond)
+	updater.release <- struct{}{} // let feed-a's Update return, triggering finishFeed
+
+	select {
+	case ok := <-enqueuedC:
+		require.True(t, ok)
+	case <-time.After(2 * time.Second):
+		t.Fatal("scheduler deadlocked: Enqueue never returned after a worker finished its update")
+	}
+
+	<-updater.entered // feed-b starts
+	updater.release <- struct{}{}
+	<-updater.entered // feed-c starts
+	updater.release <- struct{}{}
+}
+
 func TestSchedulerAppliesProviderScopedLimit(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

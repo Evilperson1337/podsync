@@ -56,6 +56,8 @@ type fakeFeedUpdater struct {
 	feeds map[string]*feed.Config
 	keys  map[model.Provider]feed.KeyProvider
 	calls int
+
+	rumbleCookiesFile string
 }
 
 func (u *fakeFeedUpdater) SetFeeds(feeds map[string]*feed.Config) {
@@ -69,6 +71,12 @@ func (u *fakeFeedUpdater) SetKeys(keys map[model.Provider]feed.KeyProvider) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.keys = keys
+}
+
+func (u *fakeFeedUpdater) SetRumbleCookiesFile(path string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.rumbleCookiesFile = path
 }
 
 func feedsOf(configs ...*feed.Config) map[string]*feed.Config {

@@ -11,12 +11,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/go-multierror"
 	"github.com/pkg/errors"
 	"github.com/robfig/cron/v3"
 	log "github.com/sirupsen/logrus"
 
+	"github.com/mxpv/podsync/internal/cookiefile"
 	"github.com/mxpv/podsync/pkg/audiobookshelf"
 	"github.com/mxpv/podsync/pkg/configschema"
 	"github.com/mxpv/podsync/pkg/db"
@@ -29,6 +31,7 @@ import (
 	"github.com/mxpv/podsync/services/web"
 )
 
+// Config is the top-level structure of Podsync's TOML configuration file.
 type Config struct {
 	// Server is the web server configuration
 	Server web.Config `toml:"server" doc:"Podcast web server: port, public hostname and TLS."`
@@ -53,12 +56,26 @@ type Config struct {
 	Audiobookshelf audiobookshelf.Config `toml:"audiobookshelf" doc:"Hardlink episodes into an Audiobookshelf podcast library."`
 	// Admin configures the authenticated admin interface
 	Admin admin.Config `toml:"admin" doc:"Authenticated admin interface on its own port, for use behind a reverse proxy."`
+	// Providers holds provider settings other than API keys.
+	Providers ProvidersConfig `toml:"providers" doc:"Provider settings other than API keys."`
 }
 
+// ProvidersConfig is the [providers] TOML section.
+type ProvidersConfig struct {
+	Rumble RumbleProviderConfig `toml:"rumble" doc:"Rumble settings."`
+}
+
+// RumbleProviderConfig is the [providers.rumble] TOML section.
+type RumbleProviderConfig struct {
+	CookiesFile string `toml:"cookies_file" doc:"Netscape cookies.txt exported from a signed-in Rumble browser session. Lets Podsync confirm the account's Premium access so Premium episodes are downloaded; without it they are skipped. Read on every update, so a replaced file takes effect without a restart."`
+}
+
+// SignatureConfig is the [signatures] TOML section.
 type SignatureConfig struct {
 	RootDir string `toml:"root_dir" doc:"Directory with per-feed signature folders (<root_dir>/<feed ID>/signatures). Defaults to the local data directory."`
 }
 
+// Log is the [log] TOML section, controlling where Podsync's own logs go and how they rotate.
 type Log struct {
 	// Filename to write the log to (instead of stdout)
 	Filename string `toml:"filename" doc:"Write logs to this file instead of stdout."`
@@ -225,7 +242,41 @@ func (c *Config) validate() error {
 		result = multierror.Append(result, err)
 	}
 
+	if err := c.validateRumbleProvider(); err != nil {
+		result = multierror.Append(result, err)
+	}
+
 	return result.ErrorOrNil()
+}
+
+// validateRumbleProvider rejects a Rumble cookies file that is missing or not in Netscape format. A
+// file holding only expired cookies is accepted with a warning: an expired session must not stop
+// Podsync, it only means Premium episodes are skipped until the file is replaced.
+func (c *Config) validateRumbleProvider() error {
+	path := strings.TrimSpace(c.Providers.Rumble.CookiesFile)
+	if path == "" {
+		return nil
+	}
+	fieldErr := func(err error) error {
+		return configschema.NewFieldError(err, "providers", "rumble", "cookies_file")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return fieldErr(errors.Wrap(err, "cannot read the Rumble cookies file"))
+	}
+	entries, err := cookiefile.LoadFile(path)
+	if err != nil {
+		return fieldErr(errors.Wrap(err, "the Rumble cookies file is not a Netscape cookies.txt file"))
+	}
+	selected, expired := cookiefile.Select(entries, time.Now(), "rumble.com")
+	logger := log.WithField("cookies_file", path)
+	if len(selected) == 0 {
+		logger.WithField("expired", expired).Warn("the Rumble cookies file has no unexpired rumble.com cookies; export a fresh session to download Premium episodes")
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		logger.WithField("mode", fmt.Sprintf("%04o", info.Mode().Perm())).Warn("the Rumble cookies file is readable by other users; it holds a login session, restrict it with chmod 600")
+	}
+	return nil
 }
 
 // signaturesRoot resolves the signatures root the updater will use.
@@ -590,6 +641,9 @@ func (StringSlice) ConfigSchema() configschema.Schema {
 	return configschema.Schema{Type: []string{"string", "array"}, Items: &configschema.Schema{Type: "string"}}
 }
 
+// UnmarshalTOML implements the StringSlice-or-single-string TOML shape described on StringSlice: it
+// accepts a single string, a []string (as produced from a config tree built from YAML/JSON), or a
+// []interface{} of strings (the shape the TOML parser itself produces for an array).
 func (s *StringSlice) UnmarshalTOML(v interface{}) error {
 	// Trees built from YAML/JSON (toml.TreeFromMap) hold typed string lists.
 	if list, ok := v.([]string); ok {

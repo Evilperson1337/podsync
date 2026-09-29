@@ -13,6 +13,8 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 )
 
+// Server is Podsync's public web server: an http.Server pre-configured with handlers for feed/
+// episode file serving, /health, and optionally /debug/vars. Create one with New.
 type Server struct {
 	http.Server
 	db        db.Storage
@@ -25,6 +27,7 @@ func (s *Server) SetFeedCount(count func() int) {
 	s.feedCount = count
 }
 
+// Config holds the [server] TOML settings that configure New.
 type Config struct {
 	// Hostname to use for download links
 	Hostname string `toml:"hostname" doc:"Public base URL used in feed and episode links, e.g. \"https://podcasts.example.com\". Defaults to http://localhost:<port>."`
@@ -51,6 +54,11 @@ type Config struct {
 	DebugEndpoints bool `toml:"debug_endpoints" doc:"Expose runtime metrics at /debug/vars. Only enable when the server is not publicly reachable."`
 }
 
+// New builds a Server serving storage (feed XML and episode media) under cfg.Path, plus /health and
+// optionally /debug/vars. It configures srv.Addr and srv.Handler but does not start listening; call
+// ListenAndServe (or ListenAndServeTLS, if cfg.TLS is set) to do that. The returned Server's
+// feedCount is nil until SetFeedCount is called, in which case /health omits the configured_feeds
+// field (see healthCheckHandler).
 func New(cfg Config, storage http.FileSystem, database db.Storage) *Server {
 	port := cfg.Port
 	if port == 0 {
@@ -92,6 +100,8 @@ func New(cfg Config, storage http.FileSystem, database db.Storage) *Server {
 	return &srv
 }
 
+// HealthStatus is the JSON body returned by GET /health. Status is "healthy" or "unhealthy"; the
+// endpoint responds with HTTP 503 when unhealthy or when computing the status itself failed.
 type HealthStatus struct {
 	Status            string         `json:"status"`
 	Timestamp         time.Time      `json:"timestamp"`
@@ -172,13 +182,17 @@ func (s *Server) healthStatus(r *http.Request) (HealthStatus, error) {
 		status.Message = "no recent download failures detected"
 	}
 	log.WithFields(log.Fields{"status": status.Status, "failed_episodes": status.FailedEpisodes, "failure_categories": status.FailureCategories}).Info("refreshing persisted health summary")
-	_ = s.db.SetHealthSummary(ctx, &model.HealthSummary{
+	// Persisting the summary is a cache to avoid recomputing on every request; a write failure
+	// doesn't invalidate the status just computed above.
+	if err := s.db.SetHealthSummary(ctx, &model.HealthSummary{
 		Status:            status.Status,
 		Timestamp:         status.Timestamp,
 		FailedEpisodes:    status.FailedEpisodes,
 		FailureCategories: status.FailureCategories,
 		Message:           status.Message,
 		ComputedAt:        time.Now(),
-	})
+	}); err != nil {
+		log.WithError(err).Warn("failed to persist health summary cache")
+	}
 	return status, nil
 }

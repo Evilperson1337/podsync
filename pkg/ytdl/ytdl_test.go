@@ -1,6 +1,7 @@
 package ytdl
 
 import (
+	"os/exec"
 	"testing"
 
 	"github.com/mxpv/podsync/pkg/feed"
@@ -111,6 +112,28 @@ func TestBuildArgs(t *testing.T) {
 			videoURL:     "http://url1",
 			expect:       []string{"--audio-format", "m4a", "--format", "bestaudio[ext=m4a]", "--output", "/tmp/2", "http://url1"},
 		},
+		{
+			name:     "Rumble gets Podsync user agent",
+			format:   model.FormatAudio,
+			output:   "/tmp/3",
+			videoURL: "https://rumble.com/v7abc-title.html",
+			expect:   []string{"--extract-audio", "--audio-format", "mp3", "--format", "bestaudio", "--user-agent", RumbleUserAgent, "--output", "/tmp/3", "https://rumble.com/v7abc-title.html"},
+		},
+		{
+			name:     "Rumble keeps user-supplied user agent",
+			format:   model.FormatAudio,
+			output:   "/tmp/3",
+			videoURL: "https://rumble.com/v7abc-title.html",
+			ytdlArgs: []string{"--add-header", "User-Agent: custom"},
+			expect:   []string{"--extract-audio", "--audio-format", "mp3", "--format", "bestaudio", "--add-header", "User-Agent: custom", "--output", "/tmp/3", "https://rumble.com/v7abc-title.html"},
+		},
+		{
+			name:     "Lookalike host is not Rumble",
+			format:   model.FormatAudio,
+			output:   "/tmp/3",
+			videoURL: "https://notrumble.com/v7abc",
+			expect:   []string{"--extract-audio", "--audio-format", "mp3", "--format", "bestaudio", "--output", "/tmp/3", "https://notrumble.com/v7abc"},
+		},
 	}
 
 	for _, tst := range tests {
@@ -128,4 +151,38 @@ func TestBuildArgs(t *testing.T) {
 			assert.EqualValues(t, tst.expect, result)
 		})
 	}
+}
+
+func TestSetsUserAgent(t *testing.T) {
+	assert.True(t, setsUserAgent([]string{"--user-agent", "x"}))
+	assert.True(t, setsUserAgent([]string{"--user-agent=x"}))
+	assert.True(t, setsUserAgent([]string{"--add-header", "user-agent:x"}))
+	assert.True(t, setsUserAgent([]string{"--add-header=User-Agent:x"}))
+	assert.False(t, setsUserAgent([]string{"--add-header", "Referer:x"}))
+	assert.False(t, setsUserAgent([]string{"--add-header"}))
+	assert.False(t, setsUserAgent(nil))
+}
+
+func TestFindBinary(t *testing.T) {
+	lookup := func(available ...string) func(string) (string, error) {
+		return func(name string) (string, error) {
+			for _, a := range available {
+				if a == name {
+					return "/usr/bin/" + name, nil
+				}
+			}
+			return "", exec.ErrNotFound
+		}
+	}
+
+	path, err := findBinary(lookup("yt-dlp", "youtube-dl"))
+	assert.NoError(t, err)
+	assert.Equal(t, "/usr/bin/yt-dlp", path, "yt-dlp is preferred when both are installed")
+
+	path, err = findBinary(lookup("youtube-dl"))
+	assert.NoError(t, err)
+	assert.Equal(t, "/usr/bin/youtube-dl", path, "youtube-dl still works, e.g. in the Docker image")
+
+	_, err = findBinary(lookup())
+	assert.ErrorContains(t, err, "install yt-dlp or set downloader.custom_binary")
 }

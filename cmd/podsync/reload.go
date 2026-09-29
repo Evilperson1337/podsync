@@ -184,6 +184,7 @@ func (s *feedSchedule) enqueue(cfg *feed.Config, reason string) {
 type feedUpdater interface {
 	SetFeeds(feeds map[string]*feed.Config)
 	SetKeys(keys map[model.Provider]feed.KeyProvider)
+	SetRumbleCookiesFile(path string)
 }
 
 // configReloader re-reads the configuration file and applies the parts that can change while
@@ -281,6 +282,7 @@ func (r *configReloader) Reload(reason string) (feedChanges, error) {
 	}
 
 	r.updater.SetKeys(keys)
+	r.updater.SetRumbleCookiesFile(cfg.Providers.Rumble.CookiesFile)
 	r.updater.SetFeeds(cfg.Feeds)
 	changes, scheduleErr := r.schedule.Apply(cfg.Feeds)
 	r.current = cfg

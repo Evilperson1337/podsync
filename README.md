@@ -58,8 +58,10 @@ brew install yt-dlp ffmpeg go
 - [Audio signature examples (Windows)](./docs/audio_signature_examples.md)
 - [Runtime architecture](./docs/runtime_architecture.md)
 - [Observability and operations](./docs/observability.md)
+- [Getting started](./docs/getting-started.md)
 - [Audiobookshelf hardlink export](./docs/audiobookshelf.md)
 - [Admin interface](./docs/admin.md)
+- [Rumble feeds and Premium episodes](./docs/rumble.md)
 
 ## 🌙 Nightly builds
 
@@ -78,8 +80,14 @@ In order to query YouTube or Vimeo API you have to obtain an API token first.
 
 ## ⚙️ Configuration
 
-You need to create a configuration file (for instance `config.toml`) and specify the list of feeds that you're going to host.
-See [config.toml.example](./config.toml.example) for all possible configuration keys available in Podsync.
+On the first launch, Podsync creates a minimal configuration file that only enables a local,
+password-protected admin UI on `127.0.0.1:8081`, and prints its address and a temporary password.
+Sign in, add your first feed and your own password on the Setup tab, and configure everything
+else on the Configuration tab; you do not need to write the configuration by hand. See
+[Getting started](./docs/getting-started.md) for the complete first-run flow.
+
+You can still create or maintain a configuration file manually (for instance `config.toml`). See
+[config.toml.example](./config.toml.example) for all possible configuration keys available in Podsync.
 
 Configuration files can be written in TOML (default), YAML (`.yaml`/`.yml`) or JSON (`.json`); the format is chosen by the file extension, and every format uses the same keys and nesting. When the default `config.toml` does not exist, Podsync also looks for `config.yaml`, `config.yml` or `config.json` next to it. Unknown keys are rejected at startup in every format. For example, in YAML:
 

@@ -12,6 +12,7 @@
   <header class="topbar">
     <div class="brand">Podsync <span class="muted">admin</span></div>
     <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" data-view="setup" aria-selected="false" data-requires-setup hidden>Setup</button>
       <button class="tab" role="tab" data-view="feeds" aria-selected="true">Feeds</button>
       <button class="tab" role="tab" data-view="config" aria-selected="false" data-requires-editor hidden>Configuration</button>
       <button class="tab" role="tab" data-view="history" aria-selected="false" data-requires-editor hidden>History</button>
@@ -30,9 +31,16 @@
         </div>
       </div>
       <div id="feeds-error" class="notice error" hidden></div>
+      <div id="rumble-session" class="notice session" hidden></div>
       <div id="feeds-empty" class="notice" hidden>
-        No feeds are configured. Add <code>[feeds.&lt;id&gt;]</code> sections to <code id="config-path">the configuration file</code>;
-        Podsync picks up the change automatically.
+        <span data-read-only>
+          No feeds are configured. Add <code>[feeds.&lt;id&gt;]</code> sections to <code id="config-path">the configuration file</code>;
+          Podsync picks up the change automatically.
+        </span>
+        <span data-requires-editor hidden>
+          No feeds are configured yet. Add them on the <a href="#" data-open-view="config">Configuration</a> tab;
+          saved feed changes apply immediately.
+        </span>
       </div>
       <div class="table-wrap">
         <table class="feeds" id="feeds" hidden>
@@ -51,7 +59,28 @@
       </div>
     </section>
 
+    <section id="view-setup" class="view" hidden>
+      <div class="section">
+        <h2>Welcome to Podsync</h2>
+        <p class="muted">Podsync created a minimal configuration. Add your first feed and choose your own admin password here; everything else is on the <a href="#" data-open-view="config">Configuration</a> tab. The feed starts syncing as soon as you save; the new password takes effect after a restart.</p>
+        <form id="setup-form" class="form-grid">
+          <label>Feed ID <input id="setup-feed-id" required pattern="[A-Za-z0-9_-]+" placeholder="my_show"></label>
+          <label>Feed URL <input id="setup-feed-url" type="url" required placeholder="https://rumble.com/c/Example"></label>
+          <label>Format <select id="setup-format"><option value="audio">Audio (MP3)</option><option value="video">Video (MP4)</option></select></label>
+          <label>Rumble cookies file <input id="setup-rumble-cookies" placeholder="/run/secrets/rumble.cookies.txt"><span class="muted small">Optional; required for Premium episodes.</span></label>
+          <label>New admin password <input id="setup-password" type="password" minlength="12" required autocomplete="new-password"><span class="muted small">At least 12 characters.</span></label>
+          <label>Repeat admin password <input id="setup-password-repeat" type="password" minlength="12" required autocomplete="new-password"></label>
+          <div id="setup-message" class="notice" hidden></div>
+          <button class="button primary" type="submit">Save setup</button>
+        </form>
+      </div>
+    </section>
+
     <section id="view-config" class="view" hidden>
+      <div id="setup-banner" class="notice warn" hidden>
+        <strong>First-run setup</strong>
+        <p>Podsync created a starter configuration. Add your feeds and choose the final admin settings below, then restart Podsync.</p>
+      </div>
       <div class="editor-bar" id="editor-bar">
         <div class="editor-status">
           <span id="editor-state" class="muted">Loading…</span>
