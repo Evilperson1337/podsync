@@ -289,3 +289,21 @@ fieldset.plain:disabled { opacity: 0.6; }
   cursor: pointer;
   text-decoration: underline;
 }
+.sig-panel { padding: 14px 16px; }
+.sig-panel h3 { margin: 0 0 10px; font-size: 15px; }
+.sig-feed { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.sig-feed select { min-width: 260px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-weight: 400; }
+.sig-form { max-width: none; }
+.sig-clip-row { display: flex; gap: 8px; align-items: center; }
+.sig-clip-row select { flex: 1; }
+.sig-upload { position: relative; overflow: hidden; white-space: nowrap; font-weight: 400; }
+.sig-upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.sig-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.sig-numbers label { font-weight: 600; font-size: 13px; }
+.sig-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; }
+.sig-rule-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.sig-history { margin-bottom: 10px; }
+.sig-history .chip { cursor: pointer; font: inherit; font-size: 12px; }
+.sig-history .chip.selected { outline: 2px solid var(--accent); }
+.sig-job-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; }
+.sig-job-head progress { flex: 1; min-width: 120px; }

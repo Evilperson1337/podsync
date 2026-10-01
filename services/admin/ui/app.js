@@ -311,6 +311,10 @@ function showView(name) {
   for (const tab of document.querySelectorAll(".tab")) tab.setAttribute("aria-selected", String(tab.dataset.view === name));
   for (const view of document.querySelectorAll(".view")) view.hidden = view.id !== `view-${name}`;
   if (name === "settings") loadSchema();
+  if (window.PodsyncSignatures) {
+    if (name === "signatures") window.PodsyncSignatures.show();
+    else window.PodsyncSignatures.hide();
+  }
   if (name === "config" && window.PodsyncEditor) window.PodsyncEditor.show();
   if (name === "history" && window.PodsyncEditor) window.PodsyncEditor.showHistory();
 }
@@ -378,6 +382,8 @@ async function loadIdentity() {
     document.getElementById("who").textContent = `${me.user} · ${me.auth_mode} auth · ${me.version}`;
     document.getElementById("setup-banner").hidden = !me.setup;
     for (const node of document.querySelectorAll("[data-requires-setup]")) node.hidden = !me.setup;
+    for (const node of document.querySelectorAll("[data-requires-signatures]")) node.hidden = !me.signatures;
+    if (window.PodsyncSignatures) window.PodsyncSignatures.setIdentity(me);
     if (me.setup) showView("setup");
     // With the editor available, it replaces the read-only settings reference.
     for (const tab of document.querySelectorAll("[data-requires-editor]")) tab.hidden = !me.editable;

@@ -162,6 +162,28 @@ When a Rumble session is configured, or any feed is a Rumble feed, a **Rumble se
 
 The panel also lists the file path, the number of usable cookies, the earliest cookie expiry, when the session was last checked, and a warning if the file is readable by other users. Cookie values are never shown. Feeds with skipped Premium episodes show an **N need Premium** chip. See [Rumble](rumble.md).
 
+## Signatures
+
+The **Signatures** tab works with recurring clips (intros, ad stingers, outros) in a show's episodes. Pick a
+show, then choose an uploaded clip or upload a new one, and set the action and optional padding, occurrence
+count and thresholds (blank fields use the defaults).
+
+- **Check** searches one downloaded episode and shows where the clip was found, with timestamps, confidence,
+  and how much audio the action would remove.
+- **Scan all downloaded episodes** does the same for every downloaded episode of the show, newest first.
+- **Apply…** re-downloads that episode from its source and trims the fresh copy with the show's rules plus the
+  clip, then replaces the published episode, updates the feed and refreshes its Audiobookshelf link. Starting
+  from a fresh download means an episode trimmed earlier is never trimmed twice; if anything fails, the
+  existing episode is left as it was. Podcast clients that already downloaded the episode keep their copy.
+- **Add as rule for this show** saves the clip and action to the show's `signature_rules`, so every new
+  download is trimmed automatically. This needs the configuration editor.
+
+Checks, scans and applies run in the background, one at a time, and can be canceled; the page shows progress
+and keeps recent results until Podsync restarts. An episode already trimmed by a clip when it was downloaded
+no longer contains it, so a check of that episode finds nothing. Checking and scanning read the downloaded
+media, so they need local storage; Apply works with any storage. Detection uses the same settings as
+automatic trimming, so a clip that matches here matches during downloads too.
+
 ## Editing the configuration
 
 The **Configuration** tab shows every option, grouped by section, with its description. Feeds, API tokens, signature rules and hooks can be added, renamed, reordered and removed.
@@ -222,6 +244,11 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `GET /api/audiobookshelf/directories` | Folders under the running `podcast_root`. |
 | `GET /api/feeds/{id}/signatures` | Signature files for a feed. |
 | `POST /api/feeds/{id}/signatures` | Upload a signature file (multipart field `file`, optional `replace=true`). `409` if the name exists. |
+| `GET /api/feeds/{id}/episodes` | A feed's episodes, newest first, with status and whether they are downloaded. |
+| `POST /api/feeds/{id}/signature-jobs` | Start a signature job: `{"kind": "check"\|"scan"\|"apply", "episode_id": ..., "rule": {"file", "action", "pre", "post", "max_matches", "min_score", "min_peak_ratio"}}`. `202` with the job; `422` for an invalid request, `429` when too many jobs are queued. |
+| `GET /api/feeds/{id}/signature-jobs` | Recent signature jobs for a feed, newest first. |
+| `GET /api/signature-jobs/{job}` | One job with its state, progress and per-episode results (matches in seconds). |
+| `POST /api/signature-jobs/{job}/cancel` | Cancel a queued or running job. |
 
 Validation errors are returned as `{"path": [...], "message": ...}`, where `path` names the option (list indexes as strings) and is omitted for problems that are not about one option.
 

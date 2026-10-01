@@ -166,6 +166,23 @@ const (
 	defaultSignatureMinPeakRatio = 1.2
 )
 
+// signatureDetectionConfig is the detection configuration used for every signature search, both
+// while downloading and from the admin interface, so a clip verified there matches the same way.
+func signatureDetectionConfig() audiosig.Config {
+	return audiosig.Config{
+		CoarseSampleRate: 4000,
+		RefineSampleRate: 11025,
+		EnvFPS:           25,
+		RefineEnvFPS:     25,
+		Margin:           15 * time.Second,
+		FinalMargin:      750 * time.Millisecond,
+		ExtraPad:         0,
+		TopK:             5,
+		MinScore:         defaultSignatureMinScore,
+		MinPeakRatio:     defaultSignatureMinPeakRatio,
+	}
+}
+
 func (u *Manager) collectSignatureMatches(ctx context.Context, feedConfig *feed.Config, inputPath string, logger log.FieldLogger) ([]matchedRule, time.Duration, error) {
 	rules, source, rulesJSONIgnored, err := LoadFeedSignatureRules(u.sigDir, feedConfig)
 	if err != nil {
@@ -180,18 +197,7 @@ func (u *Manager) collectSignatureMatches(ctx context.Context, feedConfig *feed.
 	}
 	logger.WithFields(log.Fields{"rules_source": source, "rules": len(rules)}).Info("[trim] Loaded signature trim rules")
 
-	cfg := audiosig.Config{
-		CoarseSampleRate: 4000,
-		RefineSampleRate: 11025,
-		EnvFPS:           25,
-		RefineEnvFPS:     25,
-		Margin:           15 * time.Second,
-		FinalMargin:      750 * time.Millisecond,
-		ExtraPad:         0,
-		TopK:             5,
-		MinScore:         defaultSignatureMinScore,
-		MinPeakRatio:     defaultSignatureMinPeakRatio,
-	}
+	cfg := signatureDetectionConfig()
 	logger = logger.WithField("input", inputPath)
 	logger.Debug("[trim] Signature detection started")
 

@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="app.css">
   <script src="app.js" defer></script>
   <script src="editor.js" defer></script>
+  <script src="signatures.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -14,6 +15,7 @@
     <nav class="tabs" role="tablist">
       <button class="tab" role="tab" data-view="setup" aria-selected="false" data-requires-setup hidden>Setup</button>
       <button class="tab" role="tab" data-view="feeds" aria-selected="true">Feeds</button>
+      <button class="tab" role="tab" data-view="signatures" aria-selected="false" data-requires-signatures hidden>Signatures</button>
       <button class="tab" role="tab" data-view="config" aria-selected="false" data-requires-editor hidden>Configuration</button>
       <button class="tab" role="tab" data-view="history" aria-selected="false" data-requires-editor hidden>History</button>
       <button class="tab" role="tab" data-view="settings" aria-selected="false" data-read-only>Settings reference</button>
@@ -73,6 +75,59 @@
           <div id="setup-message" class="notice" hidden></div>
           <button class="button primary" type="submit">Save setup</button>
         </form>
+      </div>
+    </section>
+
+    <section id="view-signatures" class="view" hidden>
+      <p class="muted">
+        Find a recurring clip, such as an intro, an ad stinger or an outro, in a show's episodes. Check where it appears,
+        apply it to an episode (which re-downloads that episode and trims it), or save it as a rule so every new download
+        of the show is trimmed automatically.
+      </p>
+      <div id="sig-empty" class="notice" hidden>No feeds are configured yet.</div>
+      <div id="sig-body">
+        <div class="toolbar">
+          <label class="sig-feed">Show <select id="sig-feed"></select></label>
+        </div>
+        <div class="section sig-panel">
+          <h3>Clip and action</h3>
+          <div class="form-grid sig-form">
+            <label>Clip
+              <span class="sig-clip-row">
+                <select id="sig-file"></select>
+                <span class="button sig-upload">Upload clip…<input id="sig-upload" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.opus,.aac"></span>
+              </span>
+              <span class="muted small" id="sig-file-help"></span>
+            </label>
+            <label>Action <select id="sig-action"></select></label>
+            <div class="sig-numbers">
+              <label>Padding before (s) <input id="sig-pre" type="number" min="0" step="0.1" placeholder="0"></label>
+              <label>Padding after (s) <input id="sig-post" type="number" min="0" step="0.1" placeholder="0"></label>
+              <label>Occurrences <input id="sig-max-matches" type="number" min="1" step="1" placeholder="1"></label>
+              <label>Min confidence <input id="sig-min-score" type="number" min="0" max="1" step="0.05" placeholder="0.6"></label>
+              <label>Min peak ratio <input id="sig-min-peak-ratio" type="number" min="1" step="0.1" placeholder="1.2"></label>
+            </div>
+          </div>
+          <div class="sig-actions">
+            <button class="button primary" id="sig-scan" type="button">Scan all downloaded episodes</button>
+            <button class="button" id="sig-add-rule" type="button" hidden>Add as rule for this show</button>
+          </div>
+          <div id="sig-rule-message"></div>
+          <div id="sig-show-rules"></div>
+        </div>
+        <div class="section sig-panel">
+          <h3>Results</h3>
+          <div id="sig-jobs"></div>
+        </div>
+        <div class="section sig-panel">
+          <h3>Downloaded episodes</h3>
+          <div class="table-wrap">
+            <table class="feeds" id="sig-episodes">
+              <thead><tr><th>Episode</th><th>Published</th><th>Length</th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </section>
 

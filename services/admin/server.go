@@ -36,6 +36,8 @@ type Options struct {
 	Files Files
 	// Setup marks a first-run configuration so the UI can guide the user through initial setup.
 	Setup bool
+	// Signatures enables checking episodes for signature clips and applying signature rules.
+	Signatures SignatureJobs
 }
 
 // Server is the admin HTTP server.
@@ -61,6 +63,10 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("GET /api/status", srv.handleStatus)
 	mux.HandleFunc("GET /api/schema", srv.handleSchema)
 	mux.HandleFunc("POST /api/feeds/{id}/update", srv.handleUpdateNow)
+	mux.HandleFunc("GET /api/feeds/{id}/episodes", srv.handleEpisodes)
+	if opts.Signatures != nil {
+		srv.registerSignatureRoutes(mux)
+	}
 	if opts.Store != nil {
 		srv.registerConfigRoutes(mux)
 	}
@@ -84,10 +90,12 @@ type meResponse struct {
 	Version  string `json:"version"`
 	Editable bool   `json:"editable"`
 	Setup    bool   `json:"setup"`
+	// Signatures reports that the signature tools (and clip uploads they rely on) are available.
+	Signatures bool `json:"signatures"`
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, meResponse{User: UserFromContext(r.Context()), AuthMode: s.opts.Config.Auth, Version: s.opts.Version, Editable: s.opts.Store != nil, Setup: s.opts.Setup})
+	writeJSON(w, meResponse{User: UserFromContext(r.Context()), AuthMode: s.opts.Config.Auth, Version: s.opts.Version, Editable: s.opts.Store != nil, Setup: s.opts.Setup, Signatures: s.opts.Signatures != nil && s.opts.Files != nil})
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {

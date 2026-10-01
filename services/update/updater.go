@@ -60,6 +60,11 @@ type Manager struct {
 	keys        map[model.Provider]feed.KeyProvider
 	providerOpt builder.Options
 
+	// feedLocks holds a *sync.Mutex per feed ID, so an update and an admin signature apply of the
+	// same feed never write its episodes and XML at the same time.
+	feedLocks sync.Map
+	jobs      signatureJobs
+
 	sessionMu        sync.Mutex
 	rumbleSessionChk *RumbleSessionCheck
 	sigDir           string
@@ -277,6 +282,9 @@ func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config
 		"quality": feedConfig.Quality,
 	})
 	logger.Infof("-> updating %s", feedConfig.URL)
+
+	unlock := u.lockFeed(feedConfig.ID)
+	defer unlock()
 
 	started := time.Now()
 	summary := &FeedSyncSummary{FeedID: feedConfig.ID}
@@ -826,22 +834,7 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 		// Media is final at this point; export failures are logged but never fail the episode.
 		u.exportToAudiobookshelf(ctx, feedConfig, episode, episodeName)
 
-		// Execute post episode download hooks
-		if len(feedConfig.PostEpisodeDownload) > 0 {
-			env := []string{
-				"EPISODE_FILE=" + fmt.Sprintf("%s/%s", feedID, episodeName),
-				"FEED_NAME=" + feedID,
-				"EPISODE_TITLE=" + episode.Title,
-			}
-
-			for i, hook := range feedConfig.PostEpisodeDownload {
-				if err := hook.Invoke(env); err != nil {
-					logger.Errorf("failed to execute post episode download hook %d: %v", i+1, err)
-				} else {
-					logger.Infof("post episode download hook %d executed successfully", i+1)
-				}
-			}
-		}
+		runPostDownloadHooks(feedConfig, episode, episodeName, logger)
 
 		// Update file status in database
 
@@ -870,6 +863,34 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 		u.recordFeedRunFailure(ctx, feedID, errors.New("one or more episode downloads failed"))
 	}
 	return summary, nil
+}
+
+// lockFeed serializes work that writes a feed's episodes and XML; it returns the unlock function.
+func (u *Manager) lockFeed(feedID string) func() {
+	value, _ := u.feedLocks.LoadOrStore(feedID, &sync.Mutex{})
+	mu := value.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+// runPostDownloadHooks runs the feed's post_episode_download hooks for newly written media. Hook
+// failures are logged and never fail the episode.
+func runPostDownloadHooks(feedConfig *feed.Config, episode *model.Episode, episodeName string, logger log.FieldLogger) {
+	if len(feedConfig.PostEpisodeDownload) == 0 {
+		return
+	}
+	env := []string{
+		"EPISODE_FILE=" + fmt.Sprintf("%s/%s", feedConfig.ID, episodeName),
+		"FEED_NAME=" + feedConfig.ID,
+		"EPISODE_TITLE=" + episode.Title,
+	}
+	for i, hook := range feedConfig.PostEpisodeDownload {
+		if err := hook.Invoke(env); err != nil {
+			logger.Errorf("failed to execute post episode download hook %d: %v", i+1, err)
+		} else {
+			logger.Infof("post episode download hook %d executed successfully", i+1)
+		}
+	}
 }
 
 func (u *Manager) buildXML(ctx context.Context, feedConfig *feed.Config) error {

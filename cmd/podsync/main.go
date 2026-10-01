@@ -350,6 +350,7 @@ func main() {
 			Store:      newFileConfigStore(opts.ConfigPath, schema, reloader, validateRuntime),
 			Files:      configFiles{reloader: reloader, probe: probeAudioFile},
 			Setup:      created,
+			Signatures: manager,
 		})
 		if err != nil {
 			log.WithError(err).Fatal("failed to create admin interface")
