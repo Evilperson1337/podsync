@@ -37,6 +37,65 @@ window.PodsyncSignatures = (() => {
     return (response.data && response.data.error) || `HTTP ${response.status}`;
   }
 
+  // ----- Audio preview -----
+
+  // CONTEXT is how many seconds of the episode are played either side of a detected section, so the
+  // section can be heard in place and its edges judged.
+  const CONTEXT = 3;
+
+  function play(src, title, note) {
+    if (window.PodsyncClipEditor) window.PodsyncClipEditor.pause();
+    const audio = $("sig-player");
+    $("sig-player-panel").hidden = false;
+    $("sig-player-title").textContent = title;
+    $("sig-player-note").textContent = note || "";
+    $("sig-player-error").textContent = "";
+    audio.src = src;
+    audio.play().catch(() => { /* Autoplay can be blocked; the controls still work. */ });
+  }
+
+  function stopPlayer() {
+    const audio = $("sig-player");
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    $("sig-player-panel").hidden = true;
+  }
+
+  // playRange plays a section of an episode with context seconds either side.
+  function playRange(episodeID, title, start, end, context) {
+    const from = Math.max(0, start - context);
+    const duration = end - from + context;
+    const query = `start=${from.toFixed(3)}&duration=${duration.toFixed(3)}`;
+    const lead = start - from;
+    play(`api/feeds/${encodeURIComponent(state.feedID)}/episodes/${encodeURIComponent(episodeID)}/audio?${query}`,
+      title || episodeID,
+      context ? `${clock(start)}–${clock(end)} with ${context}s of context either side; the section starts ${lead.toFixed(1)}s in.`
+        : `${clock(start)}–${clock(end)}, exactly as selected.`);
+  }
+
+  // playSection plays a detected section of an episode with CONTEXT seconds either side.
+  function playSection(episodeID, title, start, end) {
+    playRange(episodeID, title, start, end, CONTEXT);
+  }
+
+  // clipCreated selects a clip just made from an episode in the rule form below.
+  async function clipCreated(name) {
+    await loadClips();
+    $("sig-file").value = name;
+  }
+
+  function playClip(file) {
+    if (!file) return;
+    play(`api/feeds/${encodeURIComponent(state.feedID)}/signatures/${encodeURIComponent(file)}/audio`, file, "The clip as stored.");
+  }
+
+  function playButton(label, onClick, title) {
+    const button = el("button", { class: "button small-button", type: "button", text: label || "▶ Play", title: title || "Listen to this section" });
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
   // ----- Rule form -----
 
   function numberValue(id) {
@@ -311,9 +370,10 @@ window.PodsyncSignatures = (() => {
       } else if (!result.matches.length) {
         found = el("span", { class: "state idle", text: "Not found" });
       } else {
-        found = el("div", {}, result.matches.map((match) => el("div", {
-          text: `${clock(match.start)}–${clock(match.end)} · ${Math.round(match.confidence * 100)}% confidence`,
-        })));
+        found = el("div", {}, result.matches.map((match) => el("div", { class: "sig-match" }, [
+          el("span", { text: `${clock(match.start)}–${clock(match.end)} · ${Math.round(match.confidence * 100)}% confidence` }),
+          playButton("▶ Play", () => playSection(result.episode_id, result.title, match.start, match.end), "Listen to this match in the episode"),
+        ])));
       }
       const warnings = (result.warnings || []).map((warning) => el("div", { class: "warn-text small", text: warning }));
       const actions = el("td", {});
@@ -336,6 +396,61 @@ window.PodsyncSignatures = (() => {
     ])]);
   }
 
+  // ----- Repeated intro/outro finder -----
+
+  async function learnClip(kind) {
+    const box = $("sig-learn-result");
+    const buttons = [$("sig-learn-intro"), $("sig-learn-outro")];
+    buttons.forEach((button) => { button.disabled = true; });
+    notice(box, "", `Comparing the ${kind === "intro" ? "start" : "end"} of recent episodes… this can take a little while.`);
+    const feedID = state.feedID;
+    const response = await apiSend("POST", `api/feeds/${encodeURIComponent(feedID)}/learn-clip`, { kind });
+    buttons.forEach((button) => { button.disabled = false; });
+    if (feedID !== state.feedID) return;
+    if (!response.ok) {
+      notice(box, response.status === 422 ? "warn" : "error", response.status === 422 && /repeats/.test(errorText(response))
+        ? `No repeated ${kind} found. Episodes only match when the audio is the same in each, such as a jingle; spoken openings that differ every time will not.`
+        : errorText(response));
+      return;
+    }
+    renderLearned(response.data);
+  }
+
+  function renderLearned(clip) {
+    const box = $("sig-learn-result");
+    const found = clip.episodes.filter((episode) => episode.found).length;
+    const length = clip.end - clip.start;
+    const rows = clip.episodes.map((episode) => el("tr", {}, [
+      el("td", { text: episode.title || episode.episode_id }),
+      el("td", {}, [el("span", { class: "chip " + (episode.found ? "ok" : ""), text: episode.found ? "Found" : "Not found" })]),
+      el("td", { text: episode.found ? clock(episode.start) : "" }),
+      el("td", { text: episode.found ? episode.score.toFixed(2) : "" }),
+      el("td", {}, [episode.found ? playButton("▶ Play", () => playSection(episode.episode_id, episode.title, episode.start, episode.start + length), "Listen to where the clip was found in this episode") : null]),
+    ]));
+    const use = el("button", { class: "button primary", type: "button", text: "Use this clip" });
+    use.addEventListener("click", () => useLearned(clip));
+    const listen = el("button", { class: "button", type: "button", text: "▶ Play the clip" });
+    listen.addEventListener("click", () => playClip(clip.file));
+    box.replaceChildren(el("div", { class: "notice ok" }, [
+      el("div", { class: "notice-title", text: `Found a ${(clip.end - clip.start).toFixed(1)}s ${clip.kind} clip, in ${found} of ${clip.compared} episodes` }),
+      el("p", { class: "muted small", text: `Taken from ${clock(clip.start)}–${clock(clip.end)} of the newest matching episode and saved as ${clip.file}. Suggested action: ${ACTIONS.find(([value]) => value === clip.rule.action)[1]}.` }),
+      el("div", { class: "table-wrap" }, [el("table", { class: "feeds" }, [
+        el("thead", {}, [el("tr", {}, ["Episode", "Match", "Starts at", "Score", ""].map((text) => el("th", { text })))]),
+        el("tbody", {}, rows),
+      ])]),
+      el("p", { class: "muted small", text: "Listen to the clip and to where it sits in each episode (with a few seconds of context) to check the edges, then use it. Check it on an episode or Scan every episode before saving it as a rule." }),
+      el("div", { class: "sig-actions" }, [listen, use]),
+    ]));
+  }
+
+  // useLearned selects a learned clip and its suggested action in the rule form below.
+  async function useLearned(clip) {
+    await loadClips();
+    loadRuleIntoForm(clip.rule);
+    $("sig-file").scrollIntoView({ block: "center", behavior: "smooth" });
+    notice($("sig-rule-message"), "ok", `${clip.file} is selected. Check or scan to confirm it, then add it as a rule.`);
+  }
+
   // ----- Episodes -----
 
   async function loadEpisodes() {
@@ -348,6 +463,7 @@ window.PodsyncSignatures = (() => {
       return;
     }
     const downloaded = state.episodes.filter((episode) => episode.downloaded);
+    if (window.PodsyncClipEditor) window.PodsyncClipEditor.setFeed(state.feedID, downloaded);
     if (!downloaded.length) {
       body.replaceChildren(el("tr", {}, [el("td", { colspan: "4", class: "muted", text: "No downloaded episodes yet." })]));
       return;
@@ -357,11 +473,13 @@ window.PodsyncSignatures = (() => {
       check.addEventListener("click", () => startJob("check", episode));
       const apply = el("button", { class: "button small-button", type: "button", text: "Apply…", title: "Re-download this episode and trim it with this show's rules plus this clip" });
       apply.addEventListener("click", () => startJob("apply", episode));
+      const pick = el("button", { class: "button small-button", type: "button", text: "Pick range…", title: "Select a section of this episode to save as a clip" });
+      pick.addEventListener("click", () => window.PodsyncClipEditor && window.PodsyncClipEditor.open(episode.id));
       return el("tr", {}, [
         el("td", {}, [el("div", { text: episode.title || episode.id }), episode.access_level === "premium" ? el("span", { class: "chip", text: "Premium" }) : null]),
         el("td", { class: "muted", text: episode.pub_date ? new Date(episode.pub_date).toLocaleDateString() : "" }),
         el("td", { class: "muted", text: clock(episode.duration) }),
-        el("td", {}, [check, apply]),
+        el("td", {}, [check, apply, pick]),
       ]);
     }));
   }
@@ -373,6 +491,9 @@ window.PodsyncSignatures = (() => {
     state.feedID = feedID;
     state.jobID = "";
     $("sig-rule-message").replaceChildren();
+    $("sig-learn-result").replaceChildren();
+    if (window.PodsyncClipEditor) window.PodsyncClipEditor.setFeed(feedID, []);
+    stopPlayer();
     if (!feedID) return;
     await Promise.all([loadClips(), loadShowRules(), loadEpisodes(), loadJobs()]);
   }
@@ -386,6 +507,13 @@ window.PodsyncSignatures = (() => {
     $("sig-upload").addEventListener("change", onUpload);
     $("sig-scan").addEventListener("click", () => startJob("scan"));
     $("sig-add-rule").addEventListener("click", addRule);
+    if (window.PodsyncClipEditor) window.PodsyncClipEditor.wire({ playRange, clipCreated, pauseOthers: () => $("sig-player").pause() });
+    $("sig-play-clip").addEventListener("click", () => playClip($("sig-file").value));
+    $("sig-player").addEventListener("error", () => {
+      $("sig-player-error").textContent = "This preview could not be loaded. Episode previews need the episode's media on local storage.";
+    });
+    $("sig-learn-intro").addEventListener("click", () => learnClip("intro"));
+    $("sig-learn-outro").addEventListener("click", () => learnClip("outro"));
   }
 
   async function show() {
@@ -410,6 +538,7 @@ window.PodsyncSignatures = (() => {
 
   function hide() {
     stopPolling();
+    stopPlayer();
   }
 
   function setIdentity(me) {

@@ -64,6 +64,7 @@ type Manager struct {
 	// same feed never write its episodes and XML at the same time.
 	feedLocks sync.Map
 	jobs      signatureJobs
+	skipCache skipPreviewCache
 
 	sessionMu        sync.Mutex
 	rumbleSessionChk *RumbleSessionCheck
@@ -292,7 +293,6 @@ func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config
 		u.recordFeedRunFailure(ctx, feedConfig.ID, err)
 		return summary, errors.Wrap(err, "reconcile failed")
 	}
-
 	discovery, err := u.updateFeed(ctx, feedConfig)
 	if err != nil {
 		u.recordFeedRunFailure(ctx, feedConfig.ID, err)
@@ -308,7 +308,6 @@ func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config
 	if err != nil {
 		return summary, errors.Wrap(err, "fetch episodes failed")
 	}
-
 	downloads, err := u.downloadEpisodes(ctx, feedConfig, episodesToDownload)
 	if err != nil {
 		u.recordFeedRunFailure(ctx, feedConfig.ID, err)
@@ -323,7 +322,6 @@ func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config
 	if err := u.cleanup(ctx, feedConfig); err != nil {
 		log.WithError(err).Error("cleanup failed")
 	}
-
 	u.reconcileAudiobookshelf(ctx, feedConfig)
 
 	if err := u.buildXML(ctx, feedConfig); err != nil {
@@ -561,9 +559,49 @@ func (u *Manager) fetchEpisodes(ctx context.Context, feedConfig *feed.Config, vi
 			logger = loggerWithExecution(ctx, log.Fields{"feed_id": feedID, "episode_id": episode.ID})
 		)
 		if episode.Status != model.EpisodeNew && episode.Status != model.EpisodeError && episode.Status != model.EpisodePlanned {
-			// File already downloaded
-			logger.WithField("status", episode.Status).Infof("Video Name: %q already has status %q, so Podsync will not download it again", episode.Title, episode.Status)
-			return nil
+			if episode.Status != model.EpisodePublished {
+				logger.WithField("status", episode.Status).Infof("Video Name: %q already has status %q, so Podsync will not download it again", episode.Title, episode.Status)
+				return nil
+			}
+			if u.audiobookshelfEnabled(feedConfig) {
+				current := episode
+				if episode.AudiobookshelfLink != nil {
+					u.reconcileAudiobookshelfEpisode(ctx, feedConfig, episode)
+					var getErr error
+					current, getErr = u.db.GetEpisode(ctx, feedID, episode.ID)
+					if getErr != nil {
+						return errors.Wrapf(getErr, "failed to recheck episode %q after audiobookshelf reconciliation", episode.ID)
+					}
+					if current.Status == model.EpisodeCleaned {
+						return nil
+					}
+					if current.Status == model.EpisodePublished && current.AudiobookshelfLink == nil {
+						return nil
+					}
+					episode = current
+				}
+				if episode.AudiobookshelfLink == nil {
+					absPath, ok := u.audiobookshelfSource(feedConfig, feed.EpisodeName(feedConfig, episode))
+					if ok {
+						result, _ := u.abs.Reconcile(absPath, feedConfig.Audiobookshelf.Directory, nil)
+						if result.SourceMissing {
+							_ = u.markEpisodeCleaned(feedConfig.ID, episode.ID)
+							return nil
+						}
+						if result.Status == audiobookshelf.StatusConflict || result.Status == audiobookshelf.StatusFailed {
+							return nil
+						}
+					}
+				}
+			}
+			mediaPath := fmt.Sprintf("%s/%s", feedID, feed.EpisodeName(feedConfig, episode))
+			if _, err := u.fs.Size(ctx, mediaPath); err == nil {
+				logger.WithField("media_path", mediaPath).Infof("Video Name: %q already has status %q and media present; reusing it", episode.Title, episode.Status)
+				return nil
+			} else if !os.IsNotExist(err) {
+				return errors.Wrapf(err, "failed to stat episode media %q", mediaPath)
+			}
+			logger.WithField("media_path", mediaPath).Info("Published episode media is missing; queuing episode for download")
 		}
 
 		filter := matchFiltersWithDecision(episode, &feedConfig.Filters)
@@ -781,7 +819,7 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 			tempFile.Close()
 			return summary, err
 		}
-		trimmedReader, trimmedCleanup, err := u.trimEpisodeIfSignatureFound(ctx, feedConfig, episode, tempFile)
+		trimmedReader, trimmedCleanup, trimRecord, err := u.trimEpisodeWithRecord(ctx, feedConfig, episode, tempFile)
 		if err != nil {
 			tempFile.Close()
 			logger.WithError(err).Error("signature trim failed")
@@ -845,6 +883,7 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 				episode.Duration = processedDuration
 			}
 			episode.Status = model.EpisodeStored
+			episode.Trim = trimRecord
 			episode.LastError = ""
 			episode.LastErrorAt = time.Time{}
 			episode.FailureCategory = ""
@@ -1052,9 +1091,8 @@ func (u *Manager) markEpisodeCleaned(feedID, episodeID string) error {
 }
 
 // reconcileAudiobookshelf keeps Audiobookshelf and Podsync mirrored for every retained episode:
-// it backfills and repairs missing links, and propagates deletions made on either side.
-// Published episodes never re-enter the download path, so this pass is also what retries
-// earlier export failures.
+// it backfills and repairs missing links, and propagates deletions made on either side. This pass
+// also retries earlier export failures.
 func (u *Manager) reconcileAudiobookshelf(ctx context.Context, feedConfig *feed.Config) {
 	if !u.audiobookshelfEnabled(feedConfig) {
 		return

@@ -173,6 +173,13 @@
       openAncestors(target);
       const note = el("div", { class: "field-error issue-note", text: issue.message });
       const place = target.matches(".field") ? target.querySelector(".field-control") : target.querySelector(":scope > .body") || target;
+      const input = target.matches(".field") && target.querySelector("input, select, textarea");
+      if (input) {
+        const id = `issue-${state.issues.indexOf(issue)}`;
+        note.id = id;
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), id].filter(Boolean).join(" "));
+      }
       place.prepend(note);
     }
   }
@@ -211,6 +218,8 @@
     const wrap = document.getElementById("editor-preview-wrap");
     wrap.hidden = !text;
     document.getElementById("editor-preview").textContent = text || "";
+    const live = document.getElementById("live-config-preview");
+    if (live) live.textContent = text || "Configuration preview will appear here after Check.";
   }
 
   // ----- loading -----
@@ -252,7 +261,66 @@
       sections.push(section([name], name, schema));
     }
     form.replaceChildren(...sections);
+    for (const node of form.querySelectorAll("[data-path]")) {
+      node.dataset.configTop = node.dataset.path.split(".")[0].toLowerCase();
+    }
+    applySearch();
     applyIssues();
+  }
+
+  // fieldSearchText covers only the option name and description, so values such as the "true" and
+  // "false" choices of every select do not match.
+  function fieldSearchText(field) {
+    const parts = [field.dataset.path, field.querySelector(".option-name")?.textContent, field.querySelector(".field-help")?.textContent];
+    return parts.filter(Boolean).join(" ").toLocaleLowerCase();
+  }
+
+  function applySearch() {
+    const input = document.getElementById("editor-search-input");
+    const count = document.getElementById("editor-search-count");
+    if (!input || !count) return;
+    const query = input.value.trim().toLocaleLowerCase();
+    const category = document.querySelector("[data-config-category].active")?.dataset.configCategory || "all";
+    const fields = [...document.querySelectorAll("#editor-form .field[data-path]")];
+    const sections = [...document.querySelectorAll("#editor-form details[data-path]")];
+    const groups = [...document.querySelectorAll("#editor-form .map, #editor-form .object-list")];
+    if (!query) {
+      fields.forEach((node) => { node.hidden = false; });
+    }
+    let matches = 0;
+    const matchingPaths = new Set();
+    const sectionPaths = new Set(sections.map((node) => node.dataset.path));
+    for (const field of fields) {
+      const top = field.dataset.path.split(".")[0].toLowerCase();
+      const inCategory = category === "all" || top === category || (category === "advanced" && ["database", "downloader", "log", "signatures", "audiobookshelf", "admin"].includes(top));
+      const matched = inCategory && (!query || fieldSearchText(field).includes(query));
+      field.hidden = !matched;
+      if (matched) {
+        matches++;
+        if (query || category !== "all") openAncestors(field);
+        const parts = field.dataset.path.split(".");
+        for (let i = 1; i <= parts.length; i++) {
+          const candidate = parts.slice(0, i).join(".");
+          if (sectionPaths.has(candidate)) matchingPaths.add(candidate);
+        }
+      }
+    }
+    for (const section of sections) {
+      const path = section.dataset.path;
+      const parent = section.parentElement.closest("details[data-path]");
+      section.hidden = !matchingPaths.has(path) && !(parent && matchingPaths.has(parent.dataset.path));
+    }
+    for (const group of groups) {
+      group.hidden = !group.querySelector(".field:not([hidden])");
+    }
+    if (!query && category === "all") {
+      fields.forEach((node) => { node.hidden = false; });
+      sections.forEach((node) => { node.hidden = false; });
+      groups.forEach((node) => { node.hidden = false; });
+      count.textContent = "";
+      return;
+    }
+    count.textContent = matches ? `${matches} matching option${matches === 1 ? "" : "s"}` : "No matching options";
   }
 
   function collapsible(path, summaryChildren, bodyChildren, className) {
@@ -394,7 +462,8 @@
   // but disabled: a disabled fieldset also disables controls a secret editor creates later.
   function fieldRow(path, name, schema, control) {
     const override = envOverride(path);
-    const label = el("label", { class: "field-label" }, [el("span", { class: "option-name", text: name })]);
+    const controlID = control.id || control.querySelector("input, select, textarea, button[role=switch]")?.id;
+    const label = el("div", { class: "field-label" }, [el("span", { class: "option-name", text: name })]);
     const controlWrap = el("div", { class: "field-control" });
     if (override) {
       label.append(el("span", { class: "badge env", text: "set by " + override.variable }));
@@ -403,17 +472,69 @@
     } else {
       controlWrap.append(control);
     }
-    if (schema.description) controlWrap.append(el("div", { class: "field-help", text: schema.description }));
+    const input = control.querySelector("input, select, textarea, button[role=switch]") || control;
+    if (controlID) {
+      label.id = "label-" + controlID;
+      label.addEventListener("click", () => input.focus());
+    }
+    if (controlID) input.setAttribute("aria-labelledby", label.id);
+    const guidance = schema.description || contextualHelp(path);
+    if (guidance) {
+      const help = el("div", { class: "field-help", text: guidance });
+      if (controlID) {
+        input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), help.id || (help.id = "help-" + Math.random().toString(36).slice(2))].filter(Boolean).join(" "));
+      }
+      controlWrap.append(help);
+    }
     return el("div", { class: "field", "data-path": path.join(".") }, [label, controlWrap]);
+  }
+
+  function contextualHelp(path) {
+    if (path.join(".") === "storage.type") return "Choose local disk or S3. S3 needs endpoint_url, region, and bucket, and a public server hostname.";
+    if (path.join(".") === "audiobookshelf.enabled") return "Enable the integration globally; individual feeds must also opt in.";
+    if (path.join(".").endsWith(".audiobookshelf.enabled")) return "Requires audiobookshelf.enabled in the global section.";
+    if (path.join(".").endsWith(".custom_format.youtube_dl_format")) return "Used when this feed's format is custom; also set custom_format.extension.";
+    if (path.join(".").endsWith(".custom_format.extension")) return "Required with youtube_dl_format when format is custom.";
+    return "";
+  }
+
+  // switchControl edits a boolean as a toggle. An unset option shows as off with a "Default" tag and
+  // a Reset button appears once a value is stored, so "unset" stays reachable.
+  function switchControl(path, id, value) {
+    const toggle = el("button", { id, type: "button", class: "switch", role: "switch" });
+    toggle.setAttribute("aria-label", path.join("."));
+    const state = el("span", { class: "switch-state" });
+    const reset = el("button", { type: "button", class: "link-button", text: "Reset to default" });
+    let current = value;
+    function paint() {
+      toggle.setAttribute("aria-checked", String(current === true));
+      state.textContent = current === undefined ? "Default" : current ? "On" : "Off";
+      reset.hidden = current === undefined;
+    }
+    toggle.addEventListener("click", () => {
+      current = current !== true;
+      setAt(path, current);
+      paint();
+    });
+    reset.addEventListener("click", () => {
+      current = undefined;
+      deleteAt(path);
+      paint();
+    });
+    paint();
+    return el("div", { class: "switch-row" }, [toggle, state, reset]);
   }
 
   function valueControl(path, schema, k) {
     const value = getAt(path);
     const id = "f-" + Math.random().toString(36).slice(2);
 
-    if (k === "boolean" || k === "enum") {
-      const options = k === "boolean" ? ["true", "false"] : schema.enum;
+    if (k === "boolean") return switchControl(path, id, value);
+
+    if (k === "enum") {
+      const options = schema.enum;
       const select = el("select", { id }, [el("option", { value: "", text: "(not set)" }), ...options.map((o) => el("option", { value: o, text: o }))]);
+      select.setAttribute("aria-label", path.join("."));
       select.value = value === undefined ? "" : String(value);
       if (value !== undefined && select.value !== String(value)) {
         select.append(el("option", { value: String(value), text: String(value) + " (current)" }));
@@ -421,7 +542,7 @@
       }
       select.addEventListener("change", () => {
         if (select.value === "") deleteAt(path);
-        else setAt(path, k === "boolean" ? select.value === "true" : select.value);
+        else setAt(path, select.value);
       });
       return select;
     }
@@ -429,6 +550,7 @@
     if (k === "list" || k === "flex") {
       const lines = value === undefined ? "" : Array.isArray(value) ? value.join("\n") : String(value);
       const area = el("textarea", { id, rows: String(Math.min(8, Math.max(2, lines.split("\n").length + 1))), placeholder: "One value per line" });
+      area.setAttribute("aria-label", path.join("."));
       area.value = lines;
       area.addEventListener("change", () => {
         const items = area.value.split("\n").map((s) => s.trim()).filter(Boolean);
@@ -440,26 +562,65 @@
     }
 
     const input = el("input", { id, type: "text", autocomplete: "off", spellcheck: "false" });
+    input.setAttribute("aria-label", path.join("."));
     if (k === "integer" || k === "number") input.setAttribute("inputmode", k === "integer" ? "numeric" : "decimal");
     if (k === "duration") input.placeholder = "e.g. 30m, 6h, 2h45m";
+    if (path.join(".") === "cleanup.keep_last") input.placeholder = "0 disables cleanup";
+    if (path.join(".") === "storage.type") input.placeholder = "local or s3";
     input.value = value === undefined ? "" : String(value);
     const error = el("div", { class: "field-error", hidden: "" });
     input.addEventListener("change", () => {
       const raw = input.value.trim();
       error.hidden = true;
+      input.removeAttribute("aria-invalid");
       if (raw === "") return deleteAt(path);
       if (k === "integer" || k === "number") {
         const number = Number(raw);
         if (!Number.isFinite(number) || (k === "integer" && !Number.isInteger(number))) {
           error.textContent = k === "integer" ? "Enter a whole number." : "Enter a number.";
           error.hidden = false;
+          input.setAttribute("aria-invalid", "true");
+          error.id = error.id || id + "-error";
+          input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), error.id].filter(Boolean).join(" "));
           return undefined;
         }
         return setAt(path, number);
       }
       return setAt(path, raw);
     });
-    return el("div", {}, [input, error]);
+    const parts = [input, error];
+    if (pathKey(path) === pathKey(["providers", "rumble", "cookies_file"]) && typeof uploadRumbleCookies === "function") {
+      parts.push(cookiesUpload(path, input));
+    }
+    return el("div", {}, parts);
+  }
+
+  // cookiesUpload adds an upload button to the Rumble cookies_file option. The file is stored and
+  // validated at once; the option is set in the editor like any other edit and applies on Save.
+  function cookiesUpload(path, input) {
+    const picker = el("input", { type: "file", accept: ".txt,text/plain", hidden: "" });
+    const button = el("button", { class: "button small-button", type: "button", text: "Upload cookies.txt…" });
+    const note = el("div", { class: "field-help" });
+    button.addEventListener("click", () => picker.click());
+    picker.addEventListener("change", async () => {
+      const file = picker.files[0];
+      picker.value = "";
+      if (!file) return;
+      button.disabled = true;
+      note.className = "field-help";
+      note.textContent = `Uploading ${file.name}…`;
+      const uploaded = await uploadRumbleCookies(file);
+      button.disabled = false;
+      if (!uploaded.ok) {
+        note.className = "field-error";
+        note.textContent = (uploaded.data && uploaded.data.error) || `Upload failed (HTTP ${uploaded.status}).`;
+        return;
+      }
+      input.value = uploaded.data.path;
+      setAt(path, uploaded.data.path);
+      note.textContent = `Stored privately: ${describeCookies(uploaded.data)}. Save to use it.`;
+    });
+    return el("div", { class: "cookies-upload" }, [button, picker, note]);
   }
 
   function isPasswordHash(path) {
@@ -773,6 +934,18 @@
     document.getElementById("editor-validate").addEventListener("click", validate);
     document.getElementById("editor-save").addEventListener("click", save);
     document.getElementById("editor-discard").addEventListener("click", discard);
+    document.getElementById("editor-search-input").addEventListener("input", applySearch);
+    for (const button of document.querySelectorAll("[data-config-category]")) {
+      button.addEventListener("click", () => {
+        for (const item of document.querySelectorAll("[data-config-category]")) item.classList.toggle("active", item === button);
+        const category = button.dataset.configCategory;
+        for (const tab of document.querySelectorAll(".tab[data-nav]")) {
+          if (tab.dataset.configNav) tab.setAttribute("aria-selected", String(tab.dataset.configNav === category));
+          else if (tab.dataset.nav === "settings-root") tab.setAttribute("aria-selected", String(category === "all"));
+        }
+        applySearch();
+      });
+    }
   });
   window.addEventListener("beforeunload", (event) => {
     if (dirty()) {
@@ -781,7 +954,53 @@
     }
   });
 
+  // importFile reads a configuration file, has the server parse it (secrets in the file are kept) and
+  // loads it into the editor as unsaved changes to be checked and saved like any other edit.
+  async function importFile(file) {
+    const container = document.getElementById("editor-messages");
+    if (!file) return;
+    if (file.size > 1 << 20) {
+      message(container, "error", "Could not import the file", ["The file is larger than 1 MB."]);
+      return;
+    }
+    await load(false);
+    if (dirty() && !confirm("Importing replaces your unsaved changes. Continue?")) return;
+    const response = await apiSend("POST", "api/config/import", { content: await file.text() });
+    if (!response.ok) {
+      message(container, "error", "Could not import the file", [(response.data && response.data.error) || `HTTP ${response.status}`]);
+      return;
+    }
+    state.doc = response.data.document || {};
+    state.pending = {};
+    state.issues = [];
+    clearMessages();
+    showPreview("");
+    render();
+    changed();
+    const notes = ["Review the changes, then use Check and Save. Nothing has been written yet."];
+    if (response.data.secrets_ignored) notes.push(`${response.data.secrets_ignored} redacted secret(s) in the file had no existing value to keep; enter them in the editor.`);
+    message(container, "ok", `Imported ${file.name}`, notes);
+  }
+
+  // focusFeed opens the Feeds section of the editor on one feed's settings.
+  async function focusFeed(id) {
+    await load(false);
+    const all = document.querySelector('[data-config-category="all"]');
+    if (all && !all.classList.contains("active")) all.click();
+    const search = document.getElementById("editor-search-input");
+    if (search.value) { search.value = ""; applySearch(); }
+    const target = [...document.querySelectorAll("#editor-form details[data-path]")].find((node) => node.dataset.path === "feeds." + id);
+    if (!target) return;
+    openAncestors(target);
+    target.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+
   window.PodsyncEditor = {
+    // isDirty reports unsaved edits; invalidate drops the loaded copy after the file was changed elsewhere.
+    isDirty: () => Boolean(dirty()),
+    invalidate: () => { state.doc = null; },
+    importFile,
+    focusFeed,
     show: () => load(false),
     showHistory,
   };

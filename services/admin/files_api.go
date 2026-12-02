@@ -19,6 +19,19 @@ type Files interface {
 	// SaveSignatureFile stores an uploaded signature file for a feed. It returns
 	// ErrFileExists when the name is taken and replace is false.
 	SaveSignatureFile(feedID, name string, content io.Reader, replace bool) (SignatureFile, error)
+	// SaveRumbleCookiesFile validates and stores a Netscape cookies.txt for the Rumble provider.
+	SaveRumbleCookiesFile(name string, content io.Reader) (RumbleCookies, error)
+}
+
+// RumbleCookies describes a stored Rumble cookies file; it never carries cookie values.
+type RumbleCookies struct {
+	// Path is where the file was stored, for providers.rumble.cookies_file.
+	Path string `json:"path"`
+	// Cookies counts the unexpired rumble.com cookies in the file; Expired those that had expired.
+	Cookies int `json:"cookies"`
+	Expired int `json:"expired"`
+	// EarliestExpiry is when the first of those cookies expires; absent when they are all session cookies.
+	EarliestExpiry *time.Time `json:"earliest_expiry,omitempty"`
 }
 
 var (
@@ -56,6 +69,33 @@ func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/audiobookshelf/directories", s.handleAudiobookshelfDirectories)
 	mux.HandleFunc("GET /api/feeds/{id}/signatures", s.handleSignatureFiles)
 	mux.HandleFunc("POST /api/feeds/{id}/signatures", s.handleUploadSignature)
+	mux.HandleFunc("POST /api/rumble-cookies", s.handleUploadRumbleCookies)
+}
+
+func (s *Server) handleUploadRumbleCookies(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20+1<<20)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		writeError(w, http.StatusBadRequest, errors.Wrap(err, "upload must be multipart form data within the size limit"), nil, nil)
+		return
+	}
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, errors.Wrap(err, "missing cookies.txt file"), nil, nil)
+		return
+	}
+	defer file.Close()
+	if header.Size > 2<<20 {
+		writeError(w, http.StatusRequestEntityTooLarge, errors.New("cookies file must be no larger than 2 MB"), nil, nil)
+		return
+	}
+	stored, err := s.opts.Files.SaveRumbleCookiesFile(header.Filename, file)
+	if err != nil {
+		writeFileError(w, err)
+		return
+	}
+	log.WithFields(log.Fields{"size": header.Size, "user": UserFromContext(r.Context())}).Info("Rumble cookies file uploaded via the admin interface")
+	writeJSON(w, stored)
 }
 
 func (s *Server) handleAudiobookshelfDirectories(w http.ResponseWriter, _ *http.Request) {

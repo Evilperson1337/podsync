@@ -22,11 +22,12 @@ contains only the admin interface, bound to `127.0.0.1:8081`, and prints its
 address, the `admin` username and a temporary password once. Every other option
 keeps its default until you change it.
 
-Sign in and the **Setup** tab opens: add your first feed, optionally a Rumble
-cookies file, and your own admin password. The feed starts syncing as soon as
-you save. Everything else (more feeds, API tokens, storage, the podcast server)
-is on the **Configuration** tab. Settings in `[admin]`, including the new
-password, take effect after a restart.
+Sign in and the **Setup** tab opens: set global retention, optionally upload a
+Rumble `cookies.txt`, and choose your own admin password. No feed is created;
+the uploaded cookie export is validated and stored with owner-only permissions.
+Feeds, API tokens, storage, and podcast-server options are on the
+**Configuration** tab. Settings in `[admin]`, including the new password, take effect after a
+restart.
 
 The temporary password is intentionally printed only to the startup terminal.
 Do not put it in a shell history, paste it into a ticket, or expose port 8081
@@ -184,13 +185,79 @@ no longer contains it, so a check of that episode finds nothing. Checking and sc
 media, so they need local storage; Apply works with any storage. Detection uses the same settings as
 automatic trimming, so a clip that matches here matches during downloads too.
 
+## Logs
+
+The **Logs** page has two views.
+
+**Processing reports** say, in plain sentences, what Podsync did with each episode the last time its media was processed (a download or a reprocess). Each report lists what every skip source found and what was cut, for example:
+
+- `Looked up SponsorBlock for 'dQw4w9WgXcQ.mp3' (video ID dQw4w9WgXcQ)`
+- `intro found at 0:00–0:05, trimming` and `outro not found`
+- `sponsor found at 1:00–1:10 but kept: Only 1 vote(s), below this feed's minimum of 3.`
+- `Signature 'clip.wav' found at 2:30–2:33 (confidence 94%), trimming` or `Signature 'clip.wav' not found in 'ep.mp3'`
+- `Found 2 silences in 'ep.mp3', shortened 1`
+- `Cut 0:13 from 'ep.mp3' (3:32 → 3:19)` or `Nothing to cut in 'ep.mp3'`
+
+A sponsor source that could not be used (SponsorBlock unreachable, a missing signature file) is flagged as a **Problem**. You can filter by feed and outcome (trimmed, nothing cut, problems), search the text, and open the episode's skip-segments page from its title. Reports come from the record kept on each episode, so they survive restarts; each episode shows its most recent processing. The same sentences are also written to the log as `[trim] …` lines.
+
+**Log** shows the raw log events with a level filter, a feed filter, and search that highlights matches in messages and fields. **Follow** appends new entries as they arrive (the view stays pinned to the bottom unless you scroll up), **Load older** pages back, **Wrap** toggles long lines, **Download** saves the matching entries as a text file, and clicking a line shows all of its fields. Values of fields that look like secrets (tokens, passwords, cookies, API keys) are replaced with `***`.
+
+The log view holds the most recent 10,000 entries in memory, so it starts empty after a restart; the log file or terminal keeps the full history. Debug entries appear only when Podsync runs with `--debug` or `[log] debug = true`.
+
+## Managing feeds
+
+The **Feeds** page in the sidebar manages the feeds themselves, without opening the full settings editor:
+
+- **Add feed** takes a source URL (YouTube, Vimeo, SoundCloud, Twitch or Rumble) and checks it as you leave the field: it reports what it recognises (for example "YouTube channel") or why it cannot use the URL, without contacting the provider. The feed ID is suggested from the URL and can be edited before saving. You can also set the format, quality, how often to check, episodes checked per update, maximum video height, how many episodes to keep, and whether the feed is in the OPML file or hidden from directories.
+- **Edit** changes those same options for an existing feed. Anything it does not show (filters, SponsorBlock, signature rules, metadata and so on) is left exactly as it was, and **Advanced settings…** jumps to that feed in the settings editor. A feed that uses a custom format or a cron schedule keeps it; change those under Advanced settings.
+- **Remove** takes the feed out of the configuration after a confirmation. It stops updating and its podcast feed is no longer served; its downloaded episodes stay on disk, and the previous configuration is kept in **History**, so it can be restored.
+- **Update now** queues an update, and the feed's name opens its detail page.
+
+Changes are validated and applied like any save in the settings editor (an invalid configuration is never written), and a new feed starts its first update straight away. If the Settings tab has unsaved edits, the Feeds page asks you to save or discard them first so nothing is lost. When the configuration cannot be edited from the admin interface, the page lists the feeds read-only.
+
+## Feeds, activity and storage
+
+The **Overview** lists every feed; click a feed's name for its detail page with the last run, episode counts and its newest episodes, or **Edit settings** to jump to that feed in the configuration editor. **Activity** shows the latest result and next scheduled run of every feed, and **Storage** totals the downloaded episode files per feed. Boolean options in the editor are toggle switches; **Reset to default** removes the stored value.
+
+### Finding a repeated intro or outro
+
+On the **Processing** page, **Find intro** and **Find outro** compare a show's recent episodes and extract the audio they share as a candidate signature clip, which you confirm with Check or Scan before adding it as a rule. See [Finding a repeated intro or outro](repeated-clips.md) for how it works, its requirements and its limits.
+
+### Cutting a clip by hand
+
+When the finder does not find what you want, cut the clip yourself. On the **Processing** page, **Create a clip from an episode** (or **Pick range…** on a row of the downloaded-episodes table) loads an episode's waveform and plays the whole episode:
+
+- **Playing and scrubbing.** **Play/Pause** plays the whole stored episode, not just a selection. **⏪ / ⏩** jump back or forward by the interval chosen in **Jump** (1 s, 5 s, 10 s, 30 s or 1 min). A cyan playhead follows the audio and the view scrolls to keep it on screen while it plays. Click the waveform to move the playhead, and use **Set start here** / **Set end here** to mark the selection edges from it while you listen. Keyboard shortcuts work inside the panel when no field has focus: Space plays or pauses, ← and → jump, `[` and `]` set the start and end.
+- **Moving through the episode.** When zoomed in, the **scroll bar** under the waveform moves the visible window: drag its thumb, click the track, use the ◀ ▶ buttons, or focus the thumb and use the arrow, Page and Home/End keys. Shift + scroll pans, and Ctrl + scroll zooms around the pointer. The waveform stays detailed as you move: the page loads a detailed outline for the area around the view ahead of you.
+- **Selecting.** Drag across the waveform to select a section. Drag either edge to adjust it; dragging an edge past the other flips them. Hovering shows the timestamp under the cursor.
+- **Zooming.** **Zoom to selection** zooms to the section to place its edges to a few milliseconds; **Zoom out** and **Whole episode** go back.
+- **Exact times.** Type into **Start** and **End** (seconds such as `83.5`, or `1:23.5`, or `1:02:03.25`), or nudge them by 0.1 or 1 second. Typing and dragging stay in sync.
+- **Listening to the selection.** **▶ Play selection** plays just the selection with optional 1 or 3 seconds of context, then stops; **Loop** repeats it so you can fine-tune the edges by ear.
+- **Saving.** **Create clip** saves the selection as a `.wav` in the show's signatures directory (a clip must be 0.5 to 120 seconds long). Replacing an existing name asks first. The new clip is selected in the rule form so you can Check or Scan it and then add it as a rule.
+
+Selecting from an episode needs its media on local storage. The clip is cut from the stored file, so it comes from what is stored now: a section already trimmed out by a rule is not there to select. Whole-episode playback uses your browser's own audio support, so a stored format your browser cannot play (some video containers, for example) will show an error while the waveform and clip tools keep working.
+
+### Skip segments for an episode
+
+Click an episode on a feed's page to see what its skip sources report. The timeline marks each segment on the episode's waveform: SponsorBlock segments for the video (when SponsorBlock is on for the feed) and signature clips found by a check. Solid bars are what your settings remove when downloading; outlined bars are only reported, for example a SponsorBlock category you did not select. The side panel totals the removal with the same trim plan downloads use, so the preview shows the final duration, and each segment's details explain why it is or is not removed.
+
+Signature clips are searched on demand: use **Check** on a rule to look for it in this episode. Times are on the original recording, so an episode that was already trimmed at download is shorter than the timeline, and the waveform (drawn from the stored file) is then not time-aligned. The SponsorBlock lookup contacts the public SponsorBlock API and is cached for ten minutes; nothing is looked up when SponsorBlock is off for the feed. Each time an episode's media is processed (a download, or a reprocess), Podsync records what each source found and what was cut, so the page can show it later even after a restart and even though the stored file no longer contains the removed parts. **Reprocess episode** re-downloads the episode and processes it again with the feed's current SponsorBlock, signature and [silence](silence.md) settings; the stored file is replaced only if that succeeds. Apart from running checks and reprocessing, the page is read-only: change what is removed in the feed's settings.
+
 ## Editing the configuration
 
-The **Configuration** tab shows every option, grouped by section, with its description. Feeds, API tokens, signature rules and hooks can be added, renamed, reordered and removed.
+The **Configuration** tab shows every option from the configuration schema, grouped by section, with its description. Use **Find an option** to search option names and descriptions; matching options remain visible with their containing sections expanded. Feeds, API tokens, signature rules and hooks can be added, renamed, reordered and removed. An empty value generally means “unset” and lets Podsync apply its default; use **Check** to see whether a combination of settings is valid before saving.
+
+Common destinations: add a feed under `[feeds]`; configure provider API keys under `[tokens]`; set global retention under `[cleanup]`; configure Rumble Premium cookies under `[providers.rumble]`; set the public podcast address under `[server]`; choose local or S3 storage under `[storage]`; and configure signature audio processing under `[signatures]` and each feed's `signature_rules`.
 
 - **Check** validates the edited configuration exactly as startup would (unknown keys, value types, cron schedules, signature files, `ffmpeg` availability) and shows a preview of the file that will be written. Nothing is written. Each problem is listed with the option it concerns; the option is highlighted in the form, and clicking the problem jumps to it.
 - **Save** validates again, writes the file and applies it immediately: feeds, tokens and other [reloadable settings](../README.md#reloading-the-configuration) take effect right away, and the result lists added, updated and removed feeds. An invalid configuration is never written.
 - **Settings that need a restart** (`[server]`, `[storage]`, `[database]`, `[downloader]`, `[log]`, `[signatures]`, `[audiobookshelf]`, `[admin]`) are saved but show a banner until Podsync is restarted.
+
+Saving rewrites the configuration in a standard format, so hand-written comments and formatting are not retained. A restorable copy of the previous file is kept in **History**. Unknown configuration keys are rejected by validation rather than silently discarded; use the reported path to correct a typo or section placement. Options set by environment variables are displayed but disabled because the environment value takes precedence.
+
+### Export and import
+
+**Export** downloads the configuration file with every secret (API tokens, the admin password hash) replaced by a placeholder, so it is safe to archive or share. **Import** reads a file in the same format as your configuration file and loads it into the editor as unsaved changes; nothing is written until you use **Check** and **Save**. Secrets in an imported file are loaded too. Redacted values (from an export) keep the current secret, and any with nothing to keep must be entered in the editor.
 
 ### Files and folders
 
@@ -211,7 +278,7 @@ The editor remembers which version of the file it loaded. If the file changes be
 
 ### Secrets
 
-API tokens and the admin password hash are **write-only**. They are never sent to the browser: the editor shows "Set (hidden)", and you can replace or remove a value but not read it. Unchanged secrets are kept from the file on save.
+API tokens and the admin password hash are **write-only**. They are never sent to the browser: the editor shows "Set (hidden)", and you can replace or remove a value but not read it. Unchanged secrets are kept from the file on save. For token providers, add a provider key (for example `youtube` or `vimeo`) and enter one or more keys; multiple keys are rotated.
 
 The admin password is set with **Set password** under `[admin]`: the password is hashed on the server with bcrypt, and only the hash is written. It takes effect after a restart.
 

@@ -65,6 +65,8 @@ type Config struct {
 	// SignatureRules configures audio signature trimming for this feed. When set, it replaces
 	// <signatures_root>/<feed_id>/signatures/rules.json.
 	SignatureRules []SignatureRule `toml:"signature_rules" doc:"Audio signature trimming rules. Each rule finds a signature clip in episodes and trims around it."`
+	// Silence shortens long silent stretches when an episode is processed.
+	Silence SilenceTrim `toml:"silence" doc:"Shorten long silences in this feed's episodes when they are processed."`
 	// Audiobookshelf hardlink export for this feed (requires the global [audiobookshelf] section)
 	Audiobookshelf audiobookshelf.FeedConfig `toml:"audiobookshelf" doc:"Hardlink this feed's episodes into an Audiobookshelf podcast directory (also requires [audiobookshelf] enabled)."`
 }
@@ -119,6 +121,7 @@ type Custom struct {
 type SponsorBlock struct {
 	Enabled    bool     `toml:"enabled" doc:"Trim SponsorBlock segments from episodes of this feed."`
 	Categories []string `toml:"categories" doc:"Segment categories to remove, e.g. \"sponsor\", \"intro\", \"outro\", \"selfpromo\"."`
+	MinVotes   int      `toml:"min_votes" doc:"Ignore segments with fewer community votes than this, unless a moderator locked them. 0 (default) accepts every segment."`
 }
 
 // SponsorBlockConfig resolves the effective SponsorBlock settings for a feed. It prefers the

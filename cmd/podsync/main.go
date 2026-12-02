@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/jessevdk/go-flags"
+	"github.com/mxpv/podsync/internal/logbuf"
 	"github.com/mxpv/podsync/pkg/audiobookshelf"
 	"github.com/mxpv/podsync/pkg/audiosig"
 	"github.com/mxpv/podsync/pkg/configschema"
@@ -73,6 +74,9 @@ func main() {
 		TimestampFormat: time.RFC3339,
 		FullTimestamp:   true,
 	})
+	// Recent log entries are kept in memory for the admin interface's Logs page.
+	logs := logbuf.New(logbuf.DefaultCapacity)
+	log.AddHook(logs)
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
@@ -131,7 +135,7 @@ func main() {
 
 	// Load TOML file
 	log.Debugf("loading configuration %q", opts.ConfigPath)
-	cfg, created, err := loadStartupConfig(opts.ConfigPath)
+	cfg, firstRunPassword, created, err := loadStartupConfig(opts.ConfigPath)
 	if err != nil {
 		exitWithError(err.Error())
 	}
@@ -250,19 +254,10 @@ func main() {
 	scheduler.Start(ctx)
 	defer scheduler.Stop()
 
-	// Schedule feeds with cron. The same schedule is updated when the configuration is reloaded.
+	// Feeds are scheduled with cron. The same schedule is updated when the configuration is reloaded.
+	// Nothing is queued until the admin interface is listening, below.
 	c := cron.New(cron.WithChain(cron.SkipIfStillRunning(cron.DiscardLogger)))
 	schedule := newFeedSchedule(c, scheduler, opts.NoBanner)
-	if _, err := schedule.Apply(cfg.Feeds); err != nil {
-		log.WithError(err).Fatal("can't schedule feeds")
-	}
-	c.Start()
-	group.Go(func() error {
-		<-ctx.Done()
-		log.Info("shutting down cron")
-		c.Stop()
-		return ctx.Err()
-	})
 
 	reloader := &configReloader{
 		path:     opts.ConfigPath,
@@ -310,32 +305,6 @@ func main() {
 		}
 	})
 
-	if cfg.Storage.Type == "s3" {
-		// S3 content is hosted externally, so there is no web server; keep scheduling until stopped.
-		log.Info("using S3 storage; the web server is disabled")
-	} else {
-		srv := web.New(cfg.Server, storage, database)
-		srv.SetFeedCount(reloader.FeedCount)
-
-		group.Go(func() error {
-			log.Infof("running listener at %s", srv.Addr)
-			if cfg.Server.TLS {
-				return srv.ListenAndServeTLS(cfg.Server.CertificatePath, cfg.Server.KeyFilePath)
-			}
-			return srv.ListenAndServe()
-		})
-		group.Go(func() error {
-			<-ctx.Done()
-			ctxShutDown, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancelShutdown()
-			log.Info("shutting down web server")
-			if err := srv.Shutdown(ctxShutDown); err != nil {
-				log.WithError(err).Error("server shutdown failed")
-			}
-			return ctx.Err()
-		})
-	}
-
 	// The admin interface has its own listener, so it runs with local and S3 storage alike.
 	if cfg.Admin.Enabled {
 		schema := configschema.Generate(reflect.TypeOf(Config{}))
@@ -351,13 +320,18 @@ func main() {
 			Files:      configFiles{reloader: reloader, probe: probeAudioFile},
 			Setup:      created,
 			Signatures: manager,
+			Logs:       logs,
 		})
 		if err != nil {
 			log.WithError(err).Fatal("failed to create admin interface")
 		}
+		adminListener, err := net.Listen("tcp", adminServer.Addr)
+		if err != nil {
+			log.WithError(err).Fatal("failed to start admin listener")
+		}
 		group.Go(func() error {
 			log.WithFields(log.Fields{"address": adminServer.Addr, "auth": cfg.Admin.Auth}).Info("running admin interface")
-			return adminServer.ListenAndServe()
+			return adminServer.Serve(adminListener)
 		})
 		group.Go(func() error {
 			<-ctx.Done()
@@ -365,6 +339,53 @@ func main() {
 			defer cancelShutdown()
 			if err := adminServer.Shutdown(ctxShutDown); err != nil {
 				log.WithError(err).Error("admin interface shutdown failed")
+			}
+			return ctx.Err()
+		})
+	}
+	if created {
+		printFirstRunInstructions(os.Stdout, absPath(opts.ConfigPath), cfg.Admin, firstRunPassword)
+	}
+
+	// Start scheduling only now that the admin interface is up, so a long queue of initial updates
+	// cannot delay it.
+	if _, err := schedule.Apply(cfg.Feeds); err != nil {
+		log.WithError(err).Fatal("can't schedule feeds")
+	}
+	c.Start()
+	group.Go(func() error {
+		<-ctx.Done()
+		log.Info("shutting down cron")
+		c.Stop()
+		return ctx.Err()
+	})
+
+	var webListener net.Listener
+	if cfg.Storage.Type == "s3" {
+		// S3 content is hosted externally, so there is no web server; keep scheduling until stopped.
+		log.Info("using S3 storage; the web server is disabled")
+	} else {
+		srv := web.New(cfg.Server, storage, database)
+		srv.SetFeedCount(reloader.FeedCount)
+		webListener, err = net.Listen("tcp", srv.Addr)
+		if err != nil {
+			log.WithError(err).Fatal("failed to start web listener")
+		}
+
+		group.Go(func() error {
+			log.Infof("running listener at %s", srv.Addr)
+			if cfg.Server.TLS {
+				return srv.ServeTLS(webListener, cfg.Server.CertificatePath, cfg.Server.KeyFilePath)
+			}
+			return srv.Serve(webListener)
+		})
+		group.Go(func() error {
+			<-ctx.Done()
+			ctxShutDown, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancelShutdown()
+			log.Info("shutting down web server")
+			if err := srv.Shutdown(ctxShutDown); err != nil {
+				log.WithError(err).Error("server shutdown failed")
 			}
 			return ctx.Err()
 		})
@@ -404,24 +425,23 @@ func fieldsInt(fields log.Fields, key string) int {
 
 // loadStartupConfig loads the configuration for a normal run. When the file does not exist, it
 // writes a starter configuration (if the directory exists) and loads that instead.
-func loadStartupConfig(path string) (*Config, bool, error) {
+func loadStartupConfig(path string) (*Config, string, bool, error) {
 	cfg, err := LoadConfig(path)
 	if err == nil || !errors.Is(err, ErrConfigNotFound) {
 		if err != nil {
-			return nil, false, fmt.Errorf("failed to load configuration: %w", err)
+			return nil, "", false, fmt.Errorf("failed to load configuration: %w", err)
 		}
-		return cfg, false, nil
+		return cfg, "", false, nil
 	}
 	temporaryPassword, writeErr := writeFirstRunConfig(path)
 	if writeErr != nil {
-		return nil, false, fmt.Errorf("%s\n\nA configuration could not be created automatically: %v", missingConfigHelp(absPath(path)), writeErr)
+		return nil, "", false, fmt.Errorf("%s\n\nA configuration could not be created automatically: %v", missingConfigHelp(absPath(path)), writeErr)
 	}
 	cfg, err = LoadConfig(path)
 	if err != nil {
-		return nil, false, fmt.Errorf("failed to load the generated configuration: %w", err)
+		return nil, "", false, fmt.Errorf("failed to load the generated configuration: %w", err)
 	}
-	printFirstRunInstructions(os.Stdout, absPath(path), cfg.Admin, temporaryPassword)
-	return cfg, true, nil
+	return cfg, temporaryPassword, true, nil
 }
 
 // printFirstRunInstructions tells the user how to sign in after a first launch. It goes to stdout

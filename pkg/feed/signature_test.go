@@ -2,6 +2,7 @@ package feed
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -32,4 +33,21 @@ func TestSignatureRuleMaxMatchCount(t *testing.T) {
 	assert.Equal(t, 1, SignatureRule{}.MaxMatchCount())
 	assert.Equal(t, 1, SignatureRule{MaxMatches: 1}.MaxMatchCount())
 	assert.Equal(t, 5, SignatureRule{MaxMatches: 5}.MaxMatchCount())
+}
+
+func TestSilenceTrimDefaultsAndValidation(t *testing.T) {
+	minDuration, threshold, keep := SilenceTrim{}.Resolved()
+	assert.Equal(t, 5*time.Second, minDuration)
+	assert.Equal(t, -40.0, threshold)
+	assert.Equal(t, 500*time.Millisecond, keep)
+
+	minDuration, threshold, keep = SilenceTrim{MinSeconds: 2, ThresholdDB: -50, KeepSeconds: 1}.Resolved()
+	assert.Equal(t, 2*time.Second, minDuration)
+	assert.Equal(t, -50.0, threshold)
+	assert.Equal(t, time.Second, keep)
+
+	assert.NoError(t, SilenceTrim{Enabled: true}.Validate("feeds", "a", "silence"))
+	assert.Error(t, SilenceTrim{MinSeconds: -1}.Validate("feeds", "a", "silence"))
+	assert.Error(t, SilenceTrim{ThresholdDB: 10}.Validate("feeds", "a", "silence"))
+	assert.Error(t, SilenceTrim{KeepSeconds: -1}.Validate("feeds", "a", "silence"))
 }

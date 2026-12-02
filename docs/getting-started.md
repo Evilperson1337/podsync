@@ -57,10 +57,14 @@ up only the admin interface, on `127.0.0.1:8081`, and prints its address, the
 `admin` username and a temporary password once. Every other option starts at
 its default.
 
-Open the printed address and sign in. The **Setup** tab asks for your first
-feed and your own admin password; everything else is on the **Configuration**
-tab. The feed starts syncing as soon as you save. Restart Podsync when
-convenient to switch to your new password.
+Open the printed address and sign in. The **Setup** tab lets you configure
+global defaults (including retention and optional Rumble cookies) and your own
+admin password; it does not require creating a feed. Add the first feed later
+in **Configuration**, where all settings are searchable by option name or
+description. Use **Check** to validate edits before saving. Saving rewrites the
+configuration file and does not preserve hand-written comments, but keeps the
+previous version in **History**. Restart Podsync when convenient to apply admin
+password changes.
 
 For a manually managed configuration, you can still copy
 [`config.toml.example`](../config.toml.example) or create a minimal

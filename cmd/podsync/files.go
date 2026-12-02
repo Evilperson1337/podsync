@@ -13,6 +13,7 @@ import (
 
 	"github.com/pkg/errors"
 
+	"github.com/mxpv/podsync/internal/cookiefile"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
 )
@@ -34,6 +35,77 @@ type configFiles struct {
 	reloader *configReloader
 	// probe checks that an uploaded file is readable audio; nil skips the check.
 	probe func(path string) error
+}
+
+// SaveRumbleCookiesFile stores a private Netscape cookie export for the Rumble provider. It never
+// logs or returns file contents, validates format through the shared cookie parser, and enforces
+// owner-only permissions.
+func (f configFiles) SaveRumbleCookiesFile(name string, content io.Reader) (admin.RumbleCookies, error) {
+	name = filepath.Base(strings.ReplaceAll(name, `\`, "/"))
+	if !strings.HasSuffix(strings.ToLower(name), ".txt") {
+		return admin.RumbleCookies{}, errors.Wrap(admin.ErrInvalidFile, "choose a Netscape cookies .txt export")
+	}
+	dir := filepath.Join(filepath.Dir(f.reloader.path), "secrets")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return admin.RumbleCookies{}, errors.Wrap(err, "failed to create private secrets directory")
+	}
+	tmp, err := os.CreateTemp(dir, ".rumble-cookies-*")
+	if err != nil {
+		return admin.RumbleCookies{}, errors.Wrap(err, "failed to store Rumble cookies file")
+	}
+	tmpName := tmp.Name()
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	const maxCookieUpload = 2 << 20
+	n, copyErr := io.Copy(tmp, io.LimitReader(content, maxCookieUpload+1))
+	closeErr := tmp.Close()
+	if copyErr != nil {
+		return admin.RumbleCookies{}, errors.Wrap(copyErr, "failed to store Rumble cookies file")
+	}
+	if closeErr != nil {
+		return admin.RumbleCookies{}, errors.Wrap(closeErr, "failed to store Rumble cookies file")
+	}
+	if n == 0 || n > maxCookieUpload {
+		return admin.RumbleCookies{}, errors.Wrap(admin.ErrInvalidFile, "cookies file must be non-empty and no larger than 2 MB")
+	}
+	entries, err := cookiefile.LoadFile(tmpName)
+	if err != nil {
+		return admin.RumbleCookies{}, errors.Wrap(admin.ErrInvalidFile, "file is not a Netscape cookies.txt export")
+	}
+	now := time.Now()
+	selected, expired := cookiefile.Select(entries, now, "rumble.com")
+	if len(selected) == 0 {
+		if expired > 0 {
+			return admin.RumbleCookies{}, errors.Wrapf(admin.ErrInvalidFile, "all %d rumble.com cookies in the file have expired; export a fresh cookies.txt while signed in", expired)
+		}
+		return admin.RumbleCookies{}, errors.Wrap(admin.ErrInvalidFile, "file has no rumble.com cookies; export it while signed in to rumble.com")
+	}
+	var earliest *time.Time
+	for _, entry := range selected {
+		if !entry.Expires.IsZero() && (earliest == nil || entry.Expires.Before(*earliest)) {
+			expires := entry.Expires
+			earliest = &expires
+		}
+	}
+	if err := os.Chmod(tmpName, 0600); err != nil {
+		return admin.RumbleCookies{}, errors.Wrap(err, "failed to secure Rumble cookies file")
+	}
+	target := filepath.Join(dir, "rumble.cookies.txt")
+	if err := os.Rename(tmpName, target); err != nil {
+		return admin.RumbleCookies{}, errors.Wrap(err, "failed to store Rumble cookies file")
+	}
+	keep = true
+	// The path is stored in the configuration and read relative to the working directory, not the
+	// configuration file, so it must be absolute.
+	abs, err := filepath.Abs(target)
+	if err != nil {
+		return admin.RumbleCookies{}, errors.Wrap(err, "failed to resolve cookies file path")
+	}
+	return admin.RumbleCookies{Path: abs, Cookies: len(selected), Expired: expired, EarliestExpiry: earliest}, nil
 }
 
 // AudiobookshelfDirectories lists the top-level, non-hidden directories under the configured

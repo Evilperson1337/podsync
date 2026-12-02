@@ -29,6 +29,9 @@ const (
 	SignatureJobScan = "scan"
 	// SignatureJobApply re-downloads one episode and trims it with the feed's rules plus the clip.
 	SignatureJobApply = "apply"
+	// SignatureJobReprocess re-downloads one episode and processes it with the feed's current
+	// settings (SponsorBlock, signature rules and silence), without any extra rule.
+	SignatureJobReprocess = "reprocess"
 )
 
 // Signature job states.
@@ -126,14 +129,16 @@ func (u *Manager) StartSignatureJob(req SignatureJobRequest) (SignatureJob, erro
 		return SignatureJob{}, errors.Wrapf(model.ErrNotFound, "feed %q", req.FeedID)
 	}
 	switch req.Kind {
-	case SignatureJobCheck, SignatureJobScan, SignatureJobApply:
+	case SignatureJobCheck, SignatureJobScan, SignatureJobApply, SignatureJobReprocess:
 	default:
-		return SignatureJob{}, errors.Errorf("unknown job kind %q (want check, scan or apply)", req.Kind)
+		return SignatureJob{}, errors.Errorf("unknown job kind %q (want check, scan, apply or reprocess)", req.Kind)
 	}
-	if _, err := u.signaturePath(feedConfig, req.Rule); err != nil {
-		return SignatureJob{}, err
+	if req.Kind != SignatureJobReprocess {
+		if _, err := u.signaturePath(feedConfig, req.Rule); err != nil {
+			return SignatureJob{}, err
+		}
 	}
-	if req.Kind != SignatureJobApply {
+	if req.Kind == SignatureJobCheck || req.Kind == SignatureJobScan {
 		if _, ok := u.fs.(*fs.Local); !ok {
 			return SignatureJob{}, errors.New("checking downloaded episodes for a clip needs local storage; apply (which re-downloads) still works")
 		}
@@ -285,7 +290,7 @@ func (u *Manager) runSignatureJob(job *signatureJob) error {
 	if !ok {
 		return errors.Errorf("feed %q is no longer configured", job.FeedID)
 	}
-	if job.Kind == SignatureJobApply {
+	if job.Kind == SignatureJobApply || job.Kind == SignatureJobReprocess {
 		u.setJobTotal(job, 1)
 		result, err := u.applySignature(job.ctx, feedConfig, job.EpisodeID, job.Rule, logger)
 		u.addJobResult(job, result)
@@ -423,9 +428,11 @@ func (u *Manager) applySignature(ctx context.Context, feedConfig *feed.Config, e
 		return result, err
 	}
 
-	processing, err := u.withExtraSignatureRule(feedConfig, rule)
-	if err != nil {
-		return fail(err)
+	processing := feedConfig
+	if rule.File != "" {
+		if processing, err = u.withExtraSignatureRule(feedConfig, rule); err != nil {
+			return fail(err)
+		}
 	}
 	logger = logger.WithField("episode_id", episode.ID)
 	logger.Info("re-downloading episode to apply a signature rule")
@@ -438,7 +445,7 @@ func (u *Manager) applySignature(ctx context.Context, feedConfig *feed.Config, e
 		result.Duration = resultDurationOrZero(ctx, named.Name(), logger).Seconds()
 	}
 
-	trimmed, cleanup, err := u.trimEpisodeIfSignatureFound(ctx, processing, episode, tempFile)
+	trimmed, cleanup, trimRecord, err := u.trimEpisodeWithRecord(ctx, processing, episode, tempFile)
 	if err != nil {
 		return fail(errors.Wrap(err, "trim failed"))
 	}
@@ -473,10 +480,15 @@ func (u *Manager) applySignature(ctx context.Context, feedConfig *feed.Config, e
 	runPostDownloadHooks(feedConfig, episode, episodeName, logger)
 	if err := u.db.UpdateEpisode(feedConfig.ID, episode.ID, func(existing *model.Episode) error {
 		existing.Size = published.Size
+		existing.Trim = trimRecord
 		if newDuration > 0 {
 			existing.Duration = int64(newDuration)
 		}
-		setEpisodeDecision(existing, "signature_applied", "episode re-downloaded and trimmed from the admin interface", model.DecisionSourceConfiguration,
+		reason, message := "signature_applied", "episode re-downloaded and trimmed from the admin interface"
+		if rule.File == "" {
+			reason, message = "reprocessed", "episode re-downloaded and reprocessed with the feed's current settings from the admin interface"
+		}
+		setEpisodeDecision(existing, reason, message, model.DecisionSourceConfiguration,
 			map[string]string{"signature": rule.File, "action": rule.Action, "removed_seconds": fmt.Sprintf("%.1f", result.RemoveSeconds)})
 		return nil
 	}); err != nil {

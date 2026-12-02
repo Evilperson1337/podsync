@@ -47,9 +47,10 @@ func TestLoadStartupConfig(t *testing.T) {
 	t.Run("creates a starter config when missing", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "config.toml")
 
-		cfg, created, err := loadStartupConfig(path)
+		cfg, password, created, err := loadStartupConfig(path)
 		require.NoError(t, err)
 		assert.True(t, created)
+		assert.Len(t, password, 32)
 		assert.Empty(t, cfg.Feeds)
 		assert.True(t, cfg.Admin.Enabled)
 		assert.Equal(t, "127.0.0.1", cfg.Admin.BindAddress)
@@ -58,17 +59,19 @@ func TestLoadStartupConfig(t *testing.T) {
 		_, err = os.Stat(path)
 		assert.NoError(t, err)
 
-		_, created, err = loadStartupConfig(path)
+		_, password, created, err = loadStartupConfig(path)
 		require.NoError(t, err)
 		assert.False(t, created, "an existing file is loaded, not recreated")
+		assert.Empty(t, password, "existing configs do not expose a temporary password")
 	})
 
 	t.Run("explains how to fix a missing directory", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "not-mounted", "config.toml")
 
-		_, created, err := loadStartupConfig(path)
+		_, password, created, err := loadStartupConfig(path)
 		require.Error(t, err)
 		assert.False(t, created)
+		assert.Empty(t, password)
 		assert.Contains(t, err.Error(), "podsync --init --config")
 		assert.Contains(t, err.Error(), "could not be created automatically")
 	})
@@ -77,9 +80,10 @@ func TestLoadStartupConfig(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "config.toml")
 		require.NoError(t, os.WriteFile(path, []byte("[sever]\nport = 1\n"), 0644))
 
-		_, created, err := loadStartupConfig(path)
+		_, password, created, err := loadStartupConfig(path)
 		require.Error(t, err)
 		assert.False(t, created)
+		assert.Empty(t, password)
 		assert.Contains(t, err.Error(), "sever")
 	})
 }

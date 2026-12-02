@@ -13,6 +13,7 @@ import (
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
 
+	"github.com/mxpv/podsync/internal/logbuf"
 	"github.com/mxpv/podsync/pkg/configschema"
 	"github.com/mxpv/podsync/pkg/db"
 )
@@ -38,12 +39,17 @@ type Options struct {
 	Setup bool
 	// Signatures enables checking episodes for signature clips and applying signature rules.
 	Signatures SignatureJobs
+	// Logs enables the Logs page: recent log entries and processing reports.
+	Logs *logbuf.Buffer
 }
 
 // Server is the admin HTTP server.
 type Server struct {
 	http.Server
-	opts Options
+	opts    Options
+	skip    SkipPreviews
+	learner ClipLearner
+	audio   AudioPreviews
 }
 
 // New creates the admin server. Config must already be validated.
@@ -62,16 +68,32 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("GET /api/me", srv.handleMe)
 	mux.HandleFunc("GET /api/status", srv.handleStatus)
 	mux.HandleFunc("GET /api/schema", srv.handleSchema)
+	mux.HandleFunc("GET /api/feed-url", srv.handleCheckFeedURL)
 	mux.HandleFunc("POST /api/feeds/{id}/update", srv.handleUpdateNow)
 	mux.HandleFunc("GET /api/feeds/{id}/episodes", srv.handleEpisodes)
 	if opts.Signatures != nil {
 		srv.registerSignatureRoutes(mux)
+		if skip, ok := opts.Signatures.(SkipPreviews); ok {
+			srv.skip = skip
+			srv.registerSkipRoutes(mux)
+		}
+		if audio, ok := opts.Signatures.(AudioPreviews); ok {
+			srv.audio = audio
+			srv.registerAudioRoutes(mux)
+		}
+		if learner, ok := opts.Signatures.(ClipLearner); ok {
+			srv.learner = learner
+			srv.registerLearnRoutes(mux)
+		}
 	}
 	if opts.Store != nil {
 		srv.registerConfigRoutes(mux)
 	}
 	if opts.Files != nil {
 		srv.registerFileRoutes(mux)
+	}
+	if opts.Logs != nil {
+		srv.registerLogRoutes(mux)
 	}
 	mux.Handle("GET /", http.FileServerFS(static))
 
@@ -92,10 +114,14 @@ type meResponse struct {
 	Setup    bool   `json:"setup"`
 	// Signatures reports that the signature tools (and clip uploads they rely on) are available.
 	Signatures bool `json:"signatures"`
+	// Files reports that file uploads (clips, cookies) are available.
+	Files bool `json:"files"`
+	// Logs reports that the Logs page is available.
+	Logs bool `json:"logs"`
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, meResponse{User: UserFromContext(r.Context()), AuthMode: s.opts.Config.Auth, Version: s.opts.Version, Editable: s.opts.Store != nil, Setup: s.opts.Setup, Signatures: s.opts.Signatures != nil && s.opts.Files != nil})
+	writeJSON(w, meResponse{User: UserFromContext(r.Context()), AuthMode: s.opts.Config.Auth, Version: s.opts.Version, Editable: s.opts.Store != nil, Setup: s.opts.Setup, Signatures: s.opts.Signatures != nil && s.opts.Files != nil, Files: s.opts.Files != nil, Logs: s.opts.Logs != nil})
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {

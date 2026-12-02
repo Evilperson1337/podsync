@@ -8,31 +8,57 @@
   <script src="app.js" defer></script>
   <script src="editor.js" defer></script>
   <script src="signatures.js" defer></script>
+  <script src="clipeditor.js" defer></script>
+  <script src="feeds.js" defer></script>
+  <script src="manage.js" defer></script>
+  <script src="logs.js" defer></script>
+  <script src="episode.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">Podsync <span class="muted">admin</span></div>
-    <nav class="tabs" role="tablist">
-      <button class="tab" role="tab" data-view="setup" aria-selected="false" data-requires-setup hidden>Setup</button>
-      <button class="tab" role="tab" data-view="feeds" aria-selected="true">Feeds</button>
-      <button class="tab" role="tab" data-view="signatures" aria-selected="false" data-requires-signatures hidden>Signatures</button>
-      <button class="tab" role="tab" data-view="config" aria-selected="false" data-requires-editor hidden>Configuration</button>
-      <button class="tab" role="tab" data-view="history" aria-selected="false" data-requires-editor hidden>History</button>
-      <button class="tab" role="tab" data-view="settings" aria-selected="false" data-read-only>Settings reference</button>
-    </nav>
-    <div class="who" id="who"></div>
-  </header>
-
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" data-open-view="feeds"><svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M5 17v6"/><path d="M11 11v18"/><path d="M17 5v30"/><path d="M23 12v16"/><path d="M29 8v24"/><path d="M35 16v8"/></g></svg><span>Podsync<small>Media to Podcast</small></span></a>
+      <nav class="side-nav" aria-label="Main navigation">
+        <button class="tab" role="tab" data-view="feeds" data-nav="feeds" aria-selected="true"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/></svg><span>Overview</span></button>
+        <button class="tab" role="tab" data-view="manage" data-nav="manage" aria-selected="false"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><path d="M17 14v6M14 17h6"/></svg><span>Feeds</span></button>
+        <button class="tab" role="tab" data-view="activity" data-nav="activity" aria-selected="false"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Activity</span></button>
+        <button class="tab" role="tab" data-view="storage" data-nav="storage" aria-selected="false"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01"/></svg><span>Storage</span></button>
+        <button class="tab" role="tab" data-view="logs" data-nav="logs" aria-selected="false" data-requires-logs hidden><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>Logs</span></button>
+        <button class="tab" role="tab" data-view="signatures" aria-selected="false" data-requires-signatures hidden><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M8 12h2l1.5-3 2 6L15 12h1"/></svg><span>Processing</span></button>
+        <button class="tab" role="tab" data-view="config" data-nav="settings-root" aria-selected="false" data-requires-editor hidden><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6L7 7m10 10l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/></svg><span>Settings</span></button>
+        <button class="tab nested" role="tab" data-view="config" data-config-nav="server" data-nav="cfg-server" aria-selected="false" data-requires-editor hidden><span>General</span></button>
+        <button class="tab nested" role="tab" data-view="config" data-config-nav="storage" data-nav="cfg-storage" aria-selected="false" data-requires-editor hidden><span>Storage</span></button>
+        <button class="tab nested" role="tab" data-view="config" data-config-nav="tokens" data-nav="cfg-tokens" aria-selected="false" data-requires-editor hidden><span>API Keys</span></button>
+        <button class="tab nested" role="tab" data-view="config" data-config-nav="providers" data-nav="cfg-providers" aria-selected="false" data-requires-editor hidden><span>Providers</span></button>
+        <button class="tab nested" role="tab" data-view="config" data-config-nav="cleanup" data-nav="cfg-cleanup" aria-selected="false" data-requires-editor hidden><span>Cleanup</span></button>
+        <button class="tab nested" role="tab" data-view="config" data-config-nav="advanced" data-nav="cfg-advanced" aria-selected="false" data-requires-editor hidden><span>Advanced</span></button>
+        <button class="tab nested" role="tab" data-view="setup" aria-selected="false" data-requires-setup hidden><span>First-run setup</span></button>
+        <button class="tab nested" role="tab" data-view="history" aria-selected="false" data-requires-editor hidden><span>History</span></button>
+        <button class="tab nested" role="tab" data-view="settings" aria-selected="false" data-read-only><span>Option reference</span></button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="sidebar-status"><span class="status-dot"></span><span><strong id="sidebar-state">Podsync is running</strong><small id="sidebar-meta">Admin interface</small></span></div>
+        <a href="https://github.com/mxpv/podsync/tree/main/docs">Documentation <span aria-hidden="true">↗</span></a>
+        <a href="https://github.com/mxpv/podsync">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="global-search"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><input id="shell-search" type="search" placeholder="Search feeds, settings, or episodes…" aria-label="Search feeds, settings, or episodes"><kbd>Ctrl K</kbd></div>
+        <div class="topbar-right"><span class="health"><span class="status-dot"></span>Podsync is healthy</span><button class="button" id="refresh" type="button" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 6"/><path d="M20 5v6h-6"/></svg></button><button class="button primary" type="button" data-open-view="config">Configuration</button><span class="who" id="who"></span></div>
+      </header>
   <main>
     <section id="view-feeds" class="view">
+      <div class="view-heading"><div><h1>Podcast Feeds</h1><p class="muted">Manage your podcast feeds, schedules, and processing status.</p></div></div>
       <div class="toolbar">
         <div class="stats" id="stats"></div>
-        <div class="toolbar-right">
-          <span class="muted small" id="updated"></span>
-          <button class="button" id="refresh" type="button">Refresh</button>
+          <div class="toolbar-right">
+            <span class="muted small" id="updated"></span>
+            <button class="button" id="refresh-feeds" type="button">Refresh</button>
         </div>
       </div>
       <div id="feeds-error" class="notice error" hidden></div>
+      <input id="rumble-cookie-input" type="file" accept=".txt,text/plain" hidden>
       <div id="rumble-session" class="notice session" hidden></div>
       <div id="feeds-empty" class="notice" hidden>
         <span data-read-only>
@@ -40,10 +66,11 @@
           Podsync picks up the change automatically.
         </span>
         <span data-requires-editor hidden>
-          No feeds are configured yet. Add them on the <a href="#" data-open-view="config">Configuration</a> tab;
-          saved feed changes apply immediately.
+          No feeds are configured yet. Global first-run settings are optional; create a feed in the <a href="#" data-open-view="config">Configuration</a> tab when ready.
         </span>
       </div>
+      <div id="feed-cards" class="feed-cards"></div>
+      <p id="feeds-no-match" class="muted" hidden>No feeds match your search.</p>
       <div class="table-wrap">
         <table class="feeds" id="feeds" hidden>
           <thead>
@@ -61,24 +88,85 @@
       </div>
     </section>
 
+    <section id="view-feed" class="view" hidden><div id="feed-detail"></div></section>
+
+    <section id="view-manage" class="view" hidden>
+      <div class="view-heading">
+        <div><h1>Feeds</h1><p class="muted">Add, edit and remove the podcast feeds Podsync builds. <span id="manage-count"></span></p></div>
+        <div class="heading-actions"><button class="button primary" id="manage-add" type="button">Add feed</button></div>
+      </div>
+      <div id="manage-readonly" class="notice" hidden>The configuration cannot be edited from the admin interface, so feeds are listed here read-only. Edit the configuration file to change them.</div>
+      <div id="manage-message"></div>
+      <form id="manage-form" class="section" hidden></form>
+      <div class="table-wrap">
+        <table class="feeds" id="manage-table">
+          <thead><tr><th>Feed</th><th>Source</th><th>Updates</th><th>Format</th><th>Episodes</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="view-episode" class="view" hidden><div id="episode-detail"></div></section>
+
+    <section id="view-activity" class="view" hidden>
+      <div class="view-heading"><div><h1>Activity</h1><p class="muted">The latest update result and next scheduled run for every feed.</p></div></div>
+      <div id="activity-body"></div>
+    </section>
+
+    <section id="view-storage" class="view" hidden>
+      <div class="view-heading"><div><h1>Storage</h1><p class="muted">Disk space used by downloaded episodes, per feed.</p></div></div>
+      <div id="storage-body"></div>
+    </section>
+
     <section id="view-setup" class="view" hidden>
+      <div class="view-heading"><div><h1>Welcome to Podsync</h1><p class="muted">Set up global defaults and secure your admin access.</p></div></div>
       <div class="section">
-        <h2>Welcome to Podsync</h2>
-        <p class="muted">Podsync created a minimal configuration. Add your first feed and choose your own admin password here; everything else is on the <a href="#" data-open-view="config">Configuration</a> tab. The feed starts syncing as soon as you save; the new password takes effect after a restart.</p>
+        <h2>Global setup</h2>
+        <p class="muted">Set optional global defaults. No feed is required here; create feeds later in the <a href="#" data-open-view="config">Configuration</a> tab. Global cleanup applies unless a feed overrides it; leave it empty for no global cleanup policy.</p>
         <form id="setup-form" class="form-grid">
-          <label>Feed ID <input id="setup-feed-id" required pattern="[A-Za-z0-9_-]+" placeholder="my_show"></label>
-          <label>Feed URL <input id="setup-feed-url" type="url" required placeholder="https://rumble.com/c/Example"></label>
-          <label>Format <select id="setup-format"><option value="audio">Audio (MP3)</option><option value="video">Video (MP4)</option></select></label>
-          <label>Rumble cookies file <input id="setup-rumble-cookies" placeholder="/run/secrets/rumble.cookies.txt"><span class="muted small">Optional; required for Premium episodes.</span></label>
+          <label>Global keep most recent episodes <input id="setup-keep-last" type="number" min="1" placeholder="No global limit (default)"><span class="muted small">Optional. Applies to feeds unless a feed has its own cleanup policy. Leave empty for no global cleanup policy.</span></label>
+          <label>Rumble cookies.txt <input id="setup-rumble-cookies" type="file" accept=".txt,text/plain"><span class="muted small">Optional; stored privately with owner-only permissions. Used for Rumble Premium access. The file contents are never displayed.</span></label>
           <label>New admin password <input id="setup-password" type="password" minlength="12" required autocomplete="new-password"><span class="muted small">At least 12 characters.</span></label>
           <label>Repeat admin password <input id="setup-password-repeat" type="password" minlength="12" required autocomplete="new-password"></label>
           <div id="setup-message" class="notice" hidden></div>
-          <button class="button primary" type="submit">Save setup</button>
+          <button class="button primary" type="submit">Save global settings</button>
         </form>
       </div>
     </section>
 
+    <section id="view-logs" class="view" hidden>
+      <div class="view-heading"><div><h1>Logs</h1><p class="muted">What Podsync did with each episode, and the raw log behind it.</p></div>
+        <div class="segmented" role="tablist"><button id="logs-tab-reports" type="button" class="active">Processing reports</button><button id="logs-tab-log" type="button">Log</button></div>
+      </div>
+      <div id="logs-reports">
+        <div class="log-toolbar">
+          <input id="reports-q" type="search" placeholder="Search reports (episode, file, text)…" autocomplete="off" aria-label="Search reports">
+          <select id="reports-feed" aria-label="Feed"><option value="">All feeds</option></select>
+          <select id="reports-outcome" aria-label="Outcome"><option value="">Any outcome</option><option value="cut">Trimmed</option><option value="none">Nothing cut</option><option value="problem">Problems</option></select>
+          <button class="button" id="reports-refresh" type="button">Refresh</button>
+          <label class="log-check"><input id="reports-auto" type="checkbox" checked> Auto-refresh</label>
+          <span class="muted small" id="reports-count"></span>
+        </div>
+        <div id="reports-list" class="reports"></div>
+      </div>
+      <div id="logs-log" hidden>
+        <div class="log-toolbar">
+          <input id="log-q" type="search" placeholder="Search the log…" autocomplete="off" aria-label="Search the log">
+          <select id="log-level" aria-label="Level"><option value="">All levels</option><option value="info">Info and above</option><option value="warning">Warnings and errors</option><option value="error">Errors only</option></select>
+          <select id="log-feed" aria-label="Feed"><option value="">All feeds</option></select>
+          <label class="log-check"><input id="log-follow" type="checkbox" checked> Follow</label>
+          <label class="log-check"><input id="log-wrap" type="checkbox" checked> Wrap</label>
+          <button class="button" id="log-download" type="button">Download</button>
+          <button class="button" id="log-clear" type="button" title="Clear the view; the log itself is not changed">Clear view</button>
+        </div>
+        <div class="muted small log-meta"><span id="log-status"></span> <button class="link-button" id="log-older" type="button" hidden>Load older</button></div>
+        <div id="log-rows" class="log-rows" role="log" aria-live="off"></div>
+        <p class="muted small">Showing the most recent entries Podsync still holds in memory (the log file or terminal keeps the full history). Click a line to see its details. Debug entries appear when Podsync runs with <code>--debug</code> or <code>[log] debug = true</code>.</p>
+      </div>
+    </section>
+
     <section id="view-signatures" class="view" hidden>
+      <div class="view-heading"><div><h1>Audio Processing</h1><p class="muted">Detect recurring clips and manage trimming rules for your feeds.</p></div></div>
       <p class="muted">
         Find a recurring clip, such as an intro, an ad stinger or an outro, in a show's episodes. Check where it appears,
         apply it to an episode (which re-downloads that episode and trims it), or save it as a rule so every new download
@@ -89,12 +177,85 @@
         <div class="toolbar">
           <label class="sig-feed">Show <select id="sig-feed"></select></label>
         </div>
+        <div class="section sig-panel sig-player" id="sig-player-panel" hidden>
+          <div class="player-head"><strong id="sig-player-title">Preview</strong><span class="muted small" id="sig-player-note"></span></div>
+          <audio id="sig-player" controls preload="none"></audio>
+          <div class="muted small" id="sig-player-error"></div>
+        </div>
+        <div class="section sig-panel" id="sig-learn">
+          <h3>Find a repeated intro or outro</h3>
+          <p class="muted small">Compares the start or the end of this show's newest downloaded episodes and extracts the audio they share as a candidate clip. Nothing is trimmed until you save it as a rule. It needs at least three downloaded episodes on local storage, and works best on a jingle or music bed that is identical in every episode.</p>
+          <div class="sig-actions">
+            <button class="button" id="sig-learn-intro" type="button">Find intro</button>
+            <button class="button" id="sig-learn-outro" type="button">Find outro</button>
+          </div>
+          <div id="sig-learn-result"></div>
+        </div>
+        <div class="section sig-panel" id="clip-editor">
+          <h3>Create a clip from an episode</h3>
+          <p class="muted small">Cut your own clip: choose a downloaded episode, drag across its waveform to select a section (drag the edges to adjust, or type exact times), listen to it, and save it. The clip is stored with the show's other clips and can be used by Check, Scan and rules like an uploaded file. It needs the episode's media on local storage.</p>
+          <div class="clip-toolbar">
+            <label>Episode <select id="clip-episode"></select></label>
+            <span class="clip-zoom">
+              <button class="button small-button" id="clip-zoom-sel" type="button" title="Zoom in on the selection to place its edges precisely">Zoom to selection</button>
+              <button class="button small-button" id="clip-zoom-out" type="button">Zoom out</button>
+              <button class="button small-button" id="clip-whole" type="button">Whole episode</button>
+            </span>
+          </div>
+          <div class="clip-transport">
+            <button class="button" id="clip-toggle" type="button" disabled>▶ Play</button>
+            <button class="button" id="clip-back" type="button" disabled>⏪ −10 s</button>
+            <button class="button" id="clip-fwd" type="button" disabled>+10 s ⏩</button>
+            <label class="clip-step">Jump <select id="clip-step"><option value="1">1 s</option><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="60">1 min</option></select></label>
+            <span class="clip-clock" id="clip-clock" aria-live="off">0:00.000 / 0:00.000</span>
+            <span class="clip-marks">
+              <button class="button small-button" id="clip-set-start" type="button" title="Use the playhead as the start ( [ )" disabled>Set start here</button>
+              <button class="button small-button" id="clip-set-end" type="button" title="Use the playhead as the end ( ] )" disabled>Set end here</button>
+            </span>
+          </div>
+          <svg id="clip-wave" class="timeline-svg clip-wave" role="img" aria-label="Episode waveform: drag to select a section, click to move the playhead"></svg>
+          <div class="clip-scroll">
+            <button class="button small-button" id="clip-pan-left" type="button" aria-label="Scroll left">◀</button>
+            <div class="clip-track" id="clip-track"><div class="clip-thumb" id="clip-thumb" tabindex="0" role="scrollbar" aria-controls="clip-wave" aria-orientation="horizontal" aria-label="Position in the episode"></div></div>
+            <button class="button small-button" id="clip-pan-right" type="button" aria-label="Scroll right">▶</button>
+          </div>
+          <p class="muted small clip-hint">Click to move the playhead · drag to select · drag the scroll bar, or Shift + scroll, to move through the episode · Ctrl + scroll to zoom · Space play/pause · ← → jump · [ ] set start/end</p>
+          <audio id="clip-audio" preload="metadata"></audio>
+          <div class="clip-times">
+            <div class="clip-time">
+              <label for="clip-start">Start</label>
+              <button class="button small-button" type="button" data-edge="start" data-nudge="-1" aria-label="Start 1 second earlier">−1s</button>
+              <button class="button small-button" type="button" data-edge="start" data-nudge="-0.1" aria-label="Start 0.1 seconds earlier">−0.1</button>
+              <input id="clip-start" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0:00.000">
+              <button class="button small-button" type="button" data-edge="start" data-nudge="0.1" aria-label="Start 0.1 seconds later">+0.1</button>
+              <button class="button small-button" type="button" data-edge="start" data-nudge="1" aria-label="Start 1 second later">+1s</button>
+            </div>
+            <div class="clip-time">
+              <label for="clip-end">End</label>
+              <button class="button small-button" type="button" data-edge="end" data-nudge="-1" aria-label="End 1 second earlier">−1s</button>
+              <button class="button small-button" type="button" data-edge="end" data-nudge="-0.1" aria-label="End 0.1 seconds earlier">−0.1</button>
+              <input id="clip-end" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0:00.000">
+              <button class="button small-button" type="button" data-edge="end" data-nudge="0.1" aria-label="End 0.1 seconds later">+0.1</button>
+              <button class="button small-button" type="button" data-edge="end" data-nudge="1" aria-label="End 1 second later">+1s</button>
+            </div>
+            <span class="muted small" id="clip-length"></span>
+          </div>
+          <div class="clip-save">
+            <button class="button" id="clip-play" type="button" disabled>▶ Play selection</button>
+            <label class="clip-loop"><input id="clip-loop" type="checkbox"> Loop</label>
+            <label class="clip-context">Context <select id="clip-context"><option value="0">None</option><option value="1">1 s either side</option><option value="3" selected>3 s either side</option></select></label>
+            <label class="clip-name">Clip name <input id="clip-name" type="text" autocomplete="off" spellcheck="false" placeholder="clip-name"><span class="muted small">.wav</span></label>
+            <button class="button primary" id="clip-create" type="button" disabled>Create clip</button>
+          </div>
+          <div id="clip-message"></div>
+        </div>
         <div class="section sig-panel">
           <h3>Clip and action</h3>
           <div class="form-grid sig-form">
             <label>Clip
               <span class="sig-clip-row">
                 <select id="sig-file"></select>
+                <button class="button" id="sig-play-clip" type="button" title="Listen to the selected clip">▶ Play</button>
                 <span class="button sig-upload">Upload clip…<input id="sig-upload" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.opus,.aac"></span>
               </span>
               <span class="muted small" id="sig-file-help"></span>
@@ -134,8 +295,16 @@
     <section id="view-config" class="view" hidden>
       <div id="setup-banner" class="notice warn" hidden>
         <strong>First-run setup</strong>
-        <p>Podsync created a starter configuration. Add your feeds and choose the final admin settings below, then restart Podsync.</p>
+        <p>Podsync created a starter configuration. Add feeds when ready. Global first-run settings can be saved without creating a feed; admin password changes take effect after restart.</p>
       </div>
+      <div class="view-heading"><div><h1>Settings</h1><p class="muted">Manage your Podsync configuration. Changes are saved to the configuration file.</p></div>
+        <div class="heading-actions">
+          <label class="button import-button">Import<input id="config-import" type="file" accept=".toml,.yaml,.yml,.json,text/plain" hidden></label>
+          <a class="button" href="api/config/export" download>Export</a>
+        </div></div>
+      <div class="config-layout">
+      <div class="config-main">
+      <nav class="config-categories" aria-label="Configuration categories"><button class="config-category active" data-config-category="all">All</button><button class="config-category" data-config-category="server">General</button><button class="config-category" data-config-category="storage">Storage</button><button class="config-category" data-config-category="tokens">API Keys</button><button class="config-category" data-config-category="providers">Providers</button><button class="config-category" data-config-category="cleanup">Cleanup</button><button class="config-category" data-config-category="advanced">Advanced</button></nav>
       <div class="editor-bar" id="editor-bar">
         <div class="editor-status">
           <span id="editor-state" class="muted">Loading…</span>
@@ -147,6 +316,15 @@
           <button class="button primary" id="editor-save" type="button" disabled>Save</button>
         </div>
       </div>
+      <div class="notice muted config-notice">
+        <strong>Configuration reference</strong>
+        <p>All options are grouped by configuration section. Expand a section or feed to edit it. Saving rewrites the configuration file, so hand-written comments and formatting are not retained; each save keeps a restorable version in History.</p>
+      </div>
+      <div class="editor-search">
+        <label for="editor-search-input">Find an option</label>
+        <input id="editor-search-input" type="search" placeholder="Search names and descriptions" autocomplete="off">
+        <span id="editor-search-count" class="muted small" aria-live="polite"></span>
+      </div>
       <div id="editor-restart" class="notice warn" hidden></div>
       <div id="editor-messages"></div>
       <div id="editor-form"></div>
@@ -154,9 +332,13 @@
         <summary>Preview of the file that will be written</summary>
         <pre id="editor-preview" class="preview"></pre>
       </details>
+      </div>
+      <aside class="config-preview"><h2>Generated Configuration</h2><p class="muted small">Check or save to generate a file preview.</p><pre id="live-config-preview">Configuration preview will appear here after Check.</pre></aside>
+      </div>
     </section>
 
     <section id="view-history" class="view" hidden>
+      <div class="view-heading"><div><h1>Configuration History</h1><p class="muted">Review and restore saved configuration versions.</p></div></div>
       <p class="muted">
         Every save keeps the previous configuration file. Restoring a version writes it back exactly as it was,
         including any comments, and applies it immediately.
@@ -171,6 +353,7 @@
     </section>
 
     <section id="view-settings" class="view" hidden>
+      <div class="view-heading"><div><h1>Configuration Reference</h1><p class="muted">Browse available options and their descriptions.</p></div></div>
       <p class="muted">
         Every configuration option, generated from Podsync itself. Change the configuration file and Podsync
         reloads it automatically.
@@ -178,5 +361,7 @@
       <div id="settings"></div>
     </section>
   </main>
+    </div>
+  </div>
 </body>
 </html>

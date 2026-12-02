@@ -4,16 +4,15 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
 
-	"github.com/mxpv/podsync/internal/sponsorblock"
 	"github.com/mxpv/podsync/pkg/audiosig"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/model"
@@ -40,38 +39,59 @@ type matchedRule struct {
 //
 // Notes: Returns original source if no signature file found.
 func (u *Manager) trimEpisodeIfSignatureFound(ctx context.Context, feedConfig *feed.Config, episode *model.Episode, source io.Reader) (io.Reader, func(), error) {
-	if episode == nil || feedConfig == nil {
-		return source, nil, nil
+	reader, cleanup, _, err := u.trimEpisodeWithRecord(ctx, feedConfig, episode, source)
+	return reader, cleanup, err
+}
+
+// trimEpisodeWithRecord is trimEpisodeIfSignatureFound that also returns a record of what the skip
+// sources found and what was cut, for persisting on the episode. The record is nil when no skip
+// source applies to the feed.
+func (u *Manager) trimEpisodeWithRecord(ctx context.Context, feedConfig *feed.Config, episode *model.Episode, source io.Reader) (io.Reader, func(), *model.TrimRecord, error) {
+	reader, cleanup, record, err := u.trimEpisode(ctx, feedConfig, episode, source)
+	if err == nil && record != nil {
+		logTrimReport(log.WithFields(log.Fields{"feed_id": feedConfig.ID, "episode_id": episode.ID}), feed.EpisodeName(feedConfig, episode), episode, record)
 	}
-	if u.sigDir == "" && len(feedConfig.SignatureRules) == 0 && !feedConfig.Custom.SponsorBlockConfig().Enabled {
-		return source, nil, nil
+	return reader, cleanup, record, err
+}
+
+func (u *Manager) trimEpisode(ctx context.Context, feedConfig *feed.Config, episode *model.Episode, source io.Reader) (io.Reader, func(), *model.TrimRecord, error) {
+	if episode == nil || feedConfig == nil {
+		return source, nil, nil, nil
+	}
+	if u.sigDir == "" && len(feedConfig.SignatureRules) == 0 && !feedConfig.Custom.SponsorBlockConfig().Enabled && !feedConfig.Silence.Enabled {
+		return source, nil, nil, nil
 	}
 	logger := log.WithFields(log.Fields{"feed_id": feedConfig.ID, "episode_id": episode.ID, "signatures_root": u.sigDir})
 
 	inputPath, inputBytes, inputCleanup, reusedSource, err := materializeTrimInput(source)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	logger.WithFields(log.Fields{"input_path": inputPath, "input_bytes": inputBytes, "reused_source": reusedSource}).Info("[trim] Prepared source media for trim planning")
 
-	matches, inputDur, err := u.collectTrimMatches(ctx, feedConfig, episode, inputPath, logger)
+	record := &model.TrimRecord{At: time.Now().UTC()}
+	matches, inputDur, err := u.collectTrimMatches(ctx, feedConfig, episode, inputPath, record, logger)
 	if err != nil {
 		if inputCleanup != nil {
 			inputCleanup()
 		}
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	if inputDur <= 0 {
+		inputDur = resultDurationOrZero(ctx, inputPath, logger)
+	}
+	record.OriginalSeconds, record.FinalSeconds = inputDur.Seconds(), inputDur.Seconds()
 	if len(matches) == 0 {
 		logger.WithField("input_bytes", inputBytes).Info("[trim] No trim operations configured or matched; skipping trim")
 		if reusedSource {
-			return source, inputCleanup, nil
+			return source, inputCleanup, record, nil
 		}
 		file, err := os.Open(inputPath)
 		if err != nil {
 			if inputCleanup != nil {
 				inputCleanup()
 			}
-			return nil, nil, fmt.Errorf("open input: %w", err)
+			return nil, nil, nil, fmt.Errorf("open input: %w", err)
 		}
 		cleanup := func() {
 			_ = file.Close()
@@ -79,17 +99,33 @@ func (u *Manager) trimEpisodeIfSignatureFound(ctx context.Context, feedConfig *f
 				inputCleanup()
 			}
 		}
-		return file, cleanup, nil
+		return file, cleanup, record, nil
 	}
 
 	logger.WithFields(log.Fields{"matched_rules": len(matches), "input_bytes": inputBytes, "input_duration": inputDur}).Info("[trim] Applying planned trim rules")
+	if inputDur > 0 {
+		var kept time.Duration
+		for _, keep := range buildTrimPlan(inputDur, matches, logger) {
+			kept += keep.end - keep.start
+		}
+		record.FinalSeconds = kept.Seconds()
+	}
 	extension := filepath.Ext(feed.EpisodeName(feedConfig, episode))
 	newInput, newCleanup, err := u.applyMatchedRules(ctx, inputPath, inputDur, matches, extension, logger)
 	if err != nil {
 		if inputCleanup != nil {
 			inputCleanup()
 		}
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	record.Applied = newInput != inputPath
+	if !record.Applied {
+		// The plan was not carried out (for example, it would have removed everything).
+		record.FinalSeconds = record.OriginalSeconds
+		for i := range record.Segments {
+			record.Segments[i].Removed = false
+			record.Segments[i].Reason = "Not removed: the trim plan was skipped."
+		}
 	}
 	file, err := os.Open(newInput)
 	if err != nil {
@@ -97,7 +133,7 @@ func (u *Manager) trimEpisodeIfSignatureFound(ctx context.Context, feedConfig *f
 		if inputCleanup != nil {
 			inputCleanup()
 		}
-		return nil, nil, fmt.Errorf("open final input: %w", err)
+		return nil, nil, nil, fmt.Errorf("open final input: %w", err)
 	}
 	cleanup := func() {
 		_ = file.Close()
@@ -106,7 +142,7 @@ func (u *Manager) trimEpisodeIfSignatureFound(ctx context.Context, feedConfig *f
 			inputCleanup()
 		}
 	}
-	return file, cleanup, nil
+	return file, cleanup, record, nil
 }
 
 func materializeTrimInput(source io.Reader) (string, int64, func(), bool, error) {
@@ -136,13 +172,13 @@ func materializeTrimInput(source io.Reader) (string, int64, func(), bool, error)
 	return tmpIn.Name(), inputBytes, cleanup, false, nil
 }
 
-func (u *Manager) collectTrimMatches(ctx context.Context, feedConfig *feed.Config, episode *model.Episode, inputPath string, logger log.FieldLogger) ([]matchedRule, time.Duration, error) {
+func (u *Manager) collectTrimMatches(ctx context.Context, feedConfig *feed.Config, episode *model.Episode, inputPath string, record *model.TrimRecord, logger log.FieldLogger) ([]matchedRule, time.Duration, error) {
 	var (
 		matches  []matchedRule
 		inputDur time.Duration
 	)
 
-	signatureMatches, signatureDur, err := u.collectSignatureMatches(ctx, feedConfig, inputPath, logger)
+	signatureMatches, signatureDur, err := u.collectSignatureMatches(ctx, feedConfig, inputPath, record, logger)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -151,11 +187,20 @@ func (u *Manager) collectTrimMatches(ctx context.Context, feedConfig *feed.Confi
 	}
 	matches = append(matches, signatureMatches...)
 
-	sponsorMatches, err := u.collectSponsorBlockMatches(ctx, feedConfig, episode, logger)
+	sponsorMatches, err := u.collectSponsorBlockMatches(ctx, feedConfig, episode, record, logger)
 	if err != nil {
 		return nil, 0, err
 	}
 	matches = append(matches, sponsorMatches...)
+
+	silenceMatches, silenceDur, err := u.collectSilenceMatches(ctx, feedConfig, inputPath, record, logger)
+	if err != nil {
+		return nil, 0, err
+	}
+	if inputDur == 0 {
+		inputDur = silenceDur
+	}
+	matches = append(matches, silenceMatches...)
 
 	return matches, inputDur, nil
 }
@@ -183,7 +228,7 @@ func signatureDetectionConfig() audiosig.Config {
 	}
 }
 
-func (u *Manager) collectSignatureMatches(ctx context.Context, feedConfig *feed.Config, inputPath string, logger log.FieldLogger) ([]matchedRule, time.Duration, error) {
+func (u *Manager) collectSignatureMatches(ctx context.Context, feedConfig *feed.Config, inputPath string, record *model.TrimRecord, logger log.FieldLogger) ([]matchedRule, time.Duration, error) {
 	rules, source, rulesJSONIgnored, err := LoadFeedSignatureRules(u.sigDir, feedConfig)
 	if err != nil {
 		return nil, 0, err
@@ -208,6 +253,7 @@ func (u *Manager) collectSignatureMatches(ctx context.Context, feedConfig *feed.
 		ruleLogger := logger.WithFields(log.Fields{"rule_index": idx, "rule_file": rule.File, "rule_action": rule.Action, "rules_source": source})
 		if err := rule.Validate(); err != nil {
 			ruleLogger.WithError(err).Warn("[trim] Invalid signature rule; skipping")
+			recordTrimSource(record, model.TrimSource{Source: "signature", State: "error", Message: rule.File + ": invalid rule: " + err.Error()})
 			continue
 		}
 		sigPath := SignatureFilePath(u.sigDir, feedConfig.ID, rule.File)
@@ -219,11 +265,13 @@ func (u *Manager) collectSignatureMatches(ctx context.Context, feedConfig *feed.
 		if info, err := os.Stat(sigPath); err != nil {
 			if os.IsNotExist(err) {
 				ruleLogger.Warn("[trim] Signature file missing; skipping rule")
+				recordTrimSource(record, model.TrimSource{Source: "signature", State: "error", Message: rule.File + ": the signature file is missing"})
 				continue
 			}
 			return nil, 0, fmt.Errorf("stat signature file: %w", err)
 		} else if info.Size() == 0 {
 			ruleLogger.Warn("[trim] Signature file empty; skipping rule")
+			recordTrimSource(record, model.TrimSource{Source: "signature", State: "error", Message: rule.File + ": the signature file is empty"})
 			continue
 		}
 		maxMatches := rule.MaxMatchCount()
@@ -245,11 +293,17 @@ func (u *Manager) collectSignatureMatches(ctx context.Context, feedConfig *feed.
 		if err != nil {
 			return nil, 0, fmt.Errorf("signature detect failed: %w", err)
 		}
+		recordTrimSource(record, model.TrimSource{Source: "signature", State: "ok", Message: rule.File, Found: len(results)})
 		if len(results) == 0 {
 			ruleLogger.Debug("[trim] Signature not detected for rule")
 			continue
 		}
 		for _, result := range results {
+			confidence := result.ConfidenceScore
+			recordTrimSegment(record, model.TrimSegment{
+				Source: "signature", Category: rule.File, Start: result.SignatureStart.Seconds(), End: result.SignatureEnd.Seconds(),
+				Confidence: &confidence, Removed: true, Reason: fmt.Sprintf("Matches the configured rule %q (%s).", rule.File, describeSignatureAction(rule.Action)),
+			})
 			ruleLogger.WithFields(log.Fields{
 				"signature_start": result.SignatureStart,
 				"signature_end":   result.SignatureEnd,
@@ -282,33 +336,31 @@ func detectRule(ctx context.Context, analysis *audiosig.InputAnalysis, sigPath s
 	return []audiosig.Result{result}, nil
 }
 
-func (u *Manager) collectSponsorBlockMatches(ctx context.Context, feedConfig *feed.Config, episode *model.Episode, logger log.FieldLogger) ([]matchedRule, error) {
+func (u *Manager) collectSponsorBlockMatches(ctx context.Context, feedConfig *feed.Config, episode *model.Episode, record *model.TrimRecord, logger log.FieldLogger) ([]matchedRule, error) {
 	config := feedConfig.Custom.SponsorBlockConfig()
 	if !config.Enabled {
 		return nil, nil
 	}
-	logger.WithFields(log.Fields{"feed_id": feedConfig.ID, "categories": config.Categories}).Info("SponsorBlock enabled for feed")
-	videoID := sponsorBlockVideoID(episode)
-	if videoID == "" {
-		logger.Warn("SponsorBlock video ID unavailable; skipping")
+	logger.WithFields(log.Fields{"feed_id": feedConfig.ID, "categories": config.Categories, "min_votes": config.MinVotes}).Info("SponsorBlock enabled for feed")
+	plan := u.planSponsorBlock(ctx, config, episode, originalSeconds(episode))
+	if plan.State != sponsorBlockOK {
+		logger.WithField("state", plan.State).Warn("SponsorBlock unavailable; continuing without SponsorBlock trimming: " + plan.Message)
+		recordTrimSource(record, model.TrimSource{Source: "sponsorblock", State: plan.State, Message: plan.Message})
 		return nil, nil
 	}
-	client := sponsorblock.NewClient(&http.Client{Timeout: 10 * time.Second})
-	segments, err := client.SkipSegments(ctx, videoID)
-	if err != nil {
-		logger.WithFields(log.Fields{"video_id": videoID}).WithError(err).Warn("SponsorBlock request failed; continuing without SponsorBlock trimming")
-		return nil, nil
+	recordTrimSource(record, model.TrimSource{Source: "sponsorblock", State: "ok", Found: len(plan.Segments), Selected: append([]string{}, config.Categories...)})
+	var removeRanges []timeRange
+	for _, planned := range plan.Segments {
+		segment := planned.Segment
+		recordTrimSegment(record, model.TrimSegment{
+			Source: "sponsorblock", Category: segment.Category, Start: segment.Start.Seconds(), End: segment.End.Seconds(),
+			Removed: planned.Removed, Reason: planned.Reason,
+		})
+		if planned.Removed {
+			removeRanges = append(removeRanges, timeRange{start: segment.Start, end: segment.End})
+		}
 	}
-	logger.WithFields(log.Fields{"video_id": videoID, "segments": len(segments)}).Info("Retrieved SponsorBlock segments")
-	selected := sponsorblock.FilterSegments(segments, config.Categories)
-	logger.WithFields(log.Fields{"video_id": videoID, "categories": config.Categories, "segments": len(selected)}).Info("SponsorBlock segments selected for trimming")
-	if len(selected) == 0 {
-		return nil, nil
-	}
-	removeRanges := make([]timeRange, 0, len(selected))
-	for _, segment := range selected {
-		removeRanges = append(removeRanges, timeRange{start: segment.Start, end: segment.End})
-	}
+	logger.WithFields(log.Fields{"segments": len(plan.Segments), "removed": len(removeRanges)}).Info("SponsorBlock segments selected for trimming")
 	merged := mergeRanges(removeRanges)
 	result := make([]matchedRule, 0, len(merged))
 	for _, remove := range merged {
@@ -318,6 +370,96 @@ func (u *Manager) collectSponsorBlockMatches(ctx context.Context, feedConfig *fe
 		})
 	}
 	return result, nil
+}
+
+// minSilenceCut is the shortest stretch worth cutting after the kept padding is taken off.
+const (
+	minSilenceCut = 250 * time.Millisecond
+	// maxSilenceCuts bounds how many silences are cut from one episode.
+	maxSilenceCuts = 200
+)
+
+// silenceCuts turns detected silences into the ranges to remove: each silence loses everything but
+// keep on either side, and what is left must still be worth cutting.
+func silenceCuts(silences []audiosig.SilentRange, keep time.Duration) []timeRange {
+	var cuts []timeRange
+	for _, silence := range silences {
+		start, end := silence.Start+keep, silence.End-keep
+		if end-start >= minSilenceCut {
+			cuts = append(cuts, timeRange{start: start, end: end})
+		}
+	}
+	return cuts
+}
+
+// collectSilenceMatches finds long silences when the feed asks for them to be shortened.
+func (u *Manager) collectSilenceMatches(ctx context.Context, feedConfig *feed.Config, inputPath string, record *model.TrimRecord, logger log.FieldLogger) ([]matchedRule, time.Duration, error) {
+	if !feedConfig.Silence.Enabled {
+		return nil, 0, nil
+	}
+	minDuration, thresholdDB, keep := feedConfig.Silence.Resolved()
+	silences, err := audiosig.DetectSilence(ctx, inputPath, thresholdDB, minDuration)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, 0, ctx.Err()
+		}
+		logger.WithError(err).Warn("[trim] Silence detection failed; continuing without it")
+		recordTrimSource(record, model.TrimSource{Source: "silence", State: "error", Message: err.Error()})
+		return nil, 0, nil
+	}
+	// Every cut is a separate ffmpeg pass, so only the longest silences are cut when there are many.
+	type candidate struct {
+		index int
+		cut   timeRange
+	}
+	var candidates []candidate
+	for i, silence := range silences {
+		if cut := silenceCuts([]audiosig.SilentRange{silence}, keep); len(cut) > 0 {
+			candidates = append(candidates, candidate{index: i, cut: cut[0]})
+		}
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return candidates[i].cut.end-candidates[i].cut.start > candidates[j].cut.end-candidates[j].cut.start
+	})
+	if len(candidates) > maxSilenceCuts {
+		candidates = candidates[:maxSilenceCuts]
+	}
+	chosen := map[int]timeRange{}
+	var cuts []timeRange
+	for _, c := range candidates {
+		chosen[c.index] = c.cut
+		cuts = append(cuts, c.cut)
+	}
+	recordTrimSource(record, model.TrimSource{Source: "silence", State: "ok", Found: len(silences)})
+	matches := make([]matchedRule, 0, len(cuts))
+	for i, silence := range silences {
+		_, removed := chosen[i]
+		reason := fmt.Sprintf("Silence of %.1fs, shortened to keep %.1fs on each side.", silence.Duration().Seconds(), keep.Seconds())
+		switch {
+		case !removed && len(silenceCuts([]audiosig.SilentRange{silence}, keep)) == 0:
+			reason = fmt.Sprintf("Silence of %.1fs is too short to cut once %.1fs is kept on each side.", silence.Duration().Seconds(), keep.Seconds())
+		case !removed:
+			reason = fmt.Sprintf("Silence of %.1fs was not cut: only the %d longest silences are cut per episode.", silence.Duration().Seconds(), maxSilenceCuts)
+		}
+		recordTrimSegment(record, model.TrimSegment{Source: "silence", Category: "silence", Start: silence.Start.Seconds(), End: silence.End.Seconds(), Removed: removed, Reason: reason})
+	}
+	for _, cut := range cuts {
+		matches = append(matches, matchedRule{rule: SignatureRule{Action: "remove_segment"}, result: audiosig.Result{SignatureStart: cut.start, SignatureEnd: cut.end}})
+	}
+	logger.WithFields(log.Fields{"silences": len(silences), "cuts": len(cuts)}).Info("[trim] Silence detection finished")
+	return matches, 0, nil
+}
+
+func recordTrimSource(record *model.TrimRecord, source model.TrimSource) {
+	if record != nil {
+		record.Sources = append(record.Sources, source)
+	}
+}
+
+func recordTrimSegment(record *model.TrimRecord, segment model.TrimSegment) {
+	if record != nil {
+		record.Segments = append(record.Segments, segment)
+	}
 }
 
 var rumbleVideoIDPattern = regexp.MustCompile(`/v([a-z0-9]+)`)

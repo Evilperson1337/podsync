@@ -95,6 +95,48 @@ func (f *fakeStore) Restore(name, version, user string) (SaveResult, error) {
 	return SaveResult{Version: "v3"}, nil
 }
 
+func (f *fakeStore) Render(document map[string]interface{}) ([]byte, error) {
+	return json.Marshal(document)
+}
+
+func (f *fakeStore) Parse(content []byte) (map[string]interface{}, error) {
+	var out map[string]interface{}
+	if err := json.Unmarshal(content, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func TestExportConfigRedactsSecrets(t *testing.T) {
+	srv := newEditorServer(t, sampleStore())
+	rec := serve(srv, editorRequest(http.MethodGet, "/api/config/export", "", false))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "secret-key")
+	assert.Contains(t, rec.Body.String(), SecretPlaceholder)
+	assert.Contains(t, rec.Header().Get("Content-Disposition"), "podsync-config.toml")
+}
+
+func TestImportConfigKeepsSecrets(t *testing.T) {
+	srv := newEditorServer(t, sampleStore())
+	content, err := json.Marshal(map[string]string{"content": `{"server":{"port":9100},"tokens":{"youtube":"imported-key","vimeo":"other"}}`})
+	require.NoError(t, err)
+	rec := serve(srv, editorRequest(http.MethodPost, "/api/config/import", string(content), true))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var response importResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	assert.Equal(t, 0, response.SecretsIgnored)
+	tokens := response.Document["tokens"].(map[string]interface{})
+	assert.Equal(t, "imported-key", tokens["youtube"], "a secret in the file is imported")
+	assert.Equal(t, "other", tokens["vimeo"])
+	assert.EqualValues(t, 9100, response.Document["server"].(map[string]interface{})["port"])
+
+	bad := serve(srv, editorRequest(http.MethodPost, "/api/config/import", `{"content":"not json"}`, true))
+	assert.Equal(t, http.StatusUnprocessableEntity, bad.Code)
+	noCSRF := serve(srv, editorRequest(http.MethodPost, "/api/config/import", string(content), false))
+	assert.Equal(t, http.StatusForbidden, noCSRF.Code)
+}
+
 func newEditorServer(t *testing.T, store *fakeStore) *Server {
 	t.Helper()
 	cfg := proxyConfig()

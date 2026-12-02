@@ -73,6 +73,21 @@ func TestConfigStoreLoad(t *testing.T) {
 	assert.Empty(t, snapshot.PendingRestart)
 }
 
+func TestConfigStoreRenderAndParse(t *testing.T) {
+	fx := newStoreFixture(t, storeBaseConfig)
+	snapshot := fx.load(t)
+
+	rendered, err := fx.store.Render(snapshot.Document)
+	require.NoError(t, err)
+	parsed, err := fx.store.Parse(rendered)
+	require.NoError(t, err)
+	assert.Equal(t, int64(8080), parsed["server"].(map[string]interface{})["port"])
+
+	_, err = fx.store.Parse([]byte("[server\nport = "))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not valid TOML")
+}
+
 func TestConfigStoreValidate(t *testing.T) {
 	fx := newStoreFixture(t, storeBaseConfig)
 	document := fx.load(t).Document

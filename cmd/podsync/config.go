@@ -225,6 +225,10 @@ func (c *Config) validate() error {
 			result = multierror.Append(result, err)
 		}
 
+		if err := f.Silence.Validate("feeds", id, "silence"); err != nil {
+			result = multierror.Append(result, err)
+		}
+
 		if err := validateFeedAudiobookshelf(id, f.Audiobookshelf, c.Audiobookshelf.Enabled); err != nil {
 			result = multierror.Append(result, err)
 		}
@@ -551,7 +555,8 @@ func isCustomZero(cfg feed.Custom) bool {
 		!cfg.SponsorBlockEnabled &&
 		len(cfg.SponsorBlockCategories) == 0 &&
 		!cfg.SponsorBlock.Enabled &&
-		len(cfg.SponsorBlock.Categories) == 0
+		len(cfg.SponsorBlock.Categories) == 0 &&
+		cfg.SponsorBlock.MinVotes == 0
 }
 
 func validateSponsorBlockConfig(feedID string, cfg feed.SponsorBlock) error {
@@ -559,6 +564,9 @@ func validateSponsorBlockConfig(feedID string, cfg feed.SponsorBlock) error {
 		if !slices.Contains(feed.ValidSponsorBlockCategories(), category) {
 			return configschema.NewFieldError(errors.Errorf("invalid sponsorblock category %q for %q", category, feedID), "feeds", feedID, "custom", "sponsorblock", "categories")
 		}
+	}
+	if cfg.MinVotes < 0 {
+		return configschema.NewFieldError(errors.Errorf("sponsorblock min_votes %d for %q must not be negative", cfg.MinVotes, feedID), "feeds", feedID, "custom", "sponsorblock", "min_votes")
 	}
 	return nil
 }

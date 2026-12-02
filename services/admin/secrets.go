@@ -102,3 +102,52 @@ func isMap(value interface{}) bool {
 	_, ok := value.(map[string]interface{})
 	return ok
 }
+
+// sanitizeImport prepares an imported document for the editor. Secret values in the file are kept.
+// A redacted value (SecretPlaceholder, as written by an export) cannot be restored from the file, so
+// it keeps the current secret when one exists and is otherwise dropped. It returns the document and
+// how many redacted secrets had nothing to fall back on.
+func sanitizeImport(value interface{}, schema *configschema.Schema, current interface{}) (interface{}, int) {
+	switch v := value.(type) {
+	case map[string]interface{}:
+		currentMap, _ := current.(map[string]interface{})
+		out := make(map[string]interface{}, len(v))
+		ignored := 0
+		for key, item := range v {
+			child := schema.Child(key)
+			existing := lookupKey(currentMap, key)
+			if child != nil && child.Secret && !isMap(item) {
+				if text, ok := item.(string); ok && text == SecretPlaceholder {
+					if existing != nil {
+						out[key] = SecretPlaceholder
+					} else {
+						ignored++
+					}
+					continue
+				}
+				out[key] = item
+				continue
+			}
+			sanitized, n := sanitizeImport(item, child, existing)
+			out[key] = sanitized
+			ignored += n
+		}
+		return out, ignored
+	case []interface{}:
+		currentList, _ := current.([]interface{})
+		out := make([]interface{}, len(v))
+		ignored := 0
+		for i, item := range v {
+			var existing interface{}
+			if i < len(currentList) {
+				existing = currentList[i]
+			}
+			sanitized, n := sanitizeImport(item, schema.Item(), existing)
+			out[i] = sanitized
+			ignored += n
+		}
+		return out, ignored
+	default:
+		return v, 0
+	}
+}

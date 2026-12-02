@@ -71,6 +71,48 @@ type Episode struct {
 	AudiobookshelfLink *HardlinkRecord `json:"audiobookshelf_link,omitempty"`
 	// AccessLevel is the content tier reported by the source, for providers that report one.
 	AccessLevel AccessLevel `json:"access_level,omitempty"`
+	// Trim records how the skip sources were applied the last time the episode's media was processed.
+	Trim *TrimRecord `json:"trim,omitempty"`
+}
+
+// TrimSegment is one range a skip source reported for an episode, in seconds on the original
+// recording's timeline.
+type TrimSegment struct {
+	// Source is "sponsorblock" or "signature".
+	Source string `json:"source"`
+	// Category is the SponsorBlock category or the signature file name.
+	Category   string   `json:"category"`
+	Start      float64  `json:"start"`
+	End        float64  `json:"end"`
+	Confidence *float64 `json:"confidence,omitempty"`
+	// Removed reports that the range was part of the trim plan.
+	Removed bool   `json:"removed"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// TrimSource describes how one skip source ran when the media was processed.
+type TrimSource struct {
+	Source string `json:"source"`
+	// State is "ok", "disabled", "unavailable" or "error".
+	State   string `json:"state"`
+	Message string `json:"message,omitempty"`
+	Found   int    `json:"found"`
+	// Selected lists the SponsorBlock categories that were set to be removed, so a report can say
+	// which of them were not found.
+	Selected []string `json:"selected,omitempty"`
+}
+
+// TrimRecord is what the skip sources found when an episode's media was last processed and what was
+// done about it, so the outcome can be reviewed later without re-running detection.
+type TrimRecord struct {
+	At time.Time `json:"at"`
+	// OriginalSeconds is the recording's length before trimming; FinalSeconds after.
+	OriginalSeconds float64 `json:"original_seconds"`
+	FinalSeconds    float64 `json:"final_seconds"`
+	// Applied reports that the published media was actually cut.
+	Applied  bool          `json:"applied"`
+	Sources  []TrimSource  `json:"sources,omitempty"`
+	Segments []TrimSegment `json:"segments,omitempty"`
 }
 
 // AccessLevel is an episode's content tier as reported by its source. The empty value means the

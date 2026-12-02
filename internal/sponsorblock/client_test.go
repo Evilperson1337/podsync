@@ -2,6 +2,7 @@ package sponsorblock
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -156,5 +157,89 @@ func TestFilterSegments(t *testing.T) {
 	}
 	if filtered[0].Category != "sponsor" {
 		t.Fatalf("unexpected segment: %+v", filtered[0])
+	}
+}
+
+// TestSkipSegmentsRequestsEveryCategory guards against the API's default of returning only the
+// "sponsor" category when none is requested.
+func TestSkipSegmentsRequestsEveryCategory(t *testing.T) {
+	var requested []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.Unmarshal([]byte(r.URL.Query().Get("categories")), &requested); err != nil {
+			t.Errorf("categories is not a JSON array: %v", err)
+		}
+		_, _ = w.Write([]byte(`[{"category":"intro","segment":[0,5],"votes":7,"locked":1,"videoDuration":212.5}]`))
+	}))
+	defer server.Close()
+	client := NewClient(server.Client())
+	client.baseURL = server.URL
+
+	segments, err := client.SkipSegments(context.Background(), "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"sponsor", "intro", "outro", "selfpromo"} {
+		found := false
+		for _, got := range requested {
+			found = found || got == want
+		}
+		if !found {
+			t.Errorf("category %q was not requested: %v", want, requested)
+		}
+	}
+	if len(segments) != 1 || segments[0].Votes != 7 || !segments[0].Locked || segments[0].VideoDuration != 212.5 {
+		t.Fatalf("unexpected segment metadata: %+v", segments)
+	}
+}
+
+func TestSkipSegmentsRetriesTransientFailures(t *testing.T) {
+	retryBackoff = time.Millisecond
+	defer func() { retryBackoff = 500 * time.Millisecond }()
+
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`[{"category":"sponsor","segment":[1,2]}]`))
+	}))
+	defer server.Close()
+	client := NewClient(server.Client())
+	client.baseURL = server.URL
+
+	segments, err := client.SkipSegments(context.Background(), "v1")
+	if err != nil || len(segments) != 1 || calls != 3 {
+		t.Fatalf("expected success on the third attempt, got segments=%v err=%v calls=%d", segments, err, calls)
+	}
+}
+
+func TestSkipSegmentsGivesUpAndDoesNotRetryNotFound(t *testing.T) {
+	retryBackoff = time.Millisecond
+	defer func() { retryBackoff = 500 * time.Millisecond }()
+
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	client := NewClient(server.Client())
+	client.baseURL = server.URL
+	if _, err := client.SkipSegments(context.Background(), "v1"); err == nil || calls != maxAttempts {
+		t.Fatalf("expected an error after %d attempts, got err=%v calls=%d", maxAttempts, err, calls)
+	}
+	server.Close()
+
+	calls = 0
+	missing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer missing.Close()
+	client = NewClient(missing.Client())
+	client.baseURL = missing.URL
+	if segments, err := client.SkipSegments(context.Background(), "v1"); err != nil || segments != nil || calls != 1 {
+		t.Fatalf("a 404 is final: segments=%v err=%v calls=%d", segments, err, calls)
 	}
 }

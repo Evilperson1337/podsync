@@ -3,8 +3,10 @@ package admin
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -19,6 +21,10 @@ type ConfigStore interface {
 	Save(document map[string]interface{}, version string, user string) (SaveResult, error)
 	Backups() ([]Backup, error)
 	Restore(name string, version string, user string) (SaveResult, error)
+	// Render serializes a document in the configuration file's format, without writing it.
+	Render(document map[string]interface{}) ([]byte, error)
+	// Parse reads configuration file content in the configuration file's format.
+	Parse(content []byte) (map[string]interface{}, error)
 }
 
 var (
@@ -121,6 +127,66 @@ func (s *Server) registerConfigRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/config/backups", s.handleBackups)
 	mux.HandleFunc("POST /api/config/backups/{name}/restore", s.handleRestore)
 	mux.HandleFunc("POST /api/password-hash", s.handlePasswordHash)
+	mux.HandleFunc("GET /api/config/export", s.handleExportConfig)
+	mux.HandleFunc("POST /api/config/import", s.handleImportConfig)
+}
+
+// handleExportConfig downloads the configuration file with every secret replaced by the unchanged
+// placeholder, so an export can be shared or archived and re-imported here without exposing keys.
+func (s *Server) handleExportConfig(w http.ResponseWriter, r *http.Request) {
+	snapshot, err := s.opts.Store.Load()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err, nil, nil)
+		return
+	}
+	data, err := s.opts.Store.Render(s.maskSnapshot(snapshot).Document)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err, nil, nil)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", "podsync-config."+snapshot.Format))
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
+	log.WithField("user", UserFromContext(r.Context())).Info("configuration exported via the admin interface (secrets redacted)")
+}
+
+type importRequest struct {
+	Content string `json:"content"`
+}
+
+type importResponse struct {
+	Document map[string]interface{} `json:"document"`
+	// SecretsIgnored counts redacted secrets in the file that had no existing value to keep.
+	SecretsIgnored int `json:"secrets_ignored"`
+}
+
+// handleImportConfig parses an uploaded configuration file and returns it for review in the editor.
+// Nothing is written: the user checks and saves it like any other edit. Secrets in the file are
+// loaded as they are; redacted ones (from an export) keep the current value, if there is one.
+func (s *Server) handleImportConfig(w http.ResponseWriter, r *http.Request) {
+	var request importRequest
+	if err := decodeRequest(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err, nil, nil)
+		return
+	}
+	if strings.TrimSpace(request.Content) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("the file is empty"), nil, nil)
+		return
+	}
+	parsed, err := s.opts.Store.Parse([]byte(request.Content))
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err, nil, nil)
+		return
+	}
+	current, err := s.opts.Store.Load()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err, nil, nil)
+		return
+	}
+	document, ignored := sanitizeImport(parsed, s.opts.Schema, current.Document)
+	out, _ := document.(map[string]interface{})
+	writeJSON(w, importResponse{Document: out, SecretsIgnored: ignored})
 }
 
 func (s *Server) handleGetConfig(w http.ResponseWriter, _ *http.Request) {

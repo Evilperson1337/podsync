@@ -57,6 +57,18 @@ services:
       - ./secrets/rumble.cookies.txt:/run/secrets/rumble.cookies.txt:ro
 ```
 
+### Uploading the file from the admin interface
+
+Instead of placing the file on the server yourself, upload it in the [admin interface](admin.md):
+
+- On the **Overview**, the **Rumble session** notice has an **Upload cookies.txt…** button (**Replace cookies.txt…** once a file is configured). The file is validated, stored, and `providers.rumble.cookies_file` is pointed at it. The notice then reports how many rumble.com cookies it holds and when the earliest expires.
+- Under **Settings → Providers**, the `cookies_file` option has the same button. It fills the option in the editor, and it takes effect when you Save.
+- The first-run **Setup** tab has an optional file field too.
+
+Podsync checks that the upload is a Netscape cookies export with at least one unexpired rumble.com cookie, and refuses anything else with the reason (for example, that every cookie has expired). The file is stored as `secrets/rumble.cookies.txt` next to the configuration file with owner-only permissions (0600); uploading again replaces it, and because the file is read on every update the new session applies without a restart. File contents are never shown, logged or sent back to the browser, and uploads are limited to 2 MB.
+
+An upload needs the admin interface to be able to write the configuration and a writable directory beside it, so it does not work with a read-only config mount. In that case use the file-based setup above. If `cookies_file` is set by an environment variable, the environment value wins; set it to the uploaded file's path or remove it.
+
 ## When the session expires
 
 Rumble sessions last a few weeks. An expired session doesn't produce an error from Rumble; pages are

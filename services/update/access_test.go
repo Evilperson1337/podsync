@@ -100,6 +100,32 @@ func TestManagerUpdateGatesRumbleEpisodesOnEntitlement(t *testing.T) {
 	assert.NotContains(t, downloader.called, "unk", "an unknown tier is never downloaded, even for an entitled session")
 }
 
+func TestManagerUpdateDoesNotRepairPremiumPublishedMediaWithoutCurrentEntitlement(t *testing.T) {
+	ctx := context.Background()
+	database := newTestDB(t)
+	storage := newTestLocalStorage(t)
+	feedConfig := &feed.Config{ID: "rumble", URL: "https://rumble.com/c/Example", Format: model.FormatAudio, PageSize: 10}
+	downloader := &fakeDownloader{content: map[string]string{"prem": "premium audio"}}
+	manager := &Manager{
+		hostname: "https://podsync.test", downloader: downloader, db: database, fs: storage,
+		feeds: map[string]*feed.Config{feedConfig.ID: feedConfig},
+		buildFeed: func(_ context.Context, _ *feed.Config) (*model.Feed, error) {
+			return &model.Feed{ID: feedConfig.ID, Title: "Rumble", ViewerPremiumAccess: false, Episodes: []*model.Episode{{
+				ID: "prem", Title: "Premium", VideoURL: "https://rumble.com/prem.html", Status: model.EpisodeNew, AccessLevel: model.AccessPremium,
+			}}}, nil
+		},
+	}
+	require.NoError(t, database.AddFeed(ctx, feedConfig.ID, &model.Feed{ID: feedConfig.ID, Episodes: []*model.Episode{{
+		ID: "prem", Title: "Premium", VideoURL: "https://rumble.com/prem.html", Status: model.EpisodePublished, AccessLevel: model.AccessPremium,
+	}}}))
+	require.NoError(t, manager.Update(ctx, feedConfig))
+	assert.Empty(t, downloader.called)
+	episode, err := database.GetEpisode(ctx, feedConfig.ID, "prem")
+	require.NoError(t, err)
+	assert.Equal(t, model.EpisodePublished, episode.Status)
+	assert.Equal(t, model.ReasonEntitlementRequired, episode.ReasonCode)
+}
+
 func TestManagerRecordsRumbleSessionChecks(t *testing.T) {
 	m := &Manager{}
 	episodes := []*model.Episode{{ID: "a"}}

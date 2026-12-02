@@ -2,11 +2,14 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,6 +22,44 @@ func newFilesFixture(t *testing.T, extra string) (configFiles, string) {
 	t.Setenv("PODSYNC_SIGNATURES_DIR", "")
 	reloader, _, _, path := newTestReloader(t, reloadBaseConfig+extra)
 	return configFiles{reloader: reloader}, filepath.Dir(path)
+}
+
+func TestSaveRumbleCookiesFile(t *testing.T) {
+	files, dir := newFilesFixture(t, "")
+	expires := time.Now().Add(24 * time.Hour).Unix()
+	content := fmt.Sprintf("# Netscape HTTP Cookie File\n.rumble.com\tTRUE\t/\tTRUE\t%d\tu_s\tvalue\n", expires)
+	stored, err := files.SaveRumbleCookiesFile("cookies.txt", strings.NewReader(content))
+	require.NoError(t, err)
+	path := stored.Path
+	assert.Equal(t, 1, stored.Cookies)
+	assert.Zero(t, stored.Expired)
+	require.NotNil(t, stored.EarliestExpiry)
+	assert.WithinDuration(t, time.Unix(expires, 0), *stored.EarliestExpiry, time.Second)
+	require.True(t, filepath.IsAbs(path))
+	wantPath, err := filepath.Abs(filepath.Join(dir, "secrets", "rumble.cookies.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, wantPath, path)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	if runtime.GOOS != "windows" {
+		assert.Equal(t, os.FileMode(0600), info.Mode().Perm())
+	}
+
+	_, err = files.SaveRumbleCookiesFile("www.rumble.com_cookies.txt", strings.NewReader(content))
+	require.NoError(t, err)
+	_, err = files.SaveRumbleCookiesFile("bad.csv", strings.NewReader(content))
+	require.ErrorIs(t, err, admin.ErrInvalidFile)
+	_, err = files.SaveRumbleCookiesFile("cookies.txt", strings.NewReader("invalid export"))
+	require.ErrorIs(t, err, admin.ErrInvalidFile)
+
+	stale := fmt.Sprintf("# Netscape HTTP Cookie File\n.rumble.com\tTRUE\t/\tTRUE\t%d\tu_s\tvalue\n", time.Now().Add(-time.Hour).Unix())
+	_, err = files.SaveRumbleCookiesFile("cookies.txt", strings.NewReader(stale))
+	require.ErrorIs(t, err, admin.ErrInvalidFile)
+	assert.Contains(t, err.Error(), "have expired")
+	other := fmt.Sprintf("# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tTRUE\t%d\tu_s\tvalue\n", expires)
+	_, err = files.SaveRumbleCookiesFile("cookies.txt", strings.NewReader(other))
+	require.ErrorIs(t, err, admin.ErrInvalidFile)
+	assert.Contains(t, err.Error(), "no rumble.com cookies")
 }
 
 func TestAudiobookshelfDirectories(t *testing.T) {

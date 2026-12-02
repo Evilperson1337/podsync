@@ -86,19 +86,33 @@ func (s *fileConfigStore) Validate(document map[string]interface{}) (admin.Valid
 
 // check renders a document and validates the result through the normal loader.
 func (s *fileConfigStore) check(document map[string]interface{}) ([]byte, admin.Validation) {
-	normalized, err := normalizeConfigValue(document, "")
+	rendered, err := s.Render(document)
 	if err != nil {
 		return nil, admin.Validation{Errors: []admin.ValidationIssue{admin.Issue(err.Error())}}
+	}
+	return rendered, s.checkContent(rendered)
+}
+
+// Render serializes a document in the configuration file's format without writing anything.
+func (s *fileConfigStore) Render(document map[string]interface{}) ([]byte, error) {
+	normalized, err := normalizeConfigValue(document, "")
+	if err != nil {
+		return nil, err
 	}
 	values, _ := normalized.(map[string]interface{})
 	if values == nil {
 		values = map[string]interface{}{}
 	}
-	rendered, err := renderConfig(s.format(), values, s.schema)
+	return renderConfig(s.format(), values, s.schema)
+}
+
+// Parse reads configuration content in the configuration file's format into an editable document.
+func (s *fileConfigStore) Parse(content []byte) (map[string]interface{}, error) {
+	tree, err := parseConfigTree(s.format(), content)
 	if err != nil {
-		return nil, admin.Validation{Errors: []admin.ValidationIssue{admin.Issue(err.Error())}}
+		return nil, errors.Wrapf(err, "the file is not valid %s", strings.ToUpper(string(s.format())))
 	}
-	return rendered, s.checkContent(rendered)
+	return tree.ToMap(), nil
 }
 
 // checkContent validates configuration content with the loader and runtime checks.

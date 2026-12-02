@@ -43,6 +43,12 @@ func (f *fakeFiles) SaveSignatureFile(feedID, name string, content io.Reader, re
 	return SignatureFile{Name: name, Size: int64(len(data)), ModifiedAt: time.Now()}, nil
 }
 
+func (f *fakeFiles) SaveRumbleCookiesFile(name string, content io.Reader) (RumbleCookies, error) {
+	data, _ := io.ReadAll(content)
+	f.uploaded[name] = string(data)
+	return RumbleCookies{Path: "/config/secrets/rumble.cookies.txt", Cookies: 3, Expired: 1}, nil
+}
+
 func newFilesServer(t *testing.T, files *fakeFiles) *Server {
 	t.Helper()
 	cfg := proxyConfig()
@@ -64,6 +70,22 @@ func uploadRequest(t *testing.T, name, content string, replace bool) *http.Reque
 	}
 	require.NoError(t, writer.Close())
 	req := httptest.NewRequest(http.MethodPost, "/api/feeds/show/signatures", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.RemoteAddr = "10.0.0.2:1"
+	req.Header.Set("Remote-User", "alice")
+	req.Header.Set(csrfHeader, "1")
+	return req
+}
+
+func uploadCookiesRequest(t *testing.T, name, content string) *http.Request {
+	t.Helper()
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", name)
+	require.NoError(t, err)
+	_, _ = part.Write([]byte(content))
+	require.NoError(t, writer.Close())
+	req := httptest.NewRequest(http.MethodPost, "/api/rumble-cookies", &body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	req.RemoteAddr = "10.0.0.2:1"
 	req.Header.Set("Remote-User", "alice")
@@ -95,6 +117,10 @@ func TestFileEndpoints(t *testing.T) {
 	assert.Equal(t, http.StatusCreated, serve(srv, uploadRequest(t, "clip.wav", "again", true)).Code)
 	assert.True(t, files.replace)
 	assert.Equal(t, http.StatusUnprocessableEntity, serve(srv, uploadRequest(t, "bad.txt", "x", false)).Code)
+	rec = serve(srv, uploadCookiesRequest(t, "cookies.txt", "Netscape cookie bytes"))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `{"path":"/config/secrets/rumble.cookies.txt","cookies":3,"expired":1}`, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), "Netscape cookie bytes")
 
 	noCSRF := uploadRequest(t, "clip2.wav", "x", false)
 	noCSRF.Header.Del(csrfHeader)
