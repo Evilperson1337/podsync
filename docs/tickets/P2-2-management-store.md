@@ -41,6 +41,19 @@ Hold management state in SQLite through the pure-Go `modernc` driver, as decided
 - What the gate checks: a killed process does not lose committed writes. It does not simulate power loss.
 - **To finish the gate:** `.github/workflows/store-gate.yml` runs these tests on `ubuntu-latest`, `ubuntu-24.04-arm`, `windows-latest`, and `macos-latest` (Apple Silicon). It runs when `admin-ui` or `main` is pushed, so it needs a push to report.
 
+### CI gate run 46939616983 (pushed `ebf52ef`)
+
+| Runner | Result |
+|---|---|
+| `ubuntu-latest` (Linux amd64) | pass |
+| `ubuntu-24.04-arm` (Linux arm64) | pass |
+| `windows-latest` | kill test **passes**; `TestDurabilityConcurrentWriters` **fails**: `database is locked (5) (SQLITE_BUSY)` |
+| `macos-latest` (Apple Silicon) | **did not run**: no runner was assigned before the 15-minute job timeout |
+
+- On Windows, no committed write was lost. One of 8 concurrent writers was refused with `SQLITE_BUSY` after waiting past the 5-second busy timeout. The test then stopped before closing the database, which is why the temporary directory could not be removed.
+- Proposed fix (local, not pushed): limit the store to one connection (`db.SetMaxOpenConns(1)`), so writers queue in Go instead of racing for SQLite's single write lock. It passes on Linux disk and under Wine (3 runs).
+- **User decision:** the Windows result is a contention bug, not a gate failure. No committed write was lost, and the refused write was reported to the caller. The fix is the single connection, and the gate reruns with it. The job timeout is raised from 15 to 60 minutes so macOS has time to get a runner.
+
 ### Rest of the store (built before the gate finished, by the user's choice)
 
 The user accepted the risk of building the rest before the gate passed everywhere. If the gate fails on macOS or arm, this work is replaced by the Badger fallback.

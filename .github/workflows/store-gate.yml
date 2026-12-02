@@ -28,7 +28,8 @@ jobs:
   gate:
     name: Gate (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # The timeout includes time waiting for a runner. macOS runners can queue for a long time.
+    timeout-minutes: 60
     permissions:
       contents: read
 

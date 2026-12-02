@@ -56,6 +56,11 @@ func openDB(path string, now func() time.Time) (*Store, error) {
 	if err != nil {
 		return nil, errors.Wrapf(err, "open management store %s", path)
 	}
+	// SQLite allows one writer at a time. With several connections, concurrent writers race for
+	// the file lock and can fail with SQLITE_BUSY once the busy timeout runs out, as seen on
+	// Windows in CI. One connection makes them queue in the pool instead. Management traffic is
+	// light, so serializing reads as well costs little.
+	db.SetMaxOpenConns(1)
 	if err := db.Ping(); err != nil {
 		_ = db.Close()
 		return nil, errors.Wrapf(err, "open management store %s", path)
