@@ -143,11 +143,9 @@ func main() {
 		log.Error("headless mode cannot complete first-run setup; run Podsync normally and sign in to the admin interface")
 		os.Exit(2)
 	}
-	if len(cfg.Feeds) == 0 && !created {
-		if cfg.Admin.Enabled {
-			log.Warnf("No feeds are configured yet. Add them in the admin interface at %s.", adminURL(cfg.Admin))
-		} else {
-			log.Warnf("No feeds are configured in %s. Add [feeds.<id>] sections to it (changes are picked up automatically), or enable the admin interface with [admin] enabled = true to configure Podsync from a browser; see docs/admin.md.", absPath(opts.ConfigPath))
+	if !created {
+		if warning := noFeedsWarning(cfg, opts.ConfigPath); warning != "" {
+			log.Warn(warning)
 		}
 	}
 
