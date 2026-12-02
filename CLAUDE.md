@@ -124,6 +124,20 @@ The application uses TOML configuration files. See `config.toml.example` for all
 - Cron-based scheduling for feed updates
 - Episode filtering and cleanup capabilities
 
+## Agent skills
+
+### Issue tracker
+
+Local markdown. Implementation tickets live in `docs/tickets/`, one file per ticket. Wayfinder decision tickets live in `docs/wayfinder/tickets/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` at the repo root and ADRs in `docs/adr/`. See `docs/agents/domain.md`.
+
 ## Formatting and Linting Requirements
 
 This project uses golangci-lint with strict formatting rules configured in `.golangci.yml`. Common formatting requirements include:
