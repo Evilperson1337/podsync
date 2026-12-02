@@ -1,0 +1,2 @@
+# Netscape HTTP Cookie File
+# Synthetic empty cookie file for the parity fixture. It contains no cookies.
