@@ -6,6 +6,7 @@ package mgmtstore
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -40,7 +41,7 @@ func TestDurabilityChildProcess(t *testing.T) {
 	start, err := strconv.Atoi(os.Getenv(childEnvStart))
 	require.NoError(t, err)
 
-	s, err := Open(path)
+	s, err := openTest(path)
 	require.NoError(t, err)
 	createDurabilityTable(t, s)
 
@@ -88,7 +89,7 @@ func TestDurabilityCommittedWritesSurviveKill(t *testing.T) {
 		_ = cmd.Wait()
 		require.Equal(t, 300, seen, "round %d: the child stopped before reporting 300 commits", round)
 
-		s, err := Open(path)
+		s, err := openTest(path)
 		require.NoError(t, err, "round %d: reopen after kill", round)
 		var missing []int
 		for id := range reported {
@@ -104,7 +105,7 @@ func TestDurabilityCommittedWritesSurviveKill(t *testing.T) {
 
 		// The child may have committed rows after the last one it reported. Start past them.
 		var maxID int
-		s, err = Open(path)
+		s, err = openTest(path)
 		require.NoError(t, err)
 		require.NoError(t, s.db.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM durability`).Scan(&maxID))
 		require.NoError(t, s.Close())
@@ -117,7 +118,7 @@ func TestDurabilityCommittedWritesSurviveKill(t *testing.T) {
 // checks the row count.
 func TestDurabilityConcurrentWriters(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "concurrent.db")
-	s, err := Open(path)
+	s, err := openTest(path)
 	require.NoError(t, err)
 	createDurabilityTable(t, s)
 
@@ -143,7 +144,7 @@ func TestDurabilityConcurrentWriters(t *testing.T) {
 	}
 	require.NoError(t, s.Close())
 
-	s, err = Open(path)
+	s, err = openTest(path)
 	require.NoError(t, err)
 	defer func() { _ = s.Close() }()
 	var count int
@@ -153,7 +154,7 @@ func TestDurabilityConcurrentWriters(t *testing.T) {
 
 // TestOpenAppliesDurablePragmas confirms each connection runs with the durable settings.
 func TestOpenAppliesDurablePragmas(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "pragmas.db"))
+	s, err := openTest(filepath.Join(t.TempDir(), "pragmas.db"))
 	require.NoError(t, err)
 	defer func() { _ = s.Close() }()
 
@@ -166,4 +167,10 @@ func TestOpenAppliesDurablePragmas(t *testing.T) {
 	assert.Equal(t, 2, synchronous, "synchronous = FULL")
 	require.NoError(t, s.db.QueryRow(`PRAGMA foreign_keys`).Scan(&foreignKeys))
 	assert.Equal(t, 1, foreignKeys)
+}
+
+// openTest opens and migrates a store, for tests that do not need the backup list.
+func openTest(path string) (*Store, error) {
+	s, _, err := Open(context.Background(), path)
+	return s, err
 }

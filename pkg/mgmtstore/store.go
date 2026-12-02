@@ -5,8 +5,10 @@
 package mgmtstore
 
 import (
+	"context"
 	"database/sql"
 	"net/url"
+	"time"
 
 	"github.com/pkg/errors"
 
@@ -17,12 +19,39 @@ import (
 type Store struct {
 	db   *sql.DB
 	path string
+	now  func() time.Time
 }
 
-// Open opens the database at path, creating it if needed. Every connection uses write-ahead
-// logging, fully synchronous commits, foreign keys, and a busy timeout, so a commit that returns
-// has reached the disk.
-func Open(path string) (*Store, error) {
+// Open opens the database at path, creating it if needed, and applies any pending migrations.
+// A backup is written before each migration, and the backup paths are returned. A database
+// written by a newer Podsync is refused with ErrSchemaNewer.
+//
+// Every connection uses write-ahead logging, fully synchronous commits, foreign keys, and a busy
+// timeout, so a commit that returns has reached the disk.
+func Open(ctx context.Context, path string) (*Store, []string, error) {
+	return openWith(ctx, path, time.Now)
+}
+
+func openWith(ctx context.Context, path string, now func() time.Time) (*Store, []string, error) {
+	s, err := openDB(path, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	migrations, err := loadMigrations()
+	if err != nil {
+		_ = s.Close()
+		return nil, nil, err
+	}
+	backups, err := s.migrate(ctx, migrations)
+	if err != nil {
+		_ = s.Close()
+		return nil, backups, err
+	}
+	return s, backups, nil
+}
+
+// openDB opens the database without migrating it.
+func openDB(path string, now func() time.Time) (*Store, error) {
 	db, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
 		return nil, errors.Wrapf(err, "open management store %s", path)
@@ -31,7 +60,7 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, errors.Wrapf(err, "open management store %s", path)
 	}
-	return &Store{db: db, path: path}, nil
+	return &Store{db: db, path: path, now: now}, nil
 }
 
 // Close closes the database.

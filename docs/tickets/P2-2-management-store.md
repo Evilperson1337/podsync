@@ -39,4 +39,25 @@ Hold management state in SQLite through the pure-Go `modernc` driver, as decided
 | Linux arm64, arm; Windows arm64 | cross-compiled | builds; **not run** |
 
 - What the gate checks: a killed process does not lose committed writes. It does not simulate power loss.
-- **To finish the gate:** `.github/workflows/store-gate.yml` runs these tests on `ubuntu-latest`, `ubuntu-24.04-arm`, `windows-latest`, and `macos-latest` (Apple Silicon). It runs when `admin-ui` or `main` is pushed, so it needs a push to report. Until it passes on all four, the rest of this ticket should not start.
+- **To finish the gate:** `.github/workflows/store-gate.yml` runs these tests on `ubuntu-latest`, `ubuntu-24.04-arm`, `windows-latest`, and `macos-latest` (Apple Silicon). It runs when `admin-ui` or `main` is pushed, so it needs a push to report.
+
+### Rest of the store (built before the gate finished, by the user's choice)
+
+The user accepted the risk of building the rest before the gate passed everywhere. If the gate fails on macOS or arm, this work is replaced by the Badger fallback.
+
+- **Migrations** (`pkg/mgmtstore/migrate.go`, `migrations/`): SQL files embedded in the binary, named `NNNN_description.sql` and numbered from 1 with no gaps. The schema version is SQLite's `user_version`. `Open` applies pending migrations in order. Before each one it writes a backup with `VACUUM INTO` to `<db>.pre-vNNNN.<timestamp>.bak`. Each migration and its version bump run in one transaction. A database newer than the binary is refused with `ErrSchemaNewer`, and nothing is written.
+- **Outbox** (`pkg/mgmtstore/outbox.go`, migration `0001_outbox.sql`): `Write` commits a management change and its events in one transaction. `Reconcile` works through pending events in order, and always asks the handler whether the effect already happened before applying it. An unknown outcome or a failed check leaves the event pending, never retried blindly. The attempt is recorded before `Apply` runs.
+
+Tests (18 in the package, all passing on a real disk and under Wine):
+
+- Migrations: an empty store migrates to the latest version with one backup per migration; reopening writes no new backup; a newer schema is refused without a backup; the backup taken before migration 2 holds migration 1's table only; a failing migration rolls back and leaves the version unchanged; the numbering rule rejects gaps and repeats.
+- Outbox: change and event commit together, or neither; a crash before the Badger write is finished on restart, and applied once; an already-applied event is not applied again; unknown outcomes and failed checks stay pending; the attempt is on disk before `Apply` runs.
+
+`make test` passes with 19 packages. `golangci-lint run` reports 0 issues.
+
+Not done:
+
+1. **The gate is unfinished** on macOS and arm, as above. This ticket stays open until it passes.
+2. **Nothing opens the store at startup yet.** The first consumer (P2-3) will open it, and migrations will then run at startup. Opening it now would create a new database file in every deployment, for no use.
+3. **Backups are never pruned.** Each migration adds one full copy. A retention rule is not decided.
+4. **Backups copy the whole database.** That is fine at management-store size, but it should be checked once real data exists.
