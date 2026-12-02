@@ -42,6 +42,7 @@ podsync.exe
 tmp/
 todo/
 
-# Local secrets and config backups (may contain credentials)
+# Local secrets, config backups, and logs (may contain credentials or private data)
 /secrets/
 config.toml.bak.*
+/log.log
