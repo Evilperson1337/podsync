@@ -200,6 +200,12 @@ func main() {
 	if err := ensureRecoveryAdmin(ctx, management, cfg.Admin); err != nil {
 		log.WithError(err).Fatal("failed to create the recovery administrator")
 	}
+	// OIDC sign-in contacts the provider only when someone signs in, so a provider that is down does
+	// not stop startup. A broken secret reference does, since it would never work.
+	oidcClient, err := newOIDCClient(cfg.OIDC)
+	if err != nil {
+		log.WithError(err).Fatal("failed to set up OIDC sign-in")
+	}
 
 	var storage fs.Storage
 	switch cfg.Storage.Type {
@@ -337,6 +343,8 @@ func main() {
 			Logs:       logs,
 			Sessions:   session.NewManager(management, session.AudienceAdmin),
 			Users:      managementUsers{store: management},
+			OIDC:       oidcClient,
+			Groups:     cfg.Access.Mapping(),
 		})
 		if err != nil {
 			log.WithError(err).Fatal("failed to create admin interface")

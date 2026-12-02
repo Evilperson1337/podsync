@@ -9,14 +9,17 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"strings"
 
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
 
 	"github.com/mxpv/podsync/internal/logbuf"
 	"github.com/mxpv/podsync/pkg/apierror"
+	"github.com/mxpv/podsync/pkg/authz"
 	"github.com/mxpv/podsync/pkg/configschema"
 	"github.com/mxpv/podsync/pkg/db"
+	"github.com/mxpv/podsync/pkg/oidcauth"
 	"github.com/mxpv/podsync/pkg/session"
 )
 
@@ -47,6 +50,10 @@ type Options struct {
 	// alongside the configured Basic or proxy authentication.
 	Sessions *session.Manager
 	Users    UserDirectory
+	// OIDC, with Sessions and Users, enables sign-in through an identity provider. Groups decides
+	// who is an administrator.
+	OIDC   *oidcauth.Client
+	Groups authz.GroupMapping
 }
 
 // Server is the admin HTTP server.
@@ -119,7 +126,7 @@ func New(opts Options) (*Server, error) {
 	}
 	signIn := srv.sessionRoutes()
 	srv.Handler = securityHeaders(apierror.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == sessionPath {
+		if r.URL.Path == sessionPath || (srv.oidcEnabled() && strings.HasPrefix(r.URL.Path, oidcPrefix)) {
 			signIn.ServeHTTP(w, r)
 			return
 		}

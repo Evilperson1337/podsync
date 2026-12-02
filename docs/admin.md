@@ -103,6 +103,29 @@ On first start, Podsync creates the **recovery administrator** from `admin.passw
 
 Local accounts sign in at `POST /api/v1/session` and sign out at `DELETE /api/v1/session`. A session lasts 30 minutes without use and at most 12 hours. Its cookie is `Secure`, so browsers keep it only over HTTPS, or on `localhost` and `127.0.0.1`. Reach the admin interface over HTTPS from anywhere else.
 
+### OpenID Connect (Keycloak and others)
+
+Podsync can sign administrators in through any OpenID Connect provider. Keycloak is the one it is tested against.
+
+```toml
+[oidc]
+issuer_url = "https://keycloak.example.com/realms/podsync"
+client_id = "podsync"
+client_secret = "env:PODSYNC_OIDC_CLIENT_SECRET"   # or file:/run/secrets/oidc
+admin_redirect_url = "https://podsync-admin.example.com/api/v1/oidc/callback"
+groups_claim = "groups"
+
+[access]
+administrator_groups = ["podsync-admins"]
+listener_groups = ["family"]
+```
+
+Register `admin_redirect_url` with the provider as a valid redirect URI, and add a mapper that puts the user's groups in the ID token under `groups_claim`. Group names are compared exactly: with Keycloak's "full group path" on, a group arrives as `/podsync-admins`, so list it that way or turn the option off.
+
+Sign in at `/api/v1/oidc/login`. Only members of an `administrator_groups` group get into the admin interface; anyone in no listed group gets no access. Podsync checks the token's issuer, audience, signature, and expiry, the nonce, and the state, and uses PKCE.
+
+Podsync contacts the provider only when someone signs in, so it starts even if the provider is down, and the recovery administrator can still sign in with its password. A `client_secret` reference that cannot be read (an unset variable or a missing file) stops startup.
+
 ## SWAG example
 
 Route a separate hostname, such as `podsync-admin.example.com`, to the admin port, and keep your existing public hostname pointed at the podcast port (8080).

@@ -47,6 +47,10 @@ func (s *Server) sessionRoutes() http.Handler {
 	mux.HandleFunc("POST "+sessionPath, s.handleLogin)
 	mux.HandleFunc("DELETE "+sessionPath, s.handleLogout)
 	mux.HandleFunc("GET "+sessionPath, s.handleSession)
+	if s.oidcEnabled() {
+		mux.HandleFunc("GET "+oidcLoginPath, s.handleOIDCLogin)
+		mux.HandleFunc("GET "+oidcReturnPath, s.handleOIDCCallback)
+	}
 	return requireSameOrigin(mux)
 }
 

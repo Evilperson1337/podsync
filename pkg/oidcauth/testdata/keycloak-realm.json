@@ -1,0 +1,64 @@
+{
+  "realm": "podsync-test",
+  "enabled": true,
+  "sslRequired": "none",
+  "clients": [
+    {
+      "clientId": "podsync",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "synthetic-test-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": ["http://podsync.test/api/v1/oidc/callback"],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "claim.name": "groups"
+          }
+        }
+      ]
+    }
+  ],
+  "groups": [{ "name": "podsync-admins" }, { "name": "family" }],
+  "users": [
+    {
+      "username": "ada",
+      "enabled": true,
+      "email": "ada@example.test",
+      "emailVerified": true,
+      "firstName": "Ada",
+      "lastName": "Synthetic",
+      "credentials": [{ "type": "password", "value": "synthetic-ada-pw", "temporary": false }],
+      "groups": ["/podsync-admins"]
+    },
+    {
+      "username": "lin",
+      "enabled": true,
+      "email": "lin@example.test",
+      "emailVerified": true,
+      "firstName": "Lin",
+      "lastName": "Synthetic",
+      "credentials": [{ "type": "password", "value": "synthetic-lin-pw", "temporary": false }],
+      "groups": ["/family"]
+    },
+    {
+      "username": "nob",
+      "enabled": true,
+      "email": "nob@example.test",
+      "emailVerified": true,
+      "firstName": "Nob",
+      "lastName": "Synthetic",
+      "credentials": [{ "type": "password", "value": "synthetic-nob-pw", "temporary": false }]
+    }
+  ]
+}

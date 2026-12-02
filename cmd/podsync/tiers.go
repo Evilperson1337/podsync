@@ -29,6 +29,8 @@ var settingTiers = map[string]settingTier{
 	"audiobookshelf":                tierDeployment,
 	"hooks":                         tierDeployment,
 	"access":                        tierDeployment,
+	"oidc":                          tierDeployment,
+	"oidc.client_secret":            tierSecret,
 	"downloader":                    tierDeployment,
 	"downloader.self_update":        tierManagement,
 	"downloader.timeout":            tierManagement,

@@ -62,6 +62,8 @@ type Config struct {
 	Hooks HooksConfig `toml:"hooks" doc:"Commands feeds may select by name. The admin interface can only choose from this list."`
 	// Access maps identity-provider groups to roles.
 	Access AccessConfig `toml:"access" doc:"Which identity-provider groups are administrators and listeners. Users in no listed group get no access."`
+	// OIDC configures sign-in through an OpenID Connect provider.
+	OIDC OIDCConfig `toml:"oidc" doc:"Sign-in through an OpenID Connect provider such as Keycloak. Roles come from [access]."`
 }
 
 // ProvidersConfig is the [providers] TOML section.
@@ -264,6 +266,10 @@ func (c *Config) validate() error {
 	}
 
 	if err := validateAccess(c.Access); err != nil {
+		result = multierror.Append(result, err)
+	}
+
+	if err := validateOIDC(c.OIDC); err != nil {
 		result = multierror.Append(result, err)
 	}
 

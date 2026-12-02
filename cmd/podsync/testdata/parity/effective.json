@@ -1446,6 +1446,13 @@
     "Access": {
       "AdministratorGroups": null,
       "ListenerGroups": null
+    },
+    "OIDC": {
+      "IssuerURL": "",
+      "ClientID": "",
+      "ClientSecret": "",
+      "AdminRedirectURL": "",
+      "GroupsClaim": ""
     }
   },
   "resolved_sponsorblock": {

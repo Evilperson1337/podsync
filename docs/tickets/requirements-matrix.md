@@ -27,7 +27,7 @@ Each row links a settled decision to the tests that check it. Existing test name
 
 | Decision (source) | Tests | Status | Owner ticket |
 |---|---|---|---|
-| Local accounts and OIDC at launch (`0009` Q1) | `TestSessionSignInLetsAnAdministratorIn`, `TestSessionSignInRefusals` (local accounts) | partial (OIDC not built) | P3-3 |
+| Local accounts and OIDC at launch (`0009` Q1) | `TestSessionSignInLetsAnAdministratorIn`, `TestOIDCSignInGivesAnAdministratorASession`, `TestKeycloakSignInWithAValidToken` | exists (admin only; listener sign-in comes with the listener UI) | P3-3 (done) |
 | Recovery administrator works while the identity provider is down (`0009` Q4) | `TestEnsureRecoveryAdminFromPasswordHash`, `TestRecoveryAdminCanSignIn` | exists | P3-2 (done) |
 | Installation-wide roles; no matching group means no role (`0009` Q7, Q5) | `TestAuthorize`, `TestRoleForGroups` | exists | P2-5 (done); P3-3 uses them |
 | Group mapping in deployment config, read-only in the UI (`0009` Q5) | `TestLoadConfigReadsGroupMapping`, `TestGroupMappingIsDeploymentOwned` | partial (UI read-only view not built) | P3-6 |
@@ -70,7 +70,7 @@ Each row links a settled decision to the tests that check it. Existing test name
 
 | Decision (source) | Tests | Status | Owner ticket |
 |---|---|---|---|
-| OIDC verifier is `go-oidc/v3` with `x/oauth2` (`0014`) | none | not written | P3-3 |
+| OIDC verifier is `go-oidc/v3` with `x/oauth2` (`0014`) | `TestEveryWrongTokenIsRejected`, `TestKeycloakTokenFailsForTheWrongAudienceIssuerOrSignature` (opt-in, real Keycloak) | exists | P3-3 (done) |
 | Local login: 5 failures per account and 20 per address in 15 minutes (`0014`) | `TestFiveFailuresLockTheAccountForFifteenMinutes`, `TestTwentyAttemptsPerAddress`, `TestPasswordAuthLockout`, `TestPasswordAuthAddressLimit` | exists | P3-1 (done) |
 | Forwarded address only from `admin.trusted_proxies` (`0014`) | `TestClientAddressTrustsForwardedOnlyFromTrustedProxies`, `TestPasswordAuthTrustsForwardedAddressOnlyFromTrustedProxies` | exists | P3-1 (done) |
 

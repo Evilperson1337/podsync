@@ -35,6 +35,9 @@ func effectiveSettings(t *testing.T, cfg *Config) []byte {
 	if cfg.Admin.PasswordHash != "" {
 		cfg.Admin.PasswordHash = "<redacted>"
 	}
+	if cfg.OIDC.ClientSecret != "" {
+		cfg.OIDC.ClientSecret = "<redacted>"
+	}
 	record := effectiveRecord{Settings: cfg, ResolvedSponsorBlock: map[string]feed.SponsorBlock{}}
 	for id, f := range cfg.Feeds {
 		record.ResolvedSponsorBlock[id] = f.Custom.SponsorBlockConfig()
