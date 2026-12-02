@@ -37,7 +37,8 @@
       "Badger": {
         "Truncate": false,
         "FileIO": true
-      }
+      },
+      "ManagementFile": "/synthetic/management.db"
     },
     "Feeds": {
       "feed01": {

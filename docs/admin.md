@@ -91,7 +91,17 @@ auth = "password"
 password_hash = "$2a$10$..."
 ```
 
-Passwords must be at least 12 characters. After 10 failed attempts from one address within 5 minutes, that address is locked out for the rest of the window. Basic authentication sends the password with every request, so use it only over HTTPS (for example behind SWAG) or on a trusted network.
+Passwords must be at least 12 characters. Five failed sign-ins on an account within 15 minutes lock that account for 15 minutes, from every address. One address may fail 20 times within 15 minutes. If the admin interface sits behind a reverse proxy, list it in `trusted_proxies` so these limits apply to the real client address rather than the proxy's. Basic authentication sends the password with every request, so use it only over HTTPS (for example behind SWAG) or on a trusted network.
+
+HTTP Basic sign-in is deprecated for the browser and stays for scripts. The admin interface shows a notice while it is in use.
+
+### Local accounts and sign-in sessions
+
+Podsync keeps users and sign-in sessions in a management database. By default it is `management.db` in the directory that holds `[database] dir`, so a volume that holds the episode database holds this too. Set `[database] management_file` to put it elsewhere. Podsync opens it on every start, applies any schema migrations, and writes a backup next to it before each migration.
+
+On first start, Podsync creates the **recovery administrator** from `admin.password_hash`. It is a local account, so it can sign in even when your identity provider is down. It is created once; changing `password_hash` later does not change it. Without a `password_hash`, Podsync logs a warning and creates no recovery account.
+
+Local accounts sign in at `POST /api/v1/session` and sign out at `DELETE /api/v1/session`. A session lasts 30 minutes without use and at most 12 hours. Its cookie is `Secure`, so browsers keep it only over HTTPS, or on `localhost` and `127.0.0.1`. Reach the admin interface over HTTPS from anywhere else.
 
 ## SWAG example
 

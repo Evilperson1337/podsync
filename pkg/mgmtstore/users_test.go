@@ -64,3 +64,26 @@ func TestUsersSchemaGuardsTheRecoveryAccount(t *testing.T) {
 	_, err = s.db.ExecContext(ctx, `INSERT INTO users (username, password_hash, role, recovery, created_at, updated_at) VALUES ('second', 'h', 'administrator', 1, 'now', 'now')`)
 	assert.Error(t, err, "a second recovery account is refused")
 }
+
+func TestCreateUserAndDisable(t *testing.T) {
+	ctx := context.Background()
+	s, err := openTest(filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+
+	require.NoError(t, s.CreateUser(ctx, "lin", "$2a$10$hash", "listener"))
+	assert.True(t, errors.Is(s.CreateUser(ctx, "lin", "$2a$10$other", "listener"), ErrUserExists))
+	assert.Error(t, s.CreateUser(ctx, "bad", "$2a$10$hash", "owner"), "only the two roles exist")
+	assert.Error(t, s.CreateUser(ctx, "", "$2a$10$hash", "listener"))
+
+	user, err := s.UserByName(ctx, "lin")
+	require.NoError(t, err)
+	assert.Equal(t, "listener", user.Role)
+	assert.False(t, user.Recovery)
+
+	require.NoError(t, s.SetUserDisabled(ctx, "lin", true))
+	user, err = s.UserByName(ctx, "lin")
+	require.NoError(t, err)
+	assert.True(t, user.Disabled)
+	assert.True(t, errors.Is(s.SetUserDisabled(ctx, "nobody", true), ErrUserNotFound))
+}

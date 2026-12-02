@@ -48,6 +48,10 @@
         <div class="topbar-right"><span class="health"><span class="status-dot"></span>Podsync is healthy</span><button class="button" id="refresh" type="button" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 6"/><path d="M20 5v6h-6"/></svg></button><button class="button primary" type="button" data-open-view="config">Configuration</button><span class="who" id="who"></span></div>
       </header>
   <main>
+    <div id="basic-auth-banner" class="notice warn" role="status" hidden>
+      <strong>Password sign-in is changing</strong>
+      <p>This interface uses HTTP Basic sign-in, which is deprecated for the browser and stays only for scripts. Local accounts with sign-in sessions replace it. The admin password in use when this version first started is the recovery administrator's password.</p>
+    </div>
     <section id="view-feeds" class="view">
       <div class="view-heading"><div><h1>Podcast Feeds</h1><p class="muted">Manage your podcast feeds, schedules, and processing status.</p></div></div>
       <div class="toolbar">

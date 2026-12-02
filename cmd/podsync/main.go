@@ -25,6 +25,7 @@ import (
 	"github.com/mxpv/podsync/pkg/audiobookshelf"
 	"github.com/mxpv/podsync/pkg/audiosig"
 	"github.com/mxpv/podsync/pkg/configschema"
+	"github.com/mxpv/podsync/pkg/session"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
 	"github.com/mxpv/podsync/services/web"
@@ -185,6 +186,21 @@ func main() {
 		}
 	}()
 
+	// Users and sessions live in the management database. It is opened on every start, so its
+	// migrations run here.
+	management, err := openManagementStore(ctx, cfg.Database.ManagementFile)
+	if err != nil {
+		log.WithError(err).Fatal("failed to open the management database")
+	}
+	defer func() {
+		if err := management.Close(); err != nil {
+			log.WithError(err).Error("failed to close the management database")
+		}
+	}()
+	if err := ensureRecoveryAdmin(ctx, management, cfg.Admin); err != nil {
+		log.WithError(err).Fatal("failed to create the recovery administrator")
+	}
+
 	var storage fs.Storage
 	switch cfg.Storage.Type {
 	case "local":
@@ -319,6 +335,8 @@ func main() {
 			Setup:      created,
 			Signatures: manager,
 			Logs:       logs,
+			Sessions:   session.NewManager(management, session.AudienceAdmin),
+			Users:      managementUsers{store: management},
 		})
 		if err != nil {
 			log.WithError(err).Fatal("failed to create admin interface")

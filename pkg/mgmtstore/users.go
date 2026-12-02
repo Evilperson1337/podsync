@@ -73,3 +73,55 @@ func (s *Store) UserByName(ctx context.Context, username string) (User, error) {
 	u.Recovery, u.Disabled = recovery == 1, disabled == 1
 	return u, nil
 }
+
+// ErrUserExists means a local account already has that username.
+var ErrUserExists = errors.New("a user with that name already exists")
+
+// CreateUser adds a local account. passwordHash must already be hashed. role is "administrator"
+// or "listener". Recovery accounts are created only by EnsureRecoveryAdmin.
+func (s *Store) CreateUser(ctx context.Context, username, passwordHash, role string) error {
+	username = strings.TrimSpace(username)
+	if username == "" || passwordHash == "" {
+		return errors.New("a user needs a username and a password hash")
+	}
+	if role != "administrator" && role != "listener" {
+		return errors.Errorf("role %q must be administrator or listener", role)
+	}
+	var existing int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE username = ?`, username).Scan(&existing); err != nil {
+		return errors.Wrapf(err, "look for user %s", username)
+	}
+	if existing > 0 {
+		return ErrUserExists
+	}
+	now := s.timestamp()
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO users (username, password_hash, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		username, passwordHash, role, now, now)
+	return errors.Wrapf(err, "create user %s", username)
+}
+
+// SetUserDisabled disables or re-enables a local account. A disabled account cannot sign in.
+func (s *Store) SetUserDisabled(ctx context.Context, username string, disabled bool) error {
+	value := 0
+	if disabled {
+		value = 1
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE users SET disabled = ?, updated_at = ? WHERE username = ?`, value, s.timestamp(), username)
+	if err != nil {
+		return errors.Wrapf(err, "update user %s", username)
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return ErrUserNotFound
+	}
+	return nil
+}
+
+// HasRecoveryAdmin reports whether a recovery administrator exists.
+func (s *Store) HasRecoveryAdmin(ctx context.Context) (bool, error) {
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE recovery = 1`).Scan(&count); err != nil {
+		return false, errors.Wrap(err, "look for a recovery administrator")
+	}
+	return count > 0, nil
+}

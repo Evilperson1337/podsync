@@ -11,7 +11,10 @@ import (
 	log "github.com/sirupsen/logrus"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/mxpv/podsync/pkg/apierror"
+	"github.com/mxpv/podsync/pkg/authz"
 	"github.com/mxpv/podsync/pkg/loginlimit"
+	"github.com/mxpv/podsync/pkg/session"
 )
 
 type contextKey string
@@ -36,6 +39,8 @@ type authenticator struct {
 	username     string
 	passwordHash []byte
 	limiter      *loginlimit.Limiter
+	// sessions, when set, lets a signed-in administrator through without Basic or proxy credentials.
+	sessions *session.Manager
 }
 
 func newAuthenticator(cfg Config) (*authenticator, error) {
@@ -60,6 +65,21 @@ func newAuthenticator(cfg Config) (*authenticator, error) {
 
 func (a *authenticator) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a.sessions != nil {
+			p, err := a.sessions.Principal(r.Context(), r)
+			if err != nil {
+				apierror.Write(w, r, err)
+				return
+			}
+			if p.Authenticated {
+				if err := authz.Authorize(p, authz.ActionAdminister); err != nil {
+					apierror.Write(w, r, err)
+					return
+				}
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userContextKey, p.User)))
+				return
+			}
+		}
 		var (
 			user string
 			ok   bool

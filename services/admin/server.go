@@ -14,8 +14,10 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/mxpv/podsync/internal/logbuf"
+	"github.com/mxpv/podsync/pkg/apierror"
 	"github.com/mxpv/podsync/pkg/configschema"
 	"github.com/mxpv/podsync/pkg/db"
+	"github.com/mxpv/podsync/pkg/session"
 )
 
 //go:embed ui
@@ -41,12 +43,17 @@ type Options struct {
 	Signatures SignatureJobs
 	// Logs enables the Logs page: recent log entries and processing reports.
 	Logs *logbuf.Buffer
+	// Sessions and Users enable signing in with a local account. A valid admin session is accepted
+	// alongside the configured Basic or proxy authentication.
+	Sessions *session.Manager
+	Users    UserDirectory
 }
 
 // Server is the admin HTTP server.
 type Server struct {
 	http.Server
 	opts    Options
+	auth    *authenticator
 	skip    SkipPreviews
 	learner ClipLearner
 	audio   AudioPreviews
@@ -63,7 +70,10 @@ func New(opts Options) (*Server, error) {
 		return nil, errors.Wrap(err, "failed to load admin UI")
 	}
 
-	srv := &Server{opts: opts}
+	if opts.Sessions != nil && opts.Users != nil {
+		auth.sessions = opts.Sessions
+	}
+	srv := &Server{opts: opts, auth: auth}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/me", srv.handleMe)
 	mux.HandleFunc("GET /api/status", srv.handleStatus)
@@ -102,7 +112,19 @@ func New(opts Options) (*Server, error) {
 		bind = ""
 	}
 	srv.Addr = fmt.Sprintf("%s:%d", bind, opts.Config.Port)
-	srv.Handler = securityHeaders(auth.wrap(requireSameOrigin(mux)))
+	protected := auth.wrap(requireSameOrigin(mux))
+	if !srv.sessionsEnabled() {
+		srv.Handler = securityHeaders(apierror.Middleware(protected))
+		return srv, nil
+	}
+	signIn := srv.sessionRoutes()
+	srv.Handler = securityHeaders(apierror.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == sessionPath {
+			signIn.ServeHTTP(w, r)
+			return
+		}
+		protected.ServeHTTP(w, r)
+	})))
 	return srv, nil
 }
 
@@ -118,10 +140,12 @@ type meResponse struct {
 	Files bool `json:"files"`
 	// Logs reports that the Logs page is available.
 	Logs bool `json:"logs"`
+	// SessionLogin reports that local accounts can sign in at /api/v1/session.
+	SessionLogin bool `json:"session_login"`
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, meResponse{User: UserFromContext(r.Context()), AuthMode: s.opts.Config.Auth, Version: s.opts.Version, Editable: s.opts.Store != nil, Setup: s.opts.Setup, Signatures: s.opts.Signatures != nil && s.opts.Files != nil, Files: s.opts.Files != nil, Logs: s.opts.Logs != nil})
+	writeJSON(w, meResponse{User: UserFromContext(r.Context()), AuthMode: s.opts.Config.Auth, Version: s.opts.Version, Editable: s.opts.Store != nil, Setup: s.opts.Setup, Signatures: s.opts.Signatures != nil && s.opts.Files != nil, Files: s.opts.Files != nil, Logs: s.opts.Logs != nil, SessionLogin: s.sessionsEnabled()})
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {

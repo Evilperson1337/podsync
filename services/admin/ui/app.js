@@ -535,6 +535,8 @@ async function loadIdentity() {
     document.getElementById("who").textContent = me.user;
     document.getElementById("sidebar-meta").textContent = `${me.version} · ${me.auth_mode} auth`;
     document.getElementById("setup-banner").hidden = !me.setup;
+    // HTTP Basic sign-in is deprecated for the browser (decision 0009); it stays only for scripts.
+    document.getElementById("basic-auth-banner").hidden = me.auth_mode !== "password";
     for (const node of document.querySelectorAll("[data-requires-setup]")) node.hidden = !me.setup;
     for (const node of document.querySelectorAll("[data-requires-signatures]")) node.hidden = !me.signatures;
     for (const node of document.querySelectorAll("[data-requires-logs]")) node.hidden = !me.logs;

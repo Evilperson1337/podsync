@@ -27,6 +27,7 @@ const (
 	KindPreconditionFailed Kind = "precondition_failed" // 412: If-Match did not match; see CurrentRevision
 	KindInvalid            Kind = "invalid"             // 422: see Fields
 	KindUnavailable        Kind = "unavailable"         // 503: see Maintenance
+	KindRateLimited        Kind = "rate_limited"        // 429: too many attempts; try later
 	KindInternal           Kind = "internal"            // 500
 )
 
@@ -38,6 +39,7 @@ var statusByKind = map[Kind]int{
 	KindPreconditionFailed: http.StatusPreconditionFailed,
 	KindInvalid:            http.StatusUnprocessableEntity,
 	KindUnavailable:        http.StatusServiceUnavailable,
+	KindRateLimited:        http.StatusTooManyRequests,
 	KindInternal:           http.StatusInternalServerError,
 }
 

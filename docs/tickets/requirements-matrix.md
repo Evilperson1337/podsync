@@ -27,13 +27,13 @@ Each row links a settled decision to the tests that check it. Existing test name
 
 | Decision (source) | Tests | Status | Owner ticket |
 |---|---|---|---|
-| Local accounts and OIDC at launch (`0009` Q1) | `TestPasswordAuth` (local password only) | partial | P3-2, P3-3 |
-| Recovery administrator works while the identity provider is down (`0009` Q4) | none | not written | P3-2 |
+| Local accounts and OIDC at launch (`0009` Q1) | `TestSessionSignInLetsAnAdministratorIn`, `TestSessionSignInRefusals` (local accounts) | partial (OIDC not built) | P3-3 |
+| Recovery administrator works while the identity provider is down (`0009` Q4) | `TestEnsureRecoveryAdminFromPasswordHash`, `TestRecoveryAdminCanSignIn` | exists | P3-2 (done) |
 | Installation-wide roles; no matching group means no role (`0009` Q7, Q5) | `TestAuthorize`, `TestRoleForGroups` | exists | P2-5 (done); P3-3 uses them |
 | Group mapping in deployment config, read-only in the UI (`0009` Q5) | `TestLoadConfigReadsGroupMapping`, `TestGroupMappingIsDeploymentOwned` | partial (UI read-only view not built) | P3-6 |
 | Cookies `Secure`, `HttpOnly`, `SameSite=Strict`; 30-minute idle, 12-hour absolute (`0009` Q3) | `TestStartSetsAStrictSecureCookie`, `TestIdleSessionExpiresAndCannotWrite`, `TestActiveSessionStillEndsAfterTwelveHours` | exists | P3-1 (done) |
 | Login rate limiting per account and per address (`0009` Q3) | `TestFiveFailuresLockTheAccountForFifteenMinutes`, `TestTwentyAttemptsPerAddress`, `TestPasswordAuthLockout`, `TestPasswordAuthAddressLimit` | exists | P3-1 (done) |
-| Basic auth kept for scripts, retired from the UI (`0009` Q2) | `TestPasswordAuth` | partial | P3-2 |
+| Basic auth kept for scripts, retired from the UI (`0009` Q2) | `TestPasswordAuth`, `TestBasicAuthStillWorksAlongsideSessions`; UI notice not tested | partial (browser sign-in page comes with P3-6) | P3-6 |
 | Trusted-proxy mode kept (`0009` Q2) | `TestProxyAuth`, `TestProxyAuthCustomHeader` | exists | keep |
 | `X-Podsync-Admin` required on writes (`0009` Q3) | `TestRequireSameOrigin` | partial | P3-4 |
 | Each session records its audience; the other server refuses it (`0015`, carried into phase 3 by `PLAN.md`) | `TestSessionForTheOtherAudienceIsRefused` | exists | P3-1 (done) |

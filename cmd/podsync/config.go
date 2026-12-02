@@ -465,6 +465,10 @@ func (c *Config) applyDefaults(configPath string) {
 	if c.Database.Dir == "" {
 		c.Database.Dir = filepath.Join(filepath.Dir(configPath), "db")
 	}
+	// The management database sits beside the episode database, so a volume that holds one holds both.
+	if c.Database.ManagementFile == "" {
+		c.Database.ManagementFile = filepath.Join(filepath.Dir(filepath.Clean(c.Database.Dir)), "management.db")
+	}
 
 	for _, _feed := range c.Feeds {
 		mergeFeedCustom(_feed)
