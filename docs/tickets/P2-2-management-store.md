@@ -2,8 +2,8 @@
 id: P2-2
 title: Build the management store with migrations and an outbox
 phase: 2
-status: open
-assignee: unassigned
+status: closed
+assignee: josh
 depends_on: P2-1
 source: docs/wayfinder/PLAN.md, Phase 2, work package 2.2
 ---
@@ -53,6 +53,29 @@ Hold management state in SQLite through the pure-Go `modernc` driver, as decided
 - On Windows, no committed write was lost. One of 8 concurrent writers was refused with `SQLITE_BUSY` after waiting past the 5-second busy timeout. The test then stopped before closing the database, which is why the temporary directory could not be removed.
 - Proposed fix (local, not pushed): limit the store to one connection (`db.SetMaxOpenConns(1)`), so writers queue in Go instead of racing for SQLite's single write lock. It passes on Linux disk and under Wine (3 runs).
 - **User decision:** the Windows result is a contention bug, not a gate failure. No committed write was lost, and the refused write was reported to the caller. The fix is the single connection, and the gate reruns with it. The job timeout is raised from 15 to 60 minutes so macOS has time to get a runner.
+
+### CI gate run 46950865326 (pushed `2f4c830`, single connection)
+
+| Runner | Result |
+|---|---|
+| `ubuntu-latest` (Linux amd64) | pass |
+| `ubuntu-24.04-arm` (Linux arm64) | pass |
+| `windows-latest` | **pass**, including `TestDurabilityConcurrentWriters` |
+| `macos-latest` (Apple Silicon) | **did not run** |
+
+- macOS was cancelled after 15 minutes again, despite the 60-minute timeout. GitHub's annotation: "The job was not acquired by Runner of type hosted even after multiple attempts", with a notice that macOS arm64 runners have capacity constraints. This is GitHub's runner shortage, not a test result.
+- Gate status: Linux amd64, Linux arm64, and Windows pass. macOS is still unproven.
+- **User decision:** the gate is accepted with macOS unproven. SQLite is kept, and the Badger fallback is not taken. If a later macOS run fails, this decision should be revisited.
+
+### Closing note
+
+Closed by user decision on the gate. Status of each criterion:
+
+- Durability gate: passed on Linux amd64, Linux arm64, and Windows; macOS accepted as unproven.
+- Versioned migrations with a backup before each, and refusal of a newer schema: done and tested.
+- Outbox with startup reconciliation that checks before retrying: done and tested.
+- Migrations running at startup: **moved to P2-3**. `Open` runs them, but nothing opens the store until P2-3 adds the first consumer.
+- Backup pruning: not decided. Each migration keeps one full copy.
 
 ### Rest of the store (built before the gate finished, by the user's choice)
 

@@ -19,3 +19,5 @@ Move feed configuration from the file into the store without losing explicit val
 - Export writes canonical keys. An unchanged feed can be exported verbatim from its import record.
 - A later file edit to a feed is ignored with a warning. Re-import needs a preview and an explicit apply.
 - Round trip: import, export, import again, with no change in effective settings.
+- Moved from P2-2: Podsync opens the management store at startup, so its migrations run then.
+- The two tests that expect file edits to reach feeds (`TestConfigReloaderAppliesFeedsAndTokens`, `TestWatchConfigFile`) are replaced, as the requirements matrix notes.
