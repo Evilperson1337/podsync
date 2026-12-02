@@ -14,7 +14,7 @@ import (
 	"github.com/mxpv/podsync/services/update"
 )
 
-func (s *Server) registerLogRoutes(mux *http.ServeMux) {
+func (s *Server) registerLogRoutes(mux *routeMux) {
 	mux.HandleFunc("GET /api/logs", s.handleLogs)
 	mux.HandleFunc("GET /api/logs/download", s.handleLogsDownload)
 	mux.HandleFunc("GET /api/reports", s.handleReports)

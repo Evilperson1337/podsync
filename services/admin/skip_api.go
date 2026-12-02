@@ -21,7 +21,7 @@ type SkipPreviews interface {
 	EpisodeWaveformRange(ctx context.Context, feedID, episodeID string, start, duration time.Duration, points int) (update.Waveform, error)
 }
 
-func (s *Server) registerSkipRoutes(mux *http.ServeMux) {
+func (s *Server) registerSkipRoutes(mux *routeMux) {
 	mux.HandleFunc("GET /api/feeds/{id}/episodes/{episode}/skip", s.handleSkipPreview)
 	mux.HandleFunc("GET /api/feeds/{id}/episodes/{episode}/waveform", s.handleWaveform)
 }

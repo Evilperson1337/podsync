@@ -120,7 +120,7 @@ type errorResponse struct {
 	Current    *ConfigSnapshot `json:"current,omitempty"`
 }
 
-func (s *Server) registerConfigRoutes(mux *http.ServeMux) {
+func (s *Server) registerConfigRoutes(mux *routeMux) {
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("POST /api/config/validate", s.handleValidateConfig)
 	mux.HandleFunc("PUT /api/config", s.handleSaveConfig)

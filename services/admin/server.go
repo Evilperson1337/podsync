@@ -61,6 +61,7 @@ type Server struct {
 	http.Server
 	opts    Options
 	auth    *authenticator
+	routes  []string // every pattern the admin router serves, each behind authorize
 	skip    SkipPreviews
 	learner ClipLearner
 	audio   AudioPreviews
@@ -81,7 +82,7 @@ func New(opts Options) (*Server, error) {
 		auth.sessions = opts.Sessions
 	}
 	srv := &Server{opts: opts, auth: auth}
-	mux := http.NewServeMux()
+	mux := &routeMux{ServeMux: http.NewServeMux()}
 	mux.HandleFunc("GET /api/me", srv.handleMe)
 	mux.HandleFunc("GET /api/status", srv.handleStatus)
 	mux.HandleFunc("GET /api/schema", srv.handleSchema)
@@ -119,7 +120,8 @@ func New(opts Options) (*Server, error) {
 		bind = ""
 	}
 	srv.Addr = fmt.Sprintf("%s:%d", bind, opts.Config.Port)
-	protected := auth.wrap(requireSameOrigin(mux))
+	srv.routes = mux.patterns
+	protected := auth.wrap(requireSameOrigin(authorize(authz.ActionAdminister, mux)))
 	if !srv.sessionsEnabled() {
 		srv.Handler = securityHeaders(apierror.Middleware(protected))
 		return srv, nil
@@ -188,4 +190,20 @@ func writeJSON(w http.ResponseWriter, value interface{}) {
 	if err := json.NewEncoder(w).Encode(value); err != nil {
 		log.WithError(err).Warn("admin: failed to write response")
 	}
+}
+
+// routeMux records every pattern it serves, so a test can check each route is authorized.
+type routeMux struct {
+	*http.ServeMux
+	patterns []string
+}
+
+func (m *routeMux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
+	m.patterns = append(m.patterns, pattern)
+	m.ServeMux.HandleFunc(pattern, handler)
+}
+
+func (m *routeMux) Handle(pattern string, handler http.Handler) {
+	m.patterns = append(m.patterns, pattern)
+	m.ServeMux.Handle(pattern, handler)
 }

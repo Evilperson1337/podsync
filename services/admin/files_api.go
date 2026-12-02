@@ -65,7 +65,7 @@ type SignatureFile struct {
 // MaxSignatureUpload bounds signature uploads; signature clips are seconds long.
 const MaxSignatureUpload = 50 << 20
 
-func (s *Server) registerFileRoutes(mux *http.ServeMux) {
+func (s *Server) registerFileRoutes(mux *routeMux) {
 	mux.HandleFunc("GET /api/audiobookshelf/directories", s.handleAudiobookshelfDirectories)
 	mux.HandleFunc("GET /api/feeds/{id}/signatures", s.handleSignatureFiles)
 	mux.HandleFunc("POST /api/feeds/{id}/signatures", s.handleUploadSignature)

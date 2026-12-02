@@ -35,7 +35,7 @@ Each row links a settled decision to the tests that check it. Existing test name
 | Login rate limiting per account and per address (`0009` Q3) | `TestFiveFailuresLockTheAccountForFifteenMinutes`, `TestTwentyAttemptsPerAddress`, `TestPasswordAuthLockout`, `TestPasswordAuthAddressLimit` | exists | P3-1 (done) |
 | Basic auth kept for scripts, retired from the UI (`0009` Q2) | `TestPasswordAuth`, `TestBasicAuthStillWorksAlongsideSessions`; UI notice not tested | partial (browser sign-in page comes with P3-6) | P3-6 |
 | Trusted-proxy mode kept (`0009` Q2) | `TestProxyAuth`, `TestProxyAuthCustomHeader` | exists | keep |
-| `X-Podsync-Admin` required on writes (`0009` Q3) | `TestRequireSameOrigin` | partial | P3-4 |
+| `X-Podsync-Admin` required on writes (`0009` Q3) | `TestRequireSameOrigin`, `TestAuthenticationFailuresAreTyped`, `TestSessionSignInNeedsTheCSRFHeader` | exists | P3-4 (done) |
 | Each session records its audience; the other server refuses it (`0015`, carried into phase 3 by `PLAN.md`) | `TestSessionForTheOtherAudienceIsRefused` | exists | P3-1 (done) |
 
 ## 0011: management database
@@ -59,12 +59,12 @@ Each row links a settled decision to the tests that check it. Existing test name
 
 | Decision (source) | Tests | Status | Owner ticket |
 |---|---|---|---|
-| Feed XML, OPML, enclosure, and artwork reads are public (`0013`) | `TestBuildXML`, `TestBuildOPML` (content only, not access) | partial | P3-4 |
-| Changes need sign-in; personal reads need sign-in (`0013`) | none | not written | P3-4 |
-| No subscriber credentials (`0013`) | none; test asserts no credential route exists | not written | P3-4 |
+| Feed XML, OPML, enclosure, and artwork reads are public (`0013`) | `TestPublicReadsAreTheSameForEveryone`, `TestHealthIsPublic` | exists | P3-4 (done) |
+| Changes need sign-in; personal reads need sign-in (`0013`) | `TestEveryAdminRouteIsAuthorized` (every admin route, walked from the router) | exists for the admin server; listener personal routes come in phase 4 | P3-4 (done) |
+| No subscriber credentials (`0013`) | `TestNoCredentialOrPersonalRoutes` | exists | P3-4 (done) |
 | Enclosures redirect to a short-lived presigned S3 URL (`0013`) | none | not written | P3-5 |
 | Startup warns if the bucket is public (`0013`) | none | not written | P3-5 |
-| `private_feed` changes indexing only, never access (`0013`) | `TestRenderXMLMatchesPrivateChannelGolden` (indexing only) | partial | P3-4 |
+| `private_feed` changes indexing only, never access (`0013`) | `TestRenderXMLMatchesPrivateChannelGolden`, `TestPrivateFeedNeedsNoSignIn` | exists | P3-4 (done) |
 
 ## 0014: phase 3 details
 

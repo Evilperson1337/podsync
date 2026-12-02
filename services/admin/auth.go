@@ -63,6 +63,8 @@ func newAuthenticator(cfg Config) (*authenticator, error) {
 	return auth, nil
 }
 
+// wrap authenticates the request and puts who made it in the context. It decides nothing about
+// access: authorize does that, for every route, with authz.Authorize.
 func (a *authenticator) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a.sessions != nil {
@@ -72,11 +74,7 @@ func (a *authenticator) wrap(next http.Handler) http.Handler {
 				return
 			}
 			if p.Authenticated {
-				if err := authz.Authorize(p, authz.ActionAdminister); err != nil {
-					apierror.Write(w, r, err)
-					return
-				}
-				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userContextKey, p.User)))
+				next.ServeHTTP(w, withPrincipal(r, p))
 				return
 			}
 		}
@@ -90,13 +88,39 @@ func (a *authenticator) wrap(next http.Handler) http.Handler {
 		case AuthPassword:
 			user, ok = a.passwordUser(w, r)
 		default:
-			http.Error(w, "admin authentication is not configured", http.StatusInternalServerError)
+			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindInternal, Message: "admin authentication is not configured"})
 			return
 		}
 		if !ok {
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userContextKey, user)))
+		// The reverse proxy and the Basic password both stand for the administrator.
+		next.ServeHTTP(w, withPrincipal(r, authz.Principal{User: user, Role: authz.RoleAdministrator, Authenticated: true}))
+	})
+}
+
+type principalKey struct{}
+
+func withPrincipal(r *http.Request, p authz.Principal) *http.Request {
+	ctx := context.WithValue(r.Context(), userContextKey, p.User)
+	return r.WithContext(context.WithValue(ctx, principalKey{}, p))
+}
+
+// PrincipalFromContext returns who made the request. Outside wrap it is anonymous.
+func PrincipalFromContext(ctx context.Context) authz.Principal {
+	p, _ := ctx.Value(principalKey{}).(authz.Principal)
+	return p
+}
+
+// authorize is the single access check on every admin route: everything the admin server serves
+// is management, so every route needs authz.ActionAdminister.
+func authorize(action authz.Action, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := authz.Authorize(PrincipalFromContext(r.Context()), action); err != nil {
+			apierror.Write(w, r, err)
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -106,13 +130,13 @@ func (a *authenticator) proxyUser(w http.ResponseWriter, r *http.Request) (strin
 	ip := peerIP(r)
 	if ip == nil || !containsIP(a.trusted, ip) {
 		log.WithFields(log.Fields{"remote_addr": r.RemoteAddr, "path": r.URL.Path}).Warn("admin request rejected: not from a trusted proxy")
-		http.Error(w, "forbidden: admin requests must come through the configured reverse proxy", http.StatusForbidden)
+		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindForbidden, Message: "admin requests must come through the configured reverse proxy"})
 		return "", false
 	}
 	user := strings.TrimSpace(r.Header.Get(a.userHeader))
 	if user == "" {
 		log.WithFields(log.Fields{"remote_addr": r.RemoteAddr, "header": a.userHeader}).Warn("admin request rejected: no authenticated user header")
-		http.Error(w, "unauthorized: the reverse proxy did not provide an authenticated user in "+a.userHeader, http.StatusUnauthorized)
+		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindUnauthenticated, Message: "the reverse proxy did not provide an authenticated user in " + a.userHeader})
 		return "", false
 	}
 	return user, true
@@ -131,7 +155,7 @@ func (a *authenticator) passwordUser(w http.ResponseWriter, r *http.Request) (st
 	if ok {
 		if err := a.limiter.Allow(user, client); err != nil {
 			log.WithFields(log.Fields{"client": client, "user": user}).Warn("admin login refused: " + err.Error())
-			http.Error(w, err.Error(), http.StatusTooManyRequests)
+			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindRateLimited, Message: err.Error()})
 			return "", false
 		}
 		userMatch := subtle.ConstantTimeCompare([]byte(user), []byte(a.username)) == 1
@@ -146,7 +170,7 @@ func (a *authenticator) passwordUser(w http.ResponseWriter, r *http.Request) (st
 		log.WithField("client", client).Warn("admin login failed")
 	}
 	w.Header().Set("WWW-Authenticate", `Basic realm="Podsync admin", charset="UTF-8"`)
-	http.Error(w, "unauthorized", http.StatusUnauthorized)
+	apierror.Write(w, r, &apierror.Error{Kind: apierror.KindUnauthenticated, Message: "sign in to the admin interface"})
 	return "", false
 }
 
@@ -159,17 +183,17 @@ func requireSameOrigin(next http.Handler) http.Handler {
 			return
 		}
 		if r.Header.Get(csrfHeader) == "" {
-			http.Error(w, "forbidden: missing "+csrfHeader+" header", http.StatusForbidden)
+			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindForbidden, Message: "missing " + csrfHeader + " header"})
 			return
 		}
 		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-			http.Error(w, "forbidden: cross-site request", http.StatusForbidden)
+			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindForbidden, Message: "cross-site request"})
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" {
 			parsed, err := url.Parse(origin)
 			if err != nil || !strings.EqualFold(parsed.Host, r.Host) {
-				http.Error(w, "forbidden: cross-origin request", http.StatusForbidden)
+				apierror.Write(w, r, &apierror.Error{Kind: apierror.KindForbidden, Message: "cross-origin request"})
 				return
 			}
 		}

@@ -19,7 +19,7 @@ type ClipLearner interface {
 	LearnClip(ctx context.Context, feedID string, req update.LearnClipRequest) (update.LearnedClip, error)
 }
 
-func (s *Server) registerLearnRoutes(mux *http.ServeMux) {
+func (s *Server) registerLearnRoutes(mux *routeMux) {
 	mux.HandleFunc("POST /api/feeds/{id}/learn-clip", s.handleLearnClip)
 }
 

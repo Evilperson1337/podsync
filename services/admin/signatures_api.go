@@ -36,7 +36,7 @@ type EpisodeSummary struct {
 	ReasonCode  string    `json:"reason_code,omitempty"`
 }
 
-func (s *Server) registerSignatureRoutes(mux *http.ServeMux) {
+func (s *Server) registerSignatureRoutes(mux *routeMux) {
 	mux.HandleFunc("GET /api/feeds/{id}/signature-jobs", s.handleSignatureJobs)
 	mux.HandleFunc("POST /api/feeds/{id}/signature-jobs", s.handleStartSignatureJob)
 	mux.HandleFunc("GET /api/signature-jobs/{job}", s.handleSignatureJob)

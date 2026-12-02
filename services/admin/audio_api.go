@@ -28,7 +28,7 @@ type AudioPreviews interface {
 	CreateClip(ctx context.Context, feedID string, req update.ClipRequest) (update.CreatedClip, error)
 }
 
-func (s *Server) registerAudioRoutes(mux *http.ServeMux) {
+func (s *Server) registerAudioRoutes(mux *routeMux) {
 	mux.HandleFunc("GET /api/feeds/{id}/episodes/{episode}/audio", s.handleEpisodeAudio)
 	mux.HandleFunc("GET /api/feeds/{id}/signatures/{name}/audio", s.handleClipAudio)
 	mux.HandleFunc("GET /api/feeds/{id}/episodes/{episode}/media", s.handleEpisodeMedia)
