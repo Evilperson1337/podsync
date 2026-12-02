@@ -1,0 +1,20 @@
+---
+id: P6-7
+title: Shared dry-run and typed confirmation for destructive actions
+phase: 6
+status: open
+assignee: unassigned
+depends_on: P6-5
+source: docs/wayfinder/PLAN.md, Phase 6, work package 6.7
+---
+
+## Goal
+
+Use one safeguard flow for every destructive action, as decided in `0017`.
+
+## Acceptance criteria
+
+- Permanent deletion, storage cleanup, and restore each show a dry-run plan first.
+- Each of those three requires the feed ID to be typed before it runs.
+- Other consequential actions use a plain confirmation.
+- Each destructive action refuses to run without its dry-run plan and typed ID.

@@ -1,20 +1,31 @@
+// Command podsync is Podsync's entry point: it loads the TOML configuration, then either runs one
+// round of feed updates and exits (--headless), validates the configuration (--check-config), or
+// starts the long-running service — the scheduler, cron, the public web server (services/web), and
+// optionally the authenticated admin interface (services/admin) — until it receives SIGINT/SIGTERM.
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
+	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/jessevdk/go-flags"
+	"github.com/mxpv/podsync/internal/logbuf"
 	"github.com/mxpv/podsync/pkg/audiobookshelf"
 	"github.com/mxpv/podsync/pkg/audiosig"
+	"github.com/mxpv/podsync/pkg/configschema"
+	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
 	"github.com/mxpv/podsync/services/web"
 	"github.com/robfig/cron/v3"
@@ -27,6 +38,7 @@ import (
 	"github.com/mxpv/podsync/pkg/ytdl"
 )
 
+// Opts are Podsync's command-line flags, parsed with go-flags.
 type Opts struct {
 	ConfigPath  string `long:"config" short:"c" default:"config.toml" env:"PODSYNC_CONFIG_PATH" description:"Path to the configuration file"`
 	Headless    bool   `long:"headless" description:"Run one update of every feed, then exit (no web server)"`
@@ -36,6 +48,7 @@ type Opts struct {
 	Init        bool   `long:"init" description:"Write a starter configuration file to the --config path and exit"`
 	// NoConfigWatch disables reloading when the configuration file changes (SIGHUP still reloads).
 	NoConfigWatch bool `long:"no-config-watch" env:"PODSYNC_NO_CONFIG_WATCH" description:"Do not reload the configuration when the file changes (SIGHUP still reloads)"`
+	HashPassword  bool `long:"hash-password" description:"Print a bcrypt hash for admin.password_hash and exit (reads the password from the terminal or stdin)"`
 }
 
 const banner = `
@@ -61,6 +74,9 @@ func main() {
 		TimestampFormat: time.RFC3339,
 		FullTimestamp:   true,
 	})
+	// Recent log entries are kept in memory for the admin interface's Logs page.
+	logs := logbuf.New(logbuf.DefaultCapacity)
+	log.AddHook(logs)
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
@@ -85,6 +101,13 @@ func main() {
 
 	if !opts.Init {
 		opts.ConfigPath = resolveConfigPath(opts.ConfigPath)
+	}
+
+	if opts.HashPassword {
+		if err := runHashPassword(os.Stdin, os.Stdout, os.Stderr); err != nil {
+			exitWithError(err.Error())
+		}
+		return
 	}
 
 	if opts.Init {
@@ -112,16 +135,20 @@ func main() {
 
 	// Load TOML file
 	log.Debugf("loading configuration %q", opts.ConfigPath)
-	cfg, created, err := loadStartupConfig(opts.ConfigPath)
+	cfg, firstRunPassword, created, err := loadStartupConfig(opts.ConfigPath)
 	if err != nil {
 		exitWithError(err.Error())
 	}
-	if created {
-		log.Warnf("No configuration file was found, so a starter configuration was created at %s. Add your feeds to it and restart Podsync.", absPath(opts.ConfigPath))
-		log.Warn("In Docker, mount the file (for example -v /path/to/config.toml:/app/config.toml) so your changes survive container restarts.")
+	if created && opts.Headless {
+		log.Error("headless mode cannot complete first-run setup; run Podsync normally and sign in to the admin interface")
+		os.Exit(2)
 	}
-	if len(cfg.Feeds) == 0 {
-		log.Warnf("No feeds are configured in %s. Podsync is running but has nothing to sync; add [feeds.<id>] sections and restart.", absPath(opts.ConfigPath))
+	if len(cfg.Feeds) == 0 && !created {
+		if cfg.Admin.Enabled {
+			log.Warnf("No feeds are configured yet. Add them in the admin interface at %s.", adminURL(cfg.Admin))
+		} else {
+			log.Warnf("No feeds are configured in %s. Add [feeds.<id>] sections to it (changes are picked up automatically), or enable the admin interface with [admin] enabled = true to configure Podsync from a browser; see docs/admin.md.", absPath(opts.ConfigPath))
+		}
 	}
 
 	if cfg.Log.Filename != "" {
@@ -185,6 +212,7 @@ func main() {
 	if err != nil {
 		log.WithError(err).Fatal("failed to create updater")
 	}
+	manager.SetRumbleCookiesFile(cfg.Providers.Rumble.CookiesFile)
 	opmlPublisher := update.NewOPMLPublisher(func(buildCtx context.Context) error {
 		return manager.BuildOPMLNow(buildCtx)
 	}, time.Second)
@@ -226,25 +254,17 @@ func main() {
 	scheduler.Start(ctx)
 	defer scheduler.Stop()
 
-	// Schedule feeds with cron. The same schedule is updated when the configuration is reloaded.
+	// Feeds are scheduled with cron. The same schedule is updated when the configuration is reloaded.
+	// Nothing is queued until the admin interface is listening, below.
 	c := cron.New(cron.WithChain(cron.SkipIfStillRunning(cron.DiscardLogger)))
 	schedule := newFeedSchedule(c, scheduler, opts.NoBanner)
-	if _, err := schedule.Apply(cfg.Feeds); err != nil {
-		log.WithError(err).Fatal("can't schedule feeds")
-	}
-	c.Start()
-	group.Go(func() error {
-		<-ctx.Done()
-		log.Info("shutting down cron")
-		c.Stop()
-		return ctx.Err()
-	})
 
 	reloader := &configReloader{
 		path:     opts.ConfigPath,
 		updater:  manager,
 		schedule: schedule,
 		current:  cfg,
+		startup:  cfg,
 		validate: func(next *Config) error { return validateRuntimeDependencies(ctx, next) },
 		afterReload: func(feedChanges) {
 			opmlPublisher.Request(ctx)
@@ -260,7 +280,7 @@ func main() {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-hangup:
-				_ = reloader.Reload("SIGHUP")
+				_, _ = reloader.Reload("SIGHUP")
 			}
 		}
 	})
@@ -268,7 +288,7 @@ func main() {
 		log.WithField("config", absPath(opts.ConfigPath)).Info("watching configuration file for changes; feeds and tokens reload automatically")
 		group.Go(func() error {
 			watchConfigFile(ctx, opts.ConfigPath, configWatchInterval, func() {
-				_ = reloader.Reload("file changed")
+				_, _ = reloader.Reload("file changed")
 			})
 			return ctx.Err()
 		})
@@ -285,19 +305,79 @@ func main() {
 		}
 	})
 
+	// The admin interface has its own listener, so it runs with local and S3 storage alike.
+	if cfg.Admin.Enabled {
+		schema := configschema.Generate(reflect.TypeOf(Config{}))
+		validateRuntime := func(next *Config) error { return validateRuntimeDependencies(ctx, next) }
+		adminServer, err := admin.New(admin.Options{
+			Config:     cfg.Admin,
+			Runtime:    adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler, sessions: manager},
+			DB:         database,
+			Version:    version,
+			ConfigPath: absPath(opts.ConfigPath),
+			Schema:     schema,
+			Store:      newFileConfigStore(opts.ConfigPath, schema, reloader, validateRuntime),
+			Files:      configFiles{reloader: reloader, probe: probeAudioFile},
+			Setup:      created,
+			Signatures: manager,
+			Logs:       logs,
+		})
+		if err != nil {
+			log.WithError(err).Fatal("failed to create admin interface")
+		}
+		adminListener, err := net.Listen("tcp", adminServer.Addr)
+		if err != nil {
+			log.WithError(err).Fatal("failed to start admin listener")
+		}
+		group.Go(func() error {
+			log.WithFields(log.Fields{"address": adminServer.Addr, "auth": cfg.Admin.Auth}).Info("running admin interface")
+			return adminServer.Serve(adminListener)
+		})
+		group.Go(func() error {
+			<-ctx.Done()
+			ctxShutDown, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancelShutdown()
+			if err := adminServer.Shutdown(ctxShutDown); err != nil {
+				log.WithError(err).Error("admin interface shutdown failed")
+			}
+			return ctx.Err()
+		})
+	}
+	if created {
+		printFirstRunInstructions(os.Stdout, absPath(opts.ConfigPath), cfg.Admin, firstRunPassword)
+	}
+
+	// Start scheduling only now that the admin interface is up, so a long queue of initial updates
+	// cannot delay it.
+	if _, err := schedule.Apply(cfg.Feeds); err != nil {
+		log.WithError(err).Fatal("can't schedule feeds")
+	}
+	c.Start()
+	group.Go(func() error {
+		<-ctx.Done()
+		log.Info("shutting down cron")
+		c.Stop()
+		return ctx.Err()
+	})
+
+	var webListener net.Listener
 	if cfg.Storage.Type == "s3" {
 		// S3 content is hosted externally, so there is no web server; keep scheduling until stopped.
 		log.Info("using S3 storage; the web server is disabled")
 	} else {
 		srv := web.New(cfg.Server, storage, database)
 		srv.SetFeedCount(reloader.FeedCount)
+		webListener, err = net.Listen("tcp", srv.Addr)
+		if err != nil {
+			log.WithError(err).Fatal("failed to start web listener")
+		}
 
 		group.Go(func() error {
 			log.Infof("running listener at %s", srv.Addr)
 			if cfg.Server.TLS {
-				return srv.ListenAndServeTLS(cfg.Server.CertificatePath, cfg.Server.KeyFilePath)
+				return srv.ServeTLS(webListener, cfg.Server.CertificatePath, cfg.Server.KeyFilePath)
 			}
-			return srv.ListenAndServe()
+			return srv.Serve(webListener)
 		})
 		group.Go(func() error {
 			<-ctx.Done()
@@ -345,22 +425,49 @@ func fieldsInt(fields log.Fields, key string) int {
 
 // loadStartupConfig loads the configuration for a normal run. When the file does not exist, it
 // writes a starter configuration (if the directory exists) and loads that instead.
-func loadStartupConfig(path string) (*Config, bool, error) {
+func loadStartupConfig(path string) (*Config, string, bool, error) {
 	cfg, err := LoadConfig(path)
 	if err == nil || !errors.Is(err, ErrConfigNotFound) {
 		if err != nil {
-			return nil, false, fmt.Errorf("failed to load configuration: %w", err)
+			return nil, "", false, fmt.Errorf("failed to load configuration: %w", err)
 		}
-		return cfg, false, nil
+		return cfg, "", false, nil
 	}
-	if writeErr := writeStarterConfig(path); writeErr != nil {
-		return nil, false, fmt.Errorf("%s\n\nA starter configuration could not be created automatically: %v", missingConfigHelp(absPath(path)), writeErr)
+	temporaryPassword, writeErr := writeFirstRunConfig(path)
+	if writeErr != nil {
+		return nil, "", false, fmt.Errorf("%s\n\nA configuration could not be created automatically: %v", missingConfigHelp(absPath(path)), writeErr)
 	}
 	cfg, err = LoadConfig(path)
 	if err != nil {
-		return nil, false, fmt.Errorf("failed to load generated starter configuration: %w", err)
+		return nil, "", false, fmt.Errorf("failed to load the generated configuration: %w", err)
 	}
-	return cfg, true, nil
+	return cfg, temporaryPassword, true, nil
+}
+
+// printFirstRunInstructions tells the user how to sign in after a first launch. It goes to stdout
+// rather than the log so the temporary password is never written to a configured log file.
+func printFirstRunInstructions(w io.Writer, path string, adminCfg admin.Config, password string) {
+	fmt.Fprintf(w, `
+Podsync created a minimal configuration at %s.
+Finish setting up Podsync in the admin interface:
+
+  Address:             %s
+  Username:            %s
+  Temporary password:  %s
+
+This password is shown only once. Sign in to add your first feed and choose your own password
+on the Setup tab; the new password takes effect after a restart.
+
+`, path, adminURL(adminCfg), adminCfg.Username, password)
+}
+
+// adminURL is the address to open for the admin interface configured by cfg.
+func adminURL(cfg admin.Config) string {
+	host := strings.TrimSpace(cfg.BindAddress)
+	if host == "" || host == "*" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
+	return fmt.Sprintf("http://%s/", net.JoinHostPort(host, strconv.Itoa(cfg.Port)))
 }
 
 // runCheckConfig validates the configuration and runtime dependencies without starting Podsync.

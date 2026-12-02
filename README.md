@@ -56,9 +56,15 @@ brew install yt-dlp ffmpeg go
 - [Schedule updates with cron](./docs/cron.md)
 - [Audio signature detection](./docs/audio_signature_detection.md)
 - [Audio signature examples (Windows)](./docs/audio_signature_examples.md)
+- [Finding a repeated intro or outro](./docs/repeated-clips.md)
+- [Silence shortening](./docs/silence.md)
+- [SponsorBlock](./docs/sponsorblock.md)
 - [Runtime architecture](./docs/runtime_architecture.md)
 - [Observability and operations](./docs/observability.md)
+- [Getting started](./docs/getting-started.md)
 - [Audiobookshelf hardlink export](./docs/audiobookshelf.md)
+- [Admin interface](./docs/admin.md)
+- [Rumble feeds and Premium episodes](./docs/rumble.md)
 
 ## 🌙 Nightly builds
 
@@ -77,8 +83,14 @@ In order to query YouTube or Vimeo API you have to obtain an API token first.
 
 ## ⚙️ Configuration
 
-You need to create a configuration file (for instance `config.toml`) and specify the list of feeds that you're going to host.
-See [config.toml.example](./config.toml.example) for all possible configuration keys available in Podsync.
+On the first launch, Podsync creates a minimal configuration file that only enables a local,
+password-protected admin UI on `127.0.0.1:8081`, and prints its address and a temporary password.
+Sign in, add your first feed and your own password on the Setup tab, and configure everything
+else on the Configuration tab; you do not need to write the configuration by hand. See
+[Getting started](./docs/getting-started.md) for the complete first-run flow.
+
+You can still create or maintain a configuration file manually (for instance `config.toml`). See
+[config.toml.example](./config.toml.example) for all possible configuration keys available in Podsync.
 
 Configuration files can be written in TOML (default), YAML (`.yaml`/`.yml`) or JSON (`.json`); the format is chosen by the file extension, and every format uses the same keys and nesting. When the default `config.toml` does not exist, Podsync also looks for `config.yaml`, `config.yml` or `config.json` next to it. Unknown keys are rejected at startup in every format. For example, in YAML:
 
@@ -191,6 +203,19 @@ directory = "Doctrine"
 ```
 
 The Audiobookshelf directory mirrors Podsync in both directions: episodes removed by Podsync cleanup (or deleted from Podsync storage) are removed from Audiobookshelf, and episodes deleted in Audiobookshelf are removed from Podsync. Podsync only deletes files it can verify are its own hardlinks. See [Audiobookshelf hardlink export](./docs/audiobookshelf.md) for Docker/Unraid mappings and validation steps.
+
+### Admin interface
+
+An optional, authenticated admin interface runs on its own port (default 8081), separate from the public podcast server. It shows each feed's schedule, last run, errors, episode counts and Audiobookshelf export, and edits every configuration option: changes are validated, saved to the configuration file (with the previous version kept for one-click restore) and applied immediately. Secrets are write-only, and hand edits are detected rather than overwritten. It is designed to sit behind an authenticating reverse proxy such as SWAG with Authelia, Authentik or Keycloak (via oauth2-proxy), with a password mode as a fallback:
+
+```toml
+[admin]
+enabled = true
+auth = "proxy"
+trusted_proxies = ["172.18.0.10"]   # your reverse proxy
+```
+
+Do not publish the admin port directly. See [Admin interface](./docs/admin.md) for SWAG examples and security notes.
 
 ### Reloading the configuration
 

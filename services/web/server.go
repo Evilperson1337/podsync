@@ -13,6 +13,8 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 )
 
+// Server is Podsync's public web server: an http.Server pre-configured with handlers for feed/
+// episode file serving, /health, and optionally /debug/vars. Create one with New.
 type Server struct {
 	http.Server
 	db        db.Storage
@@ -25,32 +27,38 @@ func (s *Server) SetFeedCount(count func() int) {
 	s.feedCount = count
 }
 
+// Config holds the [server] TOML settings that configure New.
 type Config struct {
 	// Hostname to use for download links
-	Hostname string `toml:"hostname"`
+	Hostname string `toml:"hostname" doc:"Public base URL used in feed and episode links, e.g. \"https://podcasts.example.com\". Defaults to http://localhost:<port>."`
 	// Port is a server port to listen to
-	Port int `toml:"port"`
+	Port int `toml:"port" doc:"Port of the podcast web server (default 8080)."`
 	// Bind a specific IP addresses for server
 	// "*": bind all IP addresses which is default option
 	// localhost or 127.0.0.1  bind a single IPv4 address
-	BindAddress string `toml:"bind_address"`
+	BindAddress string `toml:"bind_address" doc:"Address to listen on. Empty or \"*\" listens on all addresses."`
 	// Flag indicating if the server will use TLS
-	TLS bool `toml:"tls"`
+	TLS bool `toml:"tls" doc:"Serve HTTPS directly. Requires certificate_path and key_file_path; not needed behind a TLS reverse proxy."`
 	// Path to a certificate file for TLS connections
-	CertificatePath string `toml:"certificate_path"`
+	CertificatePath string `toml:"certificate_path" doc:"TLS certificate file, used when tls is enabled."`
 	// Path to a private key file for TLS connections
-	KeyFilePath string `toml:"key_file_path"`
+	KeyFilePath string `toml:"key_file_path" doc:"TLS private key file, used when tls is enabled."`
 	// Specify path for reverse proxy and only [A-Za-z0-9]
-	Path string `toml:"path"`
+	Path string `toml:"path" doc:"Optional URL path prefix for feeds and episodes (letters and digits only), for reverse proxies that route by path."`
 	// DataDir is a path to a directory to keep XML feeds and downloaded episodes,
 	// that will be available to user via web server for download.
-	DataDir string `toml:"data_dir"`
+	DataDir string `toml:"data_dir" doc:"Deprecated: use storage.local.data_dir."`
 	// WebUIEnabled is a flag indicating if web UI is enabled
-	WebUIEnabled bool `toml:"web_ui"`
+	WebUIEnabled bool `toml:"web_ui" doc:"Serve the simple public feed list at /index.html (feeds must have opml enabled)."`
 	// DebugEndpoints enables /debug/vars endpoint for runtime metrics (disabled by default)
-	DebugEndpoints bool `toml:"debug_endpoints"`
+	DebugEndpoints bool `toml:"debug_endpoints" doc:"Expose runtime metrics at /debug/vars. Only enable when the server is not publicly reachable."`
 }
 
+// New builds a Server serving storage (feed XML and episode media) under cfg.Path, plus /health and
+// optionally /debug/vars. It configures srv.Addr and srv.Handler but does not start listening; call
+// ListenAndServe (or ListenAndServeTLS, if cfg.TLS is set) to do that. The returned Server's
+// feedCount is nil until SetFeedCount is called, in which case /health omits the configured_feeds
+// field (see healthCheckHandler).
 func New(cfg Config, storage http.FileSystem, database db.Storage) *Server {
 	port := cfg.Port
 	if port == 0 {
@@ -92,6 +100,8 @@ func New(cfg Config, storage http.FileSystem, database db.Storage) *Server {
 	return &srv
 }
 
+// HealthStatus is the JSON body returned by GET /health. Status is "healthy" or "unhealthy"; the
+// endpoint responds with HTTP 503 when unhealthy or when computing the status itself failed.
 type HealthStatus struct {
 	Status            string         `json:"status"`
 	Timestamp         time.Time      `json:"timestamp"`
@@ -172,13 +182,17 @@ func (s *Server) healthStatus(r *http.Request) (HealthStatus, error) {
 		status.Message = "no recent download failures detected"
 	}
 	log.WithFields(log.Fields{"status": status.Status, "failed_episodes": status.FailedEpisodes, "failure_categories": status.FailureCategories}).Info("refreshing persisted health summary")
-	_ = s.db.SetHealthSummary(ctx, &model.HealthSummary{
+	// Persisting the summary is a cache to avoid recomputing on every request; a write failure
+	// doesn't invalidate the status just computed above.
+	if err := s.db.SetHealthSummary(ctx, &model.HealthSummary{
 		Status:            status.Status,
 		Timestamp:         status.Timestamp,
 		FailedEpisodes:    status.FailedEpisodes,
 		FailureCategories: status.FailureCategories,
 		Message:           status.Message,
 		ComputedAt:        time.Now(),
-	})
+	}); err != nil {
+		log.WithError(err).Warn("failed to persist health summary cache")
+	}
 	return status, nil
 }

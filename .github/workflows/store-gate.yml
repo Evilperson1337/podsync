@@ -1,0 +1,52 @@
+permissions:
+  contents: read
+name: Store durability gate
+# The SQLite durability gate from docs/wayfinder/tickets/0011-management-database-choice.md.
+# Committed writes must survive a killed process on every release platform. If this fails on any
+# runner, the management store falls back to Badger.
+on:
+  push:
+    branches:
+      - main
+      - admin-ui
+    paths:
+      - "pkg/mgmtstore/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/store-gate.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "pkg/mgmtstore/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/store-gate.yml"
+  workflow_dispatch:
+
+jobs:
+  gate:
+    name: Gate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # The timeout includes time waiting for a runner. macOS runners can queue for a long time.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # ubuntu-24.04-arm is Linux on arm64. macos-latest is Apple Silicon (arm64).
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+
+    steps:
+      - uses: actions/setup-go@v6
+        with:
+          go-version: 1.25
+      - uses: actions/checkout@v6
+      - name: Durability gate
+        env:
+          CGO_ENABLED: "0"
+          # Keep the database on the runner's disk, so commits really sync.
+          TMPDIR: ${{ runner.temp }}
+        run: go test ./pkg/mgmtstore/ -count=1 -v

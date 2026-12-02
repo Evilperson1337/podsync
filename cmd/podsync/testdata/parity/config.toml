@@ -1,0 +1,191 @@
+# Synthetic parity fixture (P1-4). Every value here is invented. Do not copy real
+# URLs, tokens, paths, or addresses into this file.
+
+[server]
+hostname = "https://podcasts.example.test"
+port = 8080
+bind_address = "127.0.0.1"
+web_ui = true
+debug_endpoints = false
+
+[storage]
+type = "local"
+
+[storage.local]
+data_dir = "/synthetic/data"
+
+[database]
+dir = "/synthetic/db"
+
+[database.badger]
+truncate = false
+file_io = true
+
+[log]
+debug = false
+
+[tokens]
+youtube = ["synthetic-youtube-key-1", "synthetic-youtube-key-2"]
+vimeo = "synthetic-vimeo-key"
+
+[downloader]
+self_update = false
+timeout = 15
+
+[signatures]
+root_dir = "/synthetic/signatures"
+
+[cleanup]
+keep_last = 7
+
+[audiobookshelf]
+enabled = true
+podcast_root = "/synthetic/abs"
+
+[providers.rumble]
+cookies_file = "testdata/parity/rumble-cookies.txt"
+
+# feed01: no custom table, no private_feed. Absent keys take defaults and inherit global cleanup.
+[feeds.feed01]
+url = "https://www.youtube.com/channel/SYNTHETIC01"
+
+# feed02: explicit false and zero values. page_size = 0 is indistinguishable from absent today.
+[feeds.feed02]
+url = "https://www.youtube.com/channel/SYNTHETIC02"
+page_size = 0
+opml = false
+private_feed = false
+
+# feed03: explicit false and empty-string values under custom.
+[feeds.feed03]
+url = "https://www.youtube.com/channel/SYNTHETIC03"
+
+[feeds.feed03.custom]
+title = ""
+explicit = false
+author = "Synthetic Author"
+
+# feed04: cron and interval both set. cron_schedule takes precedence.
+[feeds.feed04]
+url = "https://www.youtube.com/channel/SYNTHETIC04"
+update_period = "2h"
+cron_schedule = "0 */3 * * *"
+
+# feed05: no clean table, so the global cleanup policy is inherited.
+[feeds.feed05]
+url = "https://www.youtube.com/channel/SYNTHETIC05"
+
+# feed06: explicit zero keep_last, which disables cleanup for this feed.
+[feeds.feed06]
+url = "https://www.youtube.com/channel/SYNTHETIC06"
+
+[feeds.feed06.clean]
+keep_last = 0
+
+# feed07: its own clean table with a positive limit.
+[feeds.feed07]
+url = "https://www.youtube.com/channel/SYNTHETIC07"
+
+[feeds.feed07.clean]
+keep_last = 3
+
+# feed08: two post-download hooks, one error hook, with shell and timeout.
+[feeds.feed08]
+url = "https://www.youtube.com/channel/SYNTHETIC08"
+
+[[feeds.feed08.post_episode_download]]
+command = ["echo", "downloaded"]
+timeout = 30
+
+[[feeds.feed08.post_episode_download]]
+command = ["echo second-hook"]
+shell = "sh"
+
+[[feeds.feed08.on_episode_download_error]]
+command = ["echo", "failed"]
+timeout = 10
+
+# feed09: aliases only. feed_custom and the flat legacy SponsorBlock keys.
+[feeds.feed09]
+url = "https://www.youtube.com/channel/SYNTHETIC09"
+
+[feeds.feed09.custom]
+sponsorBlockEnabled = true
+sponsorBlockCategories = ["sponsor"]
+
+[feeds.feed09.feed_custom]
+title = "Synthetic Alias Title"
+author = "Synthetic Alias Author"
+
+# feed10: nested SponsorBlock with min_votes.
+[feeds.feed10]
+url = "https://www.youtube.com/channel/SYNTHETIC10"
+
+[feeds.feed10.custom.sponsorblock]
+enabled = true
+categories = ["sponsor", "intro"]
+min_votes = 2
+
+# feed11: nested SponsorBlock disabled, alongside the flat legacy keys.
+[feeds.feed11]
+url = "https://www.youtube.com/channel/SYNTHETIC11"
+
+[feeds.feed11.custom]
+sponsorBlockEnabled = true
+sponsorBlockCategories = ["selfpromo"]
+
+[feeds.feed11.custom.sponsorblock]
+enabled = false
+categories = ["outro"]
+
+# feed12: audio format, quality low, playlist order descending.
+[feeds.feed12]
+url = "https://vimeo.com/synthetic/12"
+format = "audio"
+quality = "low"
+playlist_sort = "desc"
+
+# feed13: custom format with a format selector and extension.
+[feeds.feed13]
+url = "https://soundcloud.com/synthetic-13"
+format = "custom"
+
+[feeds.feed13.custom_format]
+youtube_dl_format = "bestaudio[ext=m4a]"
+extension = "m4a"
+
+# feed14: video with a height limit, extra youtube-dl arguments, and silence trimming.
+[feeds.feed14]
+url = "https://www.youtube.com/channel/SYNTHETIC14"
+format = "video"
+max_height = 720
+youtube_dl_args = ["--no-playlist", "--retries", "3"]
+
+[feeds.feed14.silence]
+enabled = true
+min_seconds = 4
+threshold_db = -45
+keep_seconds = 0.25
+
+# feed15: filters, metadata overrides, Audiobookshelf export, and a cover-art override.
+[feeds.feed15]
+url = "https://www.youtube.com/channel/SYNTHETIC15"
+opml = true
+private_feed = true
+
+[feeds.feed15.filters]
+not_title = "synthetic-skip"
+min_duration = 60
+max_age = 365
+
+[feeds.feed15.custom]
+cover_art = "https://images.example.test/synthetic-15.jpg"
+cover_art_quality = "high"
+category = "Technology"
+subcategories = ["Software"]
+lang = "en"
+ownerName = "Synthetic Owner"
+
+[feeds.feed15.audiobookshelf]
+enabled = true
+directory = "synthetic-shows/feed15"

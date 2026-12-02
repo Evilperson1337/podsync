@@ -1,0 +1,134 @@
+package admin
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"sort"
+	"time"
+
+	"github.com/pkg/errors"
+	log "github.com/sirupsen/logrus"
+
+	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/services/update"
+)
+
+// SignatureJobs checks episodes for signature clips and applies signature rules in the background;
+// *update.Manager implements it.
+type SignatureJobs interface {
+	StartSignatureJob(req update.SignatureJobRequest) (update.SignatureJob, error)
+	SignatureJob(id string) (update.SignatureJob, bool)
+	SignatureJobs(feedID string) []update.SignatureJob
+	CancelSignatureJob(id string) bool
+}
+
+// EpisodeSummary is one episode in the episode list.
+type EpisodeSummary struct {
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	PubDate     time.Time `json:"pub_date"`
+	Duration    int64     `json:"duration"`
+	Size        int64     `json:"size"`
+	Status      string    `json:"status"`
+	Downloaded  bool      `json:"downloaded"`
+	AccessLevel string    `json:"access_level,omitempty"`
+	ReasonCode  string    `json:"reason_code,omitempty"`
+}
+
+func (s *Server) registerSignatureRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/feeds/{id}/signature-jobs", s.handleSignatureJobs)
+	mux.HandleFunc("POST /api/feeds/{id}/signature-jobs", s.handleStartSignatureJob)
+	mux.HandleFunc("GET /api/signature-jobs/{job}", s.handleSignatureJob)
+	mux.HandleFunc("POST /api/signature-jobs/{job}/cancel", s.handleCancelSignatureJob)
+}
+
+// handleEpisodes lists a configured feed's episodes, newest first.
+func (s *Server) handleEpisodes(w http.ResponseWriter, r *http.Request) {
+	feedID := r.PathValue("id")
+	if !s.feedConfigured(feedID) {
+		writeError(w, http.StatusNotFound, errors.Wrapf(ErrFeedNotFound, "%q", feedID), nil, nil)
+		return
+	}
+	episodes := []EpisodeSummary{}
+	stored, err := s.opts.DB.GetFeed(r.Context(), feedID)
+	if err != nil && !errors.Is(err, model.ErrNotFound) {
+		writeError(w, http.StatusInternalServerError, err, nil, nil)
+		return
+	}
+	if stored != nil {
+		for _, episode := range stored.Episodes {
+			episodes = append(episodes, EpisodeSummary{
+				ID:          episode.ID,
+				Title:       episode.Title,
+				PubDate:     episode.PubDate,
+				Duration:    episode.Duration,
+				Size:        episode.Size,
+				Status:      string(episode.Status),
+				Downloaded:  model.IsEpisodePublishable(episode.Status),
+				AccessLevel: string(episode.AccessLevel),
+				ReasonCode:  episode.ReasonCode,
+			})
+		}
+	}
+	sort.Slice(episodes, func(i, j int) bool { return episodes[i].PubDate.After(episodes[j].PubDate) })
+	writeJSON(w, map[string]interface{}{"episodes": episodes})
+}
+
+func (s *Server) feedConfigured(feedID string) bool {
+	for _, runtimeFeed := range s.opts.Runtime.Feeds() {
+		if runtimeFeed.Config.ID == feedID {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) handleSignatureJobs(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]interface{}{"jobs": s.opts.Signatures.SignatureJobs(r.PathValue("id"))})
+}
+
+func (s *Server) handleStartSignatureJob(w http.ResponseWriter, r *http.Request) {
+	var req update.SignatureJobRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, errors.Wrap(err, "invalid request"), nil, nil)
+		return
+	}
+	req.FeedID = r.PathValue("id")
+	job, err := s.opts.Signatures.StartSignatureJob(req)
+	if err != nil {
+		status := http.StatusUnprocessableEntity
+		switch {
+		case errors.Is(err, model.ErrNotFound):
+			status = http.StatusNotFound
+		case errors.Is(err, update.ErrSignatureJobsBusy):
+			status = http.StatusTooManyRequests
+		}
+		writeError(w, status, err, nil, nil)
+		return
+	}
+	log.WithFields(log.Fields{
+		"feed_id": req.FeedID, "kind": req.Kind, "episode_id": req.EpisodeID, "signature": req.Rule.File,
+		"job": job.ID, "user": UserFromContext(r.Context()),
+	}).Info("signature job requested via the admin interface")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(job)
+}
+
+func (s *Server) handleSignatureJob(w http.ResponseWriter, r *http.Request) {
+	job, ok := s.opts.Signatures.SignatureJob(r.PathValue("job"))
+	if !ok {
+		writeError(w, http.StatusNotFound, errors.New("signature job not found"), nil, nil)
+		return
+	}
+	writeJSON(w, job)
+}
+
+func (s *Server) handleCancelSignatureJob(w http.ResponseWriter, r *http.Request) {
+	if !s.opts.Signatures.CancelSignatureJob(r.PathValue("job")) {
+		writeError(w, http.StatusNotFound, errors.New("no queued or running signature job with that ID"), nil, nil)
+		return
+	}
+	writeJSON(w, map[string]bool{"canceled": true})
+}

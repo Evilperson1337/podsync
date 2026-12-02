@@ -817,3 +817,26 @@ func TestLoadConfig_InvalidCronSchedule(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `invalid cron_schedule "every day at 3" for "A"`)
 }
+
+func TestLoadConfig_SkipOptionValidation(t *testing.T) {
+	for name, extra := range map[string]string{
+		"negative min_votes":    "[feeds.A.custom.sponsorblock]\nenabled = true\ncategories = [\"sponsor\"]\nmin_votes = -2\n",
+		"bad silence threshold": "[feeds.A.silence]\nenabled = true\nthreshold_db = 12\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := setup(t, "[server]\ndata_dir = \"/data\"\n\n[feeds.A]\nurl = \"https://www.youtube.com/channel/UC123\"\n"+extra)
+			defer os.Remove(path)
+			_, err := LoadConfig(path)
+			require.Error(t, err)
+		})
+	}
+
+	path := setup(t, "[server]\ndata_dir = \"/data\"\n\n[feeds.A]\nurl = \"https://www.youtube.com/channel/UC123\"\n[feeds.A.custom.sponsorblock]\nenabled = true\ncategories = [\"sponsor\"]\nmin_votes = 3\n[feeds.A.silence]\nenabled = true\nmin_seconds = 4\n")
+	defer os.Remove(path)
+	config, err := LoadConfig(path)
+	require.NoError(t, err)
+	feedConfig := config.Feeds["A"]
+	assert.Equal(t, 3, feedConfig.Custom.SponsorBlockConfig().MinVotes)
+	assert.True(t, feedConfig.Silence.Enabled)
+	assert.EqualValues(t, 4, feedConfig.Silence.MinSeconds)
+}

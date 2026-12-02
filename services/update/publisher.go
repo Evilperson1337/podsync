@@ -16,6 +16,9 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 )
 
+// PublicationService renders and publishes a feed's XML or the combined OPML to storage, and
+// records a best-effort diagnostic summary of the last publications in db. Create one with
+// NewPublicationService.
 type PublicationService struct {
 	db        db.Storage
 	fs        fs.Storage
@@ -38,10 +41,15 @@ func (p *PublicationService) currentFeeds() map[string]*feed.Config {
 	return p.feeds
 }
 
+// NewPublicationService builds a PublicationService that publishes to storage and reads feed
+// state from database, using feeds (see SetFeeds) as the initial OPML feed list.
 func NewPublicationService(database db.Storage, storage fs.Storage, feeds map[string]*feed.Config, hostname string) *PublicationService {
 	return &PublicationService{db: database, fs: storage, publisher: fs.NewPublisher(storage), feeds: feeds, hostname: hostname}
 }
 
+// PublishFeedXML renders feedConfig's current episodes to iTunes-compatible RSS and publishes it to
+// storage, then marks every publishable episode as model.EpisodePublished. Episode status is only
+// updated after a successful publish, so a failed upload leaves episodes eligible to be retried.
 func (p *PublicationService) PublishFeedXML(ctx context.Context, feedConfig *feed.Config) error {
 	f, err := p.db.GetFeed(ctx, feedConfig.ID)
 	if err != nil {
@@ -72,7 +80,11 @@ func (p *PublicationService) PublishFeedXML(ctx context.Context, feedConfig *fee
 		summary.LastPublicationAt = summary.LastXMLBuildAt
 		summary.LastPublicationType = "xml"
 		logger.WithFields(log.Fields{"xml_build_count": summary.XMLBuildCount, "last_xml_feed_id": summary.LastXMLFeedID}).Info("persisting publication summary after xml build")
-		_ = p.db.SetPublicationSummary(ctx, summary)
+		// The summary is a diagnostic cache; a write failure must not fail an otherwise
+		// successful XML publish, but it's still worth surfacing.
+		if err := p.db.SetPublicationSummary(ctx, summary); err != nil {
+			logger.WithError(err).Warn("failed to persist publication summary after xml build")
+		}
 	}
 
 	if err := p.db.WalkEpisodes(ctx, feedConfig.ID, func(episode *model.Episode) error {
@@ -90,6 +102,8 @@ func (p *PublicationService) PublishFeedXML(ctx context.Context, feedConfig *fee
 	return nil
 }
 
+// PublishOPML builds an OPML document listing the feeds set via SetFeeds (or the constructor) and
+// publishes it to storage under the fixed name "podsync.opml".
 func (p *PublicationService) PublishOPML(ctx context.Context) error {
 	logger := loggerWithExecution(ctx, log.Fields{})
 	logger.Debug("building podcast OPML")
@@ -109,7 +123,10 @@ func (p *PublicationService) PublishOPML(ctx context.Context) error {
 		summary.LastPublicationAt = summary.LastOPMLBuildAt
 		summary.LastPublicationType = "opml"
 		logger.WithFields(log.Fields{"opml_build_count": summary.OPMLBuildCount}).Info("persisting publication summary after opml build")
-		_ = p.db.SetPublicationSummary(ctx, summary)
+		// See the equivalent comment in PublishFeedXML: this is a best-effort diagnostic write.
+		if err := p.db.SetPublicationSummary(ctx, summary); err != nil {
+			logger.WithError(err).Warn("failed to persist publication summary after opml build")
+		}
 	}
 	return nil
 }
@@ -124,7 +141,7 @@ func (p *PublicationService) readPublicationSummary(ctx context.Context) (*model
 		}).Debug("loaded persisted publication summary")
 		return summary, nil
 	}
-	if err == model.ErrNotFound {
+	if errors.Is(err, model.ErrNotFound) {
 		loggerWithExecution(ctx, log.Fields{}).Debug("publication summary not found; initializing empty summary")
 		return &model.PublicationSummary{}, nil
 	}
