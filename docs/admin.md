@@ -97,7 +97,7 @@ HTTP Basic sign-in is deprecated for the browser and stays for scripts. The admi
 
 ### Local accounts and sign-in sessions
 
-Podsync keeps users and sign-in sessions in a management database. By default it is `management.db` in the directory that holds `[database] dir`, so a volume that holds the episode database holds this too. Set `[database] management_file` to put it elsewhere. Podsync opens it on every start, applies any schema migrations, and writes a backup next to it before each migration.
+Podsync keeps users and sign-in sessions in a management database. By default it is `management.db` in the directory that holds `[database] dir`, so a volume that holds the episode database holds this too. Set `[database] management_file` to put it elsewhere. Podsync opens it on every start, applies any schema migrations, and writes a backup next to it before each migration of an existing database. A brand-new database has nothing to back up, so its first start writes none.
 
 On first start, Podsync creates the **recovery administrator** from `admin.password_hash`. It is a local account, so it can sign in even when your identity provider is down. It is created once; changing `password_hash` later does not change it. Without a `password_hash`, Podsync logs a warning and creates no recovery account.
 

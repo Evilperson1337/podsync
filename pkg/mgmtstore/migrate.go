@@ -76,7 +76,8 @@ func (s *Store) schemaVersion(ctx context.Context) (int, error) {
 
 // migrate applies every migration newer than the database, in order. Before each one it writes a
 // backup next to the database, then runs the migration and its version bump in one transaction.
-// It returns the backups it wrote. A database newer than the latest migration is refused.
+// A brand-new database (version 0, no tables) holds nothing to lose, so its first run writes no
+// backups. It returns the backups it wrote. A database newer than the latest migration is refused.
 func (s *Store) migrate(ctx context.Context, migrations []migration) ([]string, error) {
 	current, err := s.schemaVersion(ctx)
 	if err != nil {
@@ -89,22 +90,41 @@ func (s *Store) migrate(ctx context.Context, migrations []migration) ([]string, 
 	if current > latest {
 		return nil, errors.Wrapf(ErrSchemaNewer, "database is at version %d, this binary knows up to %d", current, latest)
 	}
+	fresh, err := s.isNew(ctx, current)
+	if err != nil {
+		return nil, err
+	}
 
 	var backups []string
 	for _, m := range migrations {
 		if m.version <= current {
 			continue
 		}
-		backup, err := s.backup(ctx, m.version)
-		if err != nil {
-			return backups, err
+		if !fresh {
+			backup, err := s.backup(ctx, m.version)
+			if err != nil {
+				return backups, err
+			}
+			backups = append(backups, backup)
 		}
-		backups = append(backups, backup)
 		if err := s.apply(ctx, m); err != nil {
 			return backups, err
 		}
 	}
 	return backups, nil
+}
+
+// isNew reports whether the database was just created: schema version 0 and no tables of any kind.
+// A file at version 0 that already has tables was made by something else, so it is backed up.
+func (s *Store) isNew(ctx context.Context, version int) (bool, error) {
+	if version != 0 {
+		return false, nil
+	}
+	var objects int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master`).Scan(&objects); err != nil {
+		return false, errors.Wrap(err, "inspect management store")
+	}
+	return objects == 0, nil
 }
 
 // backup copies the database to <path>.pre-vNNNN.<timestamp>.bak, before migration to version.

@@ -76,6 +76,7 @@ Closed by user decision on the gate. Status of each criterion:
 - Outbox with startup reconciliation that checks before retrying: done and tested.
 - Migrations running at startup: **moved to P2-3**. `Open` runs them, but nothing opens the store until P2-3 adds the first consumer.
 - Backup pruning: not decided. Each migration keeps one full copy.
+- Changed later (with P3-2, by the user's choice): a brand-new database skips backups on its first run, because it holds nothing. Upgrades still back up before each migration.
 
 ### Rest of the store (built before the gate finished, by the user's choice)
 

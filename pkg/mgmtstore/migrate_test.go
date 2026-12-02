@@ -28,6 +28,13 @@ func tableExists(t *testing.T, db *sql.DB, name string) bool {
 	return count == 1
 }
 
+// existingData makes the database not new, so migrations back it up.
+func existingData(t *testing.T, s *Store) {
+	t.Helper()
+	_, err := s.db.Exec(`CREATE TABLE existing (x INTEGER)`)
+	require.NoError(t, err)
+}
+
 func TestLoadMigrationsIsANumberedSequence(t *testing.T) {
 	migrations, err := loadMigrations()
 	require.NoError(t, err)
@@ -37,10 +44,11 @@ func TestLoadMigrationsIsANumberedSequence(t *testing.T) {
 	}
 }
 
-func TestOpenMigratesEmptyStoreToLatest(t *testing.T) {
+func TestOpenMigratesNewStoreWithoutBackups(t *testing.T) {
 	migrations, err := loadMigrations()
 	require.NoError(t, err)
-	path := filepath.Join(t.TempDir(), "management.db")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "management.db")
 
 	s, backups, err := openWith(context.Background(), path, fixedClock())
 	require.NoError(t, err)
@@ -51,11 +59,49 @@ func TestOpenMigratesEmptyStoreToLatest(t *testing.T) {
 	assert.Equal(t, len(migrations), version)
 	assert.True(t, tableExists(t, s.db, "outbox"))
 
-	require.Len(t, backups, len(migrations), "one backup before each migration")
+	assert.Empty(t, backups, "a brand-new database has nothing to back up")
+	matches, err := filepath.Glob(filepath.Join(dir, "*.bak"))
+	require.NoError(t, err)
+	assert.Empty(t, matches)
+}
+
+// An existing store being upgraded gets a backup before each migration it has not yet had.
+func TestUpgradeBacksUpEachPendingMigration(t *testing.T) {
+	migrations, err := loadMigrations()
+	require.NoError(t, err)
+	require.Greater(t, len(migrations), 1, "this test needs at least two migrations")
+	path := filepath.Join(t.TempDir(), "management.db")
+
+	// An older Podsync that knew only the first migration.
+	older, err := openDB(path, fixedClock())
+	require.NoError(t, err)
+	_, err = older.migrate(context.Background(), migrations[:1])
+	require.NoError(t, err)
+	require.NoError(t, older.Close())
+
+	s, backups, err := openWith(context.Background(), path, fixedClock())
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	require.Len(t, backups, len(migrations)-1, "one backup before each pending migration")
 	for _, backup := range backups {
 		_, err := os.Stat(backup)
 		assert.NoError(t, err, "backup %s exists", backup)
 	}
+}
+
+// A file at version 0 that already holds tables was not created by Podsync, so it is backed up.
+func TestVersionZeroWithTablesIsBackedUp(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "management.db")
+	s, err := openDB(path, fixedClock())
+	require.NoError(t, err)
+	_, err = s.db.Exec(`CREATE TABLE someone_elses (x INTEGER)`)
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+
+	s, backups, err := openWith(context.Background(), path, fixedClock())
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	assert.NotEmpty(t, backups)
 }
 
 func TestOpenTwiceWritesNoNewBackup(t *testing.T) {
@@ -94,6 +140,7 @@ func TestMigrateBacksUpBeforeEachMigration(t *testing.T) {
 	s, err := openDB(path, fixedClock())
 	require.NoError(t, err)
 	defer func() { _ = s.Close() }()
+	existingData(t, s)
 
 	migrations := []migration{
 		{version: 1, name: "0001_first.sql", sql: `CREATE TABLE first (x INTEGER)`},
@@ -121,6 +168,7 @@ func TestMigrateFailureRollsBackThatMigration(t *testing.T) {
 	s, err := openDB(path, fixedClock())
 	require.NoError(t, err)
 	defer func() { _ = s.Close() }()
+	existingData(t, s)
 
 	migrations := []migration{
 		{version: 1, name: "0001_first.sql", sql: `CREATE TABLE first (x INTEGER)`},

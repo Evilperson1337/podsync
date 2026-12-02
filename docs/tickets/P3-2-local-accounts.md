@@ -46,4 +46,4 @@ Not done, and where it went:
 
 Found while testing:
 
-- **A fresh install gets one backup per migration, of an empty database** (four files on first start). P2-2 specified a backup before every migration, so this was left as is. Skipping backups when the database is new would remove the clutter.
+- **A fresh install got one backup per migration, of an empty database** (four files on first start). Fixed afterwards by the user's choice: a brand-new database (version 0, no tables) now skips backups on its first run. Upgrades still back up before each migration.
