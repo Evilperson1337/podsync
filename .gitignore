@@ -46,3 +46,6 @@ todo/
 /secrets/
 config.toml.bak.*
 /log.log
+
+# Superseded UI handoff iterations (111 MB, not authoritative). They stay on disk.
+/design/ui-redesign/history/
