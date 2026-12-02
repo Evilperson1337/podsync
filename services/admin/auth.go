@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
-	"time"
 
 	log "github.com/sirupsen/logrus"
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/mxpv/podsync/pkg/loginlimit"
 )
 
 type contextKey string
@@ -35,7 +35,7 @@ type authenticator struct {
 	userHeader   string
 	username     string
 	passwordHash []byte
-	limiter      *failureLimiter
+	limiter      *loginlimit.Limiter
 }
 
 func newAuthenticator(cfg Config) (*authenticator, error) {
@@ -44,9 +44,11 @@ func newAuthenticator(cfg Config) (*authenticator, error) {
 		userHeader:   cfg.UserHeader,
 		username:     cfg.Username,
 		passwordHash: []byte(cfg.PasswordHash),
-		limiter:      newFailureLimiter(10, 5*time.Minute),
+		limiter:      loginlimit.New(loginlimit.Default),
 	}
-	if cfg.Auth == AuthProxy {
+	// Proxy mode needs trusted proxies. Password mode uses them, when set, to find the real client
+	// address behind a reverse proxy for rate limiting.
+	if cfg.Auth == AuthProxy || len(cfg.TrustedProxies) > 0 {
 		trusted, err := parseTrustedProxies(cfg.TrustedProxies)
 		if err != nil {
 			return nil, err
@@ -96,26 +98,32 @@ func (a *authenticator) proxyUser(w http.ResponseWriter, r *http.Request) (strin
 	return user, true
 }
 
+// passwordUser checks HTTP Basic credentials, under the limits in loginlimit: 5 failures lock the
+// account for 15 minutes, and one address may fail 20 times in 15 minutes. Basic auth sends the
+// credentials with every request, so only failed checks count against the address; counting every
+// request would lock out normal use.
 func (a *authenticator) passwordUser(w http.ResponseWriter, r *http.Request) (string, bool) {
 	client := r.RemoteAddr
-	if ip := peerIP(r); ip != nil {
+	if ip := loginlimit.ClientAddress(r, a.trusted); ip != nil {
 		client = ip.String()
-	}
-	if a.limiter.blocked(client) {
-		http.Error(w, "too many failed login attempts; try again later", http.StatusTooManyRequests)
-		return "", false
 	}
 	user, password, ok := r.BasicAuth()
 	if ok {
+		if err := a.limiter.Allow(user, client); err != nil {
+			log.WithFields(log.Fields{"client": client, "user": user}).Warn("admin login refused: " + err.Error())
+			http.Error(w, err.Error(), http.StatusTooManyRequests)
+			return "", false
+		}
 		userMatch := subtle.ConstantTimeCompare([]byte(user), []byte(a.username)) == 1
 		// Always run bcrypt so timing does not reveal whether the user name was right.
 		passwordMatch := bcrypt.CompareHashAndPassword(a.passwordHash, []byte(password)) == nil
 		if userMatch && passwordMatch {
-			a.limiter.reset(client)
+			a.limiter.RecordSuccess(user)
 			return user, true
 		}
-		a.limiter.fail(client)
-		log.WithField("remote_addr", r.RemoteAddr).Warn("admin login failed")
+		a.limiter.RecordAttempt(client)
+		a.limiter.RecordFailure(user)
+		log.WithField("client", client).Warn("admin login failed")
 	}
 	w.Header().Set("WWW-Authenticate", `Basic realm="Podsync admin", charset="UTF-8"`)
 	http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -179,51 +187,4 @@ func containsIP(networks []*net.IPNet, ip net.IP) bool {
 		}
 	}
 	return false
-}
-
-// failureLimiter blocks a client after too many failed logins within a window.
-type failureLimiter struct {
-	mu       sync.Mutex
-	limit    int
-	window   time.Duration
-	failures map[string][]time.Time
-	now      func() time.Time
-}
-
-func newFailureLimiter(limit int, window time.Duration) *failureLimiter {
-	return &failureLimiter{limit: limit, window: window, failures: map[string][]time.Time{}, now: time.Now}
-}
-
-func (l *failureLimiter) recent(client string) []time.Time {
-	cutoff := l.now().Add(-l.window)
-	kept := l.failures[client][:0]
-	for _, at := range l.failures[client] {
-		if at.After(cutoff) {
-			kept = append(kept, at)
-		}
-	}
-	if len(kept) == 0 {
-		delete(l.failures, client)
-		return nil
-	}
-	l.failures[client] = kept
-	return kept
-}
-
-func (l *failureLimiter) blocked(client string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.recent(client)) >= l.limit
-}
-
-func (l *failureLimiter) fail(client string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.failures[client] = append(l.recent(client), l.now())
-}
-
-func (l *failureLimiter) reset(client string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	delete(l.failures, client)
 }

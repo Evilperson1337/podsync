@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -174,22 +175,50 @@ func TestPasswordAuthLockout(t *testing.T) {
 		req.SetBasicAuth("admin", password)
 		return serve(srv, req).Code
 	}
-	for i := 0; i < 10; i++ {
+	// Decision 0014: five failures lock the account, from every address.
+	for i := 0; i < 5; i++ {
 		assert.Equal(t, http.StatusUnauthorized, attempt("192.0.2.20:1", "nope"))
 	}
 	assert.Equal(t, http.StatusTooManyRequests, attempt("192.0.2.20:1", "pw"), "locked out even with the right password")
-	assert.Equal(t, http.StatusOK, attempt("192.0.2.21:1", "pw"), "other clients are unaffected")
+	assert.Equal(t, http.StatusTooManyRequests, attempt("192.0.2.21:1", "pw"), "the account is locked from other addresses too")
 }
 
-func TestFailureLimiterWindow(t *testing.T) {
-	now := time.Now()
-	limiter := newFailureLimiter(2, time.Minute)
-	limiter.now = func() time.Time { return now }
-	limiter.fail("c")
-	limiter.fail("c")
-	assert.True(t, limiter.blocked("c"))
-	now = now.Add(2 * time.Minute)
-	assert.False(t, limiter.blocked("c"), "failures expire after the window")
+func TestPasswordAuthAddressLimit(t *testing.T) {
+	srv, _ := newTestServer(t, Config{Enabled: true, Auth: AuthPassword, PasswordHash: passwordHash(t, "pw")}, nil)
+	attempt := func(remote, user, password string) int {
+		req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+		req.RemoteAddr = remote
+		req.SetBasicAuth(user, password)
+		return serve(srv, req).Code
+	}
+	// Twenty failures with made-up user names, so no account locks.
+	for i := 0; i < 20; i++ {
+		assert.Equal(t, http.StatusUnauthorized, attempt("192.0.2.30:1", "guess"+strconv.Itoa(i), "nope"))
+	}
+	assert.Equal(t, http.StatusTooManyRequests, attempt("192.0.2.30:1", "admin", "pw"), "the address has used its 20 attempts")
+	assert.Equal(t, http.StatusOK, attempt("192.0.2.31:1", "admin", "pw"), "other addresses and the account are unaffected")
+
+	// Successful requests do not use up the allowance, because Basic auth repeats on every request.
+	for i := 0; i < 30; i++ {
+		require.Equal(t, http.StatusOK, attempt("192.0.2.32:1", "admin", "pw"))
+	}
+}
+
+func TestPasswordAuthTrustsForwardedAddressOnlyFromTrustedProxies(t *testing.T) {
+	srv, _ := newTestServer(t, Config{Enabled: true, Auth: AuthPassword, PasswordHash: passwordHash(t, "pw"), TrustedProxies: []string{"10.0.0.0/8"}}, nil)
+	attempt := func(remote, forwarded, user string) int {
+		req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+		req.RemoteAddr = remote
+		req.Header.Set("X-Forwarded-For", forwarded)
+		req.SetBasicAuth(user, "nope")
+		return serve(srv, req).Code
+	}
+	// Behind the trusted proxy, each forwarded client has its own allowance.
+	for i := 0; i < 20; i++ {
+		attempt("10.0.0.2:1", "198.51.100.1", "guess"+strconv.Itoa(i))
+	}
+	assert.Equal(t, http.StatusTooManyRequests, attempt("10.0.0.2:1", "198.51.100.1", "other"))
+	assert.Equal(t, http.StatusUnauthorized, attempt("10.0.0.2:1", "198.51.100.2", "other"), "a different forwarded client is not limited")
 }
 
 func TestRequireSameOrigin(t *testing.T) {

@@ -86,6 +86,12 @@ func (c Config) Validate() error {
 			return at(err, "trusted_proxies")
 		}
 	case AuthPassword:
+		// Optional in password mode: when set, they let rate limiting see the real client address.
+		if len(c.TrustedProxies) > 0 {
+			if _, err := parseTrustedProxies(c.TrustedProxies); err != nil {
+				return at(err, "trusted_proxies")
+			}
+		}
 		if strings.TrimSpace(c.PasswordHash) == "" {
 			return at(errors.New(`admin.password_hash is required when admin.auth = "password"; generate one with podsync --hash-password`), "password_hash")
 		}

@@ -29,23 +29,23 @@ Each row links a settled decision to the tests that check it. Existing test name
 |---|---|---|---|
 | Local accounts and OIDC at launch (`0009` Q1) | `TestPasswordAuth` (local password only) | partial | P3-2, P3-3 |
 | Recovery administrator works while the identity provider is down (`0009` Q4) | none | not written | P3-2 |
-| Installation-wide roles; no matching group means no role (`0009` Q7, Q5) | none | not written | P2-5, P3-3 |
-| Group mapping in deployment config, read-only in the UI (`0009` Q5) | none | not written | P3-3, P3-6 |
-| Cookies `Secure`, `HttpOnly`, `SameSite=Strict`; 30-minute idle, 12-hour absolute (`0009` Q3) | none | not written | P3-1 |
-| Login rate limiting per account and per address (`0009` Q3) | `TestPasswordAuthLockout` (per address only, 10 failures per 5 minutes); `TestFailureLimiterWindow` | **conflict** (no per-account limit) | P3-1 |
+| Installation-wide roles; no matching group means no role (`0009` Q7, Q5) | `TestAuthorize`, `TestRoleForGroups` | exists | P2-5 (done); P3-3 uses them |
+| Group mapping in deployment config, read-only in the UI (`0009` Q5) | `TestLoadConfigReadsGroupMapping`, `TestGroupMappingIsDeploymentOwned` | partial (UI read-only view not built) | P3-6 |
+| Cookies `Secure`, `HttpOnly`, `SameSite=Strict`; 30-minute idle, 12-hour absolute (`0009` Q3) | `TestStartSetsAStrictSecureCookie`, `TestIdleSessionExpiresAndCannotWrite`, `TestActiveSessionStillEndsAfterTwelveHours` | exists | P3-1 (done) |
+| Login rate limiting per account and per address (`0009` Q3) | `TestFiveFailuresLockTheAccountForFifteenMinutes`, `TestTwentyAttemptsPerAddress`, `TestPasswordAuthLockout`, `TestPasswordAuthAddressLimit` | exists | P3-1 (done) |
 | Basic auth kept for scripts, retired from the UI (`0009` Q2) | `TestPasswordAuth` | partial | P3-2 |
 | Trusted-proxy mode kept (`0009` Q2) | `TestProxyAuth`, `TestProxyAuthCustomHeader` | exists | keep |
 | `X-Podsync-Admin` required on writes (`0009` Q3) | `TestRequireSameOrigin` | partial | P3-4 |
-| Each session records its audience; the other server refuses it (`0015`, carried into phase 3 by `PLAN.md`) | none | not written | P3-1 |
+| Each session records its audience; the other server refuses it (`0015`, carried into phase 3 by `PLAN.md`) | `TestSessionForTheOtherAudienceIsRefused` | exists | P3-1 (done) |
 
 ## 0011: management database
 
 | Decision (source) | Tests | Status | Owner ticket |
 |---|---|---|---|
-| SQLite through the pure-Go `modernc` driver, management state only (`0011`) | none | not written | P2-2 |
-| Write-durability gate on Linux, Windows, macOS, and arm (`0011`) | none | not written | P2-2 |
-| Outbox with startup reconciliation (`0011` Q2) | none | not written | P2-2 |
-| Versioned migrations; backup before each; refuse newer schema (`0011` Q5) | none | not written | P2-2 |
+| SQLite through the pure-Go `modernc` driver, management state only (`0011`) | `TestOpenAppliesDurablePragmas` | exists | P2-2 (done) |
+| Write-durability gate on Linux, Windows, macOS, and arm (`0011`) | `TestDurabilityCommittedWritesSurviveKill`, `TestDurabilityConcurrentWriters` | exists; passed on Linux, Linux arm64, Windows; macOS accepted unproven | P2-2 (done) |
+| Outbox with startup reconciliation (`0011` Q2) | `TestReconcileFinishesWriteInterruptedByCrash` and the other `TestReconcile*` tests | exists | P2-2 (done) |
+| Versioned migrations; backup before each; refuse newer schema (`0011` Q5) | `TestMigrateBacksUpBeforeEachMigration`, `TestOpenRefusesNewerSchema`, `TestMigrateFailureRollsBackThatMigration` | exists | P2-2 (done) |
 | Episodes stay in Badger (`0011` Q1) | `TestLoadBadgerConfig`, `TestDefaultDatabasePath` | exists | keep |
 
 ## 0012: frontend stack
@@ -71,13 +71,13 @@ Each row links a settled decision to the tests that check it. Existing test name
 | Decision (source) | Tests | Status | Owner ticket |
 |---|---|---|---|
 | OIDC verifier is `go-oidc/v3` with `x/oauth2` (`0014`) | none | not written | P3-3 |
-| Local login: 5 failures per account and 20 per address in 15 minutes (`0014`) | `TestPasswordAuthLockout` (10 per 5 minutes, per address); `TestFailureLimiterWindow` | **conflict** (values and scope differ) | P3-1 |
-| Forwarded address only from `admin.trusted_proxies` (`0014`) | `TestProxyAuth`; forwarded-address case to be checked | partial | P3-1 |
+| Local login: 5 failures per account and 20 per address in 15 minutes (`0014`) | `TestFiveFailuresLockTheAccountForFifteenMinutes`, `TestTwentyAttemptsPerAddress`, `TestPasswordAuthLockout`, `TestPasswordAuthAddressLimit` | exists | P3-1 (done) |
+| Forwarded address only from `admin.trusted_proxies` (`0014`) | `TestClientAddressTrustsForwardedOnlyFromTrustedProxies`, `TestPasswordAuthTrustsForwardedAddressOnlyFromTrustedProxies` | exists | P3-1 (done) |
 
 ## Conflicts to resolve
 
 - **`TestConfigReloaderAppliesFeedsAndTokens` and `TestWatchConfigFile`** expect file edits to feed configuration to take effect. `0008` Q6 makes the file ignored for feeds after the one-time seed. These tests must be replaced in P4-7, which switches feed ownership. They stay until then.
-- **`TestPasswordAuthLockout`** and **`TestFailureLimiterWindow`** test the current limiter: 10 failures per 5 minutes, per client address, with no per-account limit. `0014` sets 5 per account and 20 per address, each over 15 minutes, with a 15-minute account lockout. P3-1 must replace the limiter and these tests. The decision stands.
+- **Resolved in P3-1:** the old limiter (10 failures per 5 minutes, per address, no per-account limit) is replaced by `pkg/loginlimit` with the `0014` limits. `TestFailureLimiterWindow` was removed with the old limiter, and `TestPasswordAuthLockout` now expects the account to lock from every address.
 
 ## Not covered by any ticket yet
 
