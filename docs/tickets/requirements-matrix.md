@@ -19,7 +19,7 @@ Each row links a settled decision to the tests that check it. Existing test name
 | Hook commands come from a deployment allow-list (`0008`) | `TestExecuteHook_*` cover execution, not selection | not written | P2-1 (format), P6-6 (enforcement) |
 | Import keeps explicit false, zero, and empty with presence (`0008` Q5) | none; `TestParityFixtureEffectiveSettings` records effective values, not presence | not written | P2-3 |
 | Export writes canonical keys; unchanged feed exported verbatim (`0008` Q5) | `TestConfigStoreRenderAndParse` (TOML only) | partial | P2-3 |
-| Later file edits to feeds are ignored, with a warning (`0008` Q6) | `TestConfigReloaderAppliesFeedsAndTokens`, `TestWatchConfigFile` | **conflict** | P2-3 (replace both) |
+| Later file edits to feeds are ignored, with a warning (`0008` Q6) | `TestConfigReloaderAppliesFeedsAndTokens`, `TestWatchConfigFile` | **conflict** | P4-7 (replace both) |
 | Deployment settings read-only in the UI (`0008` Q2) | `TestRestartOnlyChanges` (restart semantics only) | partial | P2-1, P2-5 |
 | Global cleanup and downloader timeout are management settings (`0008` Q7) | `TestGlobalCleanupPolicy` (inheritance only) | partial | P2-3 |
 
@@ -76,7 +76,7 @@ Each row links a settled decision to the tests that check it. Existing test name
 
 ## Conflicts to resolve
 
-- **`TestConfigReloaderAppliesFeedsAndTokens` and `TestWatchConfigFile`** expect file edits to feed configuration to take effect. `0008` Q6 makes the file ignored for feeds after the one-time seed. These tests must be replaced in P2-3, not kept.
+- **`TestConfigReloaderAppliesFeedsAndTokens` and `TestWatchConfigFile`** expect file edits to feed configuration to take effect. `0008` Q6 makes the file ignored for feeds after the one-time seed. These tests must be replaced in P4-7, which switches feed ownership. They stay until then.
 - **`TestPasswordAuthLockout`** and **`TestFailureLimiterWindow`** test the current limiter: 10 failures per 5 minutes, per client address, with no per-account limit. `0014` sets 5 per account and 20 per address, each over 15 minutes, with a 15-minute account lockout. P3-1 must replace the limiter and these tests. The decision stands.
 
 ## Not covered by any ticket yet
