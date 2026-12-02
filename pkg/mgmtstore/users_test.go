@@ -1,0 +1,66 @@
+package mgmtstore
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestEnsureRecoveryAdminCreatesOnce(t *testing.T) {
+	ctx := context.Background()
+	s, err := openTest(filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+
+	created, err := s.EnsureRecoveryAdmin(ctx, "admin", "$2a$10$hash-one")
+	require.NoError(t, err)
+	assert.True(t, created)
+
+	// A second start does not replace it, even with a different name or hash.
+	created, err = s.EnsureRecoveryAdmin(ctx, "other", "$2a$10$hash-two")
+	require.NoError(t, err)
+	assert.False(t, created)
+
+	user, err := s.UserByName(ctx, "admin")
+	require.NoError(t, err)
+	assert.Equal(t, "administrator", user.Role)
+	assert.True(t, user.Recovery)
+	assert.False(t, user.Disabled)
+	assert.Equal(t, "$2a$10$hash-one", user.PasswordHash)
+
+	_, err = s.UserByName(ctx, "other")
+	assert.True(t, errors.Is(err, ErrUserNotFound))
+}
+
+func TestEnsureRecoveryAdminNeedsNameAndHash(t *testing.T) {
+	ctx := context.Background()
+	s, err := openTest(filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+
+	_, err = s.EnsureRecoveryAdmin(ctx, " ", "$2a$10$hash")
+	assert.Error(t, err)
+	_, err = s.EnsureRecoveryAdmin(ctx, "admin", "")
+	assert.Error(t, err)
+}
+
+// The schema itself refuses a second recovery account and a recovery account that is not an
+// administrator, so no code path can create one.
+func TestUsersSchemaGuardsTheRecoveryAccount(t *testing.T) {
+	ctx := context.Background()
+	s, err := openTest(filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+
+	_, err = s.db.ExecContext(ctx, `INSERT INTO users (username, password_hash, role, recovery, created_at, updated_at) VALUES ('l', 'h', 'listener', 1, 'now', 'now')`)
+	assert.Error(t, err, "a recovery listener is refused")
+
+	_, err = s.EnsureRecoveryAdmin(ctx, "admin", "h")
+	require.NoError(t, err)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO users (username, password_hash, role, recovery, created_at, updated_at) VALUES ('second', 'h', 'administrator', 1, 'now', 'now')`)
+	assert.Error(t, err, "a second recovery account is refused")
+}

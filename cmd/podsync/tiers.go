@@ -28,6 +28,7 @@ var settingTiers = map[string]settingTier{
 	"signatures":                    tierDeployment,
 	"audiobookshelf":                tierDeployment,
 	"hooks":                         tierDeployment,
+	"access":                        tierDeployment,
 	"downloader":                    tierDeployment,
 	"downloader.self_update":        tierManagement,
 	"downloader.timeout":            tierManagement,

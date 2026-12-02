@@ -14,7 +14,7 @@ Make the management store the owner of feeds and other management settings, as d
 
 ## Acceptance criteria
 
-- Podsync opens the management store at startup, so its migrations run then.
+- The management store is already open at startup (moved to P3-2). This ticket adds the feed seed.
 - The other management settings (`cleanup`, `downloader.self_update`, `downloader.timeout`) are imported along with feeds, because P2-3 imported feeds only.
 - Re-import that removes feeds is not exposed until the P6-7 typed confirmation exists.
 - On first run, the TOML file seeds the store through the P2-3 import.

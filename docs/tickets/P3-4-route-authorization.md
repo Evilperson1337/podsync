@@ -19,3 +19,4 @@ Make the server, not the navigation, the boundary for every change, as decided i
 - Public read routes (feed XML, OPML, enclosures, artwork, health) return the same response with or without a session.
 - Personal read routes (`/api/v1/me/...` and operation status for the caller's own account) require a session.
 - `private_feed` does not change any access check.
+- Routes call `authz.Authorize` (built in P2-5) and report failures with `apierror.Write`, behind `apierror.Middleware`, so every failure carries a correlation ID.

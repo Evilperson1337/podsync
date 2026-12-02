@@ -60,6 +60,8 @@ type Config struct {
 	Providers ProvidersConfig `toml:"providers" doc:"Provider settings other than API keys."`
 	// Hooks lists the commands feeds may select by name.
 	Hooks HooksConfig `toml:"hooks" doc:"Commands feeds may select by name. The admin interface can only choose from this list."`
+	// Access maps identity-provider groups to roles.
+	Access AccessConfig `toml:"access" doc:"Which identity-provider groups are administrators and listeners. Users in no listed group get no access."`
 }
 
 // ProvidersConfig is the [providers] TOML section.
@@ -258,6 +260,10 @@ func (c *Config) validate() error {
 	}
 
 	if err := c.validateRumbleProvider(); err != nil {
+		result = multierror.Append(result, err)
+	}
+
+	if err := validateAccess(c.Access); err != nil {
 		result = multierror.Append(result, err)
 	}
 
