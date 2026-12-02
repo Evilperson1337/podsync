@@ -1438,6 +1438,9 @@
       "Rumble": {
         "CookiesFile": "testdata/parity/rumble-cookies.txt"
       }
+    },
+    "Hooks": {
+      "Allowed": null
     }
   },
   "resolved_sponsorblock": {

@@ -58,6 +58,8 @@ type Config struct {
 	Admin admin.Config `toml:"admin" doc:"Authenticated admin interface on its own port, for use behind a reverse proxy."`
 	// Providers holds provider settings other than API keys.
 	Providers ProvidersConfig `toml:"providers" doc:"Provider settings other than API keys."`
+	// Hooks lists the commands feeds may select by name.
+	Hooks HooksConfig `toml:"hooks" doc:"Commands feeds may select by name. The admin interface can only choose from this list."`
 }
 
 // ProvidersConfig is the [providers] TOML section.
@@ -138,6 +140,15 @@ func loadConfigData(path string, data []byte) (*Config, error) {
 	}
 
 	config.applyDefaults(path)
+	// Resolve references before environment overrides, so keys that come from the environment are
+	// not mistaken for literal keys in the file.
+	literal, err := resolveTokenReferences(config.Tokens)
+	if err != nil {
+		return nil, err
+	}
+	for _, provider := range literal {
+		log.Warnf("tokens.%s holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)", provider)
+	}
 	config.applyEnv()
 
 	if err := config.validate(); err != nil {
@@ -247,6 +258,10 @@ func (c *Config) validate() error {
 	}
 
 	if err := c.validateRumbleProvider(); err != nil {
+		result = multierror.Append(result, err)
+	}
+
+	if err := validateAllowedHooks(c.Hooks); err != nil {
 		result = multierror.Append(result, err)
 	}
 
@@ -599,17 +614,26 @@ func validateHooks(feedID string, hooks []*feed.ExecHook, field string) error {
 		if hook.Timeout < 0 {
 			return at(errors.Errorf("%s[%d] for %q timeout must be non-negative", field, idx, feedID), "timeout")
 		}
-		switch strings.ToLower(strings.TrimSpace(hook.Shell)) {
-		case "", "none", "cmd", "powershell", "pwsh":
-		case "sh":
-			if runtime.GOOS == "windows" {
-				return at(errors.Errorf("%s[%d] for %q cannot use shell=sh on Windows", field, idx, feedID), "shell")
-			}
-		default:
-			return at(errors.Errorf("%s[%d] for %q uses unsupported shell %q", field, idx, feedID, hook.Shell), "shell")
+		if err := checkHookShell(hook.Shell); err != nil {
+			return at(errors.Errorf("%s[%d] for %q %s", field, idx, feedID, err.Error()), "shell")
 		}
 	}
 	return nil
+}
+
+// checkHookShell accepts the shells a hook may name. It returns a short reason when one is not allowed.
+func checkHookShell(shell string) error {
+	switch strings.ToLower(strings.TrimSpace(shell)) {
+	case "", "none", "cmd", "powershell", "pwsh":
+		return nil
+	case "sh":
+		if runtime.GOOS == "windows" {
+			return errors.New("cannot use shell=sh on Windows")
+		}
+		return nil
+	default:
+		return errors.Errorf("uses unsupported shell %q", shell)
+	}
 }
 
 // legacyAPIKeyEnv maps providers to the environment variables that replace their API tokens.
