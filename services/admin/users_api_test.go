@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -197,4 +198,17 @@ func TestSignInPageIsPublic(t *testing.T) {
 	}
 	rec := serve(srv, httptest.NewRequest(http.MethodGet, "http://admin.example.com/api/v1/session/methods", nil))
 	assert.JSONEq(t, `{"password":true,"oidc":false}`, rec.Body.String())
+}
+
+// A deep link survives sign-in: the redirect carries the page asked for, path and query intact.
+func TestSignInRedirectCarriesTheDeepLink(t *testing.T) {
+	srv, _ := newSessionServer(t)
+	page := httptest.NewRequest(http.MethodGet, "http://admin.example.com/app/feeds/a%2Fb/episodes/e%201?tab=notes", nil)
+	page.Header.Set("Accept", "text/html")
+	rec := serve(srv, page)
+	require.Equal(t, http.StatusSeeOther, rec.Code)
+	location, err := url.Parse(rec.Header().Get("Location"))
+	require.NoError(t, err)
+	assert.Equal(t, loginPage, location.Path)
+	assert.Equal(t, "/app/feeds/a%2Fb/episodes/e%201?tab=notes", location.Query().Get("next"))
 }

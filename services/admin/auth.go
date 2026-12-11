@@ -79,7 +79,7 @@ func (a *authenticator) wrap(next http.Handler) http.Handler {
 			}
 		}
 		if a.sessions != nil && isPageNavigation(r) && !a.presentsCredentials(r) {
-			http.Redirect(w, r, loginPage, http.StatusSeeOther)
+			http.Redirect(w, r, signInURL(r), http.StatusSeeOther)
 			return
 		}
 		var (
@@ -247,6 +247,16 @@ func isPageNavigation(r *http.Request) bool {
 		return false
 	}
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
+}
+
+// signInURL is the sign-in page, carrying the page that was asked for so that signing in returns
+// to it. The sign-in page checks that next is a path on this server before going there.
+func signInURL(r *http.Request) string {
+	next := r.URL.RequestURI()
+	if next == "/" {
+		return loginPage
+	}
+	return loginPage + "?" + url.Values{"next": {next}}.Encode()
 }
 
 // presentsCredentials reports whether the request carries the configured mode's credentials:
