@@ -20,6 +20,7 @@ import { statesPage } from "./states-page.js";
 import { createOperations } from "./operations.js";
 import { createPlayback } from "./playback.js";
 import { playAction } from "./episode-play.js";
+import { createFeeds } from "./feeds.js";
 
 const SIGN_IN = "/login.html";
 const ROLE_LABELS = { administrator: "Administrator", listener: "Listener" };
@@ -30,6 +31,7 @@ const states = createStateView({ shell });
 const drafts = createDrafts();
 const api = createApi({ onUnauthorized: () => expire() });
 const operations = createOperations({ api, view: states });
+const feeds = createFeeds({ api });
 
 // The one player, made once in the shell's player region, which navigation never touches.
 const player = h("ps-player");
@@ -139,7 +141,7 @@ function viewFor({ status, route, params }, router) {
   const facts = Object.entries(params).map(([name, value]) => [h("dt", {}, PARAM_LABELS[name] ?? name), h("dd", {}, value)]);
   let actions = null;
   if (route.name === "feed" && session?.me.role === ADMINISTRATOR) actions = updateNow(params.feedId);
-  if (route.name === "episode") actions = playAction({ ...params, api, states, playback });
+  if (route.name === "episode") actions = playAction({ ...params, api, states, playback, feeds });
   return page(route.title, facts.length > 0 && h("dl", { class: "ps-page-facts" }, facts), null, router, actions);
 }
 

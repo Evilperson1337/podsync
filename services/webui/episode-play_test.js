@@ -19,14 +19,15 @@ const EPISODES = {
 };
 
 // setup draws the action on a stage. answers are the API's replies in order.
-function setup({ episodeId = "e 1", answers = [EPISODES] } = {}) {
+function setup({ episodeId = "e 1", answers = [EPISODES], titles = { "night shift": "The Night Shift" } } = {}) {
   const shell = mount("ps-app-shell");
   const states = createStateView({ shell, location: { pathname: "/app/", search: "" } });
   const calls = [];
   const api = { request: async (path) => (calls.push(path), answers.shift()) };
   const played = [];
   const playback = { play: (episode) => played.push(episode) };
-  const host = playAction({ feedId: "night shift", episodeId, api, states, playback });
+  const feeds = { title: async (id) => titles[id] ?? id };
+  const host = playAction({ feedId: "night shift", episodeId, api, states, playback, feeds });
   shell.stage.append(host);
   return { host, calls, played };
 }
@@ -43,7 +44,14 @@ test("looks the episode up and plays it with its real title", async () => {
   const play = playButton(host);
   assert.equal(play.disabled, false);
   play.click();
-  assert.deepEqual(played, [{ feedId: "night shift", episodeId: "e 1", title: "The long episode", subtitle: "night shift" }]);
+  assert.deepEqual(played, [{ feedId: "night shift", episodeId: "e 1", title: "The long episode", subtitle: "The Night Shift" }]);
+});
+
+test("the subtitle is the feed ID when the feed's title is not known", async () => {
+  const { host, played } = setup({ titles: {} });
+  await settle();
+  playButton(host).click();
+  assert.equal(played[0].subtitle, "night shift");
 });
 
 test("Play is disabled, and says why, when the media is not downloaded", async () => {
