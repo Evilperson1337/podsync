@@ -57,3 +57,12 @@ test("opening again settles the earlier question as false", async () => {
   button(el, "Confirm").click();
   assert.equal(await second, true);
 });
+
+test("close withdraws an open question as Cancel would", async () => {
+  const el = mount("ps-confirm");
+  el.close();
+  const answer = el.open({ title: "Remove stored media?", destructive: true });
+  el.close();
+  assert.equal(await answer, false);
+  assert.equal(dialog(el).open, false);
+});

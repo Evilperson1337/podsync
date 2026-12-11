@@ -8,6 +8,16 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-page-facts dt { color: var(--muted); }
 .ps-page-facts dd { margin: 0; overflow-wrap: anywhere; }
 
+/* Shared states, drawn by state-view.js. */
+.ps-state-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-right: var(--space-4); border-bottom: 1px solid var(--line); background: var(--walnut); }
+.ps-state-banner ps-notice { flex: 1 1 24rem; min-width: 0; }
+.ps-state-banner .ps-state-actions { padding: var(--space-2) 0 var(--space-2) var(--space-4); }
+.ps-state-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ps-page > .ps-state-actions { justify-content: center; }
+.ps-button-link { display: inline-block; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); background: var(--walnut); text-decoration: none; }
+.ps-button-link.ps-primary { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.ps-state-actions a:not(.ps-button-link) { color: var(--accent); }
+
 @media (max-width: 850px) {
   .ps-page { padding: var(--space-4); }
   .ps-page h1 { font-size: 26px; }

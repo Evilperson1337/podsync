@@ -27,6 +27,11 @@ export class Confirm extends Component {
     });
   }
 
+  // close withdraws an open question, which resolves false as Cancel would.
+  close() {
+    if (this.#parts?.dialog.open) this.#parts.dialog.close("cancel");
+  }
+
   #build() {
     if (this.#parts) return this.#parts;
     const titleId = uid("ps-confirm-title");
