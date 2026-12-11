@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mxpv/podsync/pkg/audiobookshelf"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/model"
 )
@@ -28,7 +29,8 @@ func TestLibraryEndpoint(t *testing.T) {
 		{Config: &feed.Config{ID: "news", URL: "https://www.youtube.com/channel/UC123", Format: model.FormatAudio,
 			Custom: feed.Custom{Title: "Morning News", Author: "Ada", Category: "News", CoverArt: "https://img.example/news.jpg"}}, Schedule: "@every 6h0m0s",
 			RSSURL: "https://pods.example/news.xml"},
-		{Config: &feed.Config{ID: "pod", URL: "https://soundcloud.com/some/sets/pod", Format: model.FormatAudio}, Schedule: "0 3 * * *"},
+		{Config: &feed.Config{ID: "pod", URL: "https://soundcloud.com/some/sets/pod", Format: model.FormatAudio,
+			Audiobookshelf: audiobookshelf.FeedConfig{Enabled: true, Directory: "Pod Show"}}, Schedule: "0 3 * * *"},
 		{Config: &feed.Config{ID: "fresh", URL: "https://vimeo.com/channels/staffpicks", Format: model.FormatVideo}},
 		{Config: &feed.Config{ID: "odd", URL: "https://example.com/feed.xml", Format: model.FormatAudio}},
 	}}
@@ -43,6 +45,10 @@ func TestLibraryEndpoint(t *testing.T) {
 	}))
 	require.NoError(t, database.AddFeed(t.Context(), "pod", &model.Feed{
 		ID: "pod", Title: "Pod Show", Author: "Bea", CoverArt: "https://img.example/pod.png", LastSuccessAt: failed,
+		Episodes: []*model.Episode{
+			{ID: "1", Status: model.EpisodePublished, AudiobookshelfLink: &model.HardlinkRecord{}},
+			{ID: "2", Status: model.EpisodeNew, ReasonCode: model.ReasonEntitlementRequired},
+		},
 	}))
 
 	rec := adminGet(srv, "/api/v1/library")
@@ -79,6 +85,9 @@ func TestLibraryEndpoint(t *testing.T) {
 	assert.Equal(t, "Pod Show", pod.Title, "the source's title when none is configured")
 	assert.Equal(t, "Bea", pod.Author)
 	assert.Equal(t, "soundcloud", pod.Provider)
+	assert.Equal(t, &AudiobookshelfStatus{Directory: "Pod Show", Linked: 1}, pod.Audiobookshelf)
+	assert.Equal(t, 1, pod.PremiumSkipped, "an episode waiting on an entitled session")
+	assert.Nil(t, byID["news"].Audiobookshelf)
 	assert.NotEqual(t, news.ArtworkURL[strings.Index(news.ArtworkURL, "?"):], pod.ArtworkURL[strings.Index(pod.ArtworkURL, "?"):], "the version follows the source")
 
 	fresh := byID["fresh"]

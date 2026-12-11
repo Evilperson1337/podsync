@@ -42,6 +42,10 @@ type LibraryFeed struct {
 	ArtworkURL string `json:"artwork_url,omitempty"`
 	// RSSURL is the public address of the feed's RSS document, for a podcast app to subscribe to.
 	RSSURL string `json:"rss_url,omitempty"`
+	// Audiobookshelf is the feed's Audiobookshelf export, or nil when it has none.
+	Audiobookshelf *AudiobookshelfStatus `json:"audiobookshelf,omitempty"`
+	// PremiumSkipped counts episodes waiting on an entitled session.
+	PremiumSkipped int `json:"premium_skipped,omitempty"`
 }
 
 func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
@@ -59,19 +63,21 @@ func libraryFeed(runtimeFeed FeedRuntime, stored *model.Feed) LibraryFeed {
 	cfg := runtimeFeed.Config
 	status := feedStatus(runtimeFeed, stored)
 	feed := LibraryFeed{
-		ID:            cfg.ID,
-		Title:         firstNonEmpty(cfg.Custom.Title, status.Title, cfg.ID),
-		Author:        cfg.Custom.Author,
-		Category:      cfg.Custom.Category,
-		URL:           cfg.URL,
-		Format:        status.Format,
-		Schedule:      status.Schedule,
-		NextRun:       status.NextRun,
-		LastSuccessAt: status.LastSuccessAt,
-		LastFailureAt: status.LastFailureAt,
-		LastFailure:   redactURLQueries(status.LastFailure),
-		Episodes:      status.Episodes,
-		RSSURL:        runtimeFeed.RSSURL,
+		ID:             cfg.ID,
+		Title:          firstNonEmpty(cfg.Custom.Title, status.Title, cfg.ID),
+		Author:         cfg.Custom.Author,
+		Category:       cfg.Custom.Category,
+		URL:            cfg.URL,
+		Format:         status.Format,
+		Schedule:       status.Schedule,
+		NextRun:        status.NextRun,
+		LastSuccessAt:  status.LastSuccessAt,
+		LastFailureAt:  status.LastFailureAt,
+		LastFailure:    redactURLQueries(status.LastFailure),
+		Episodes:       status.Episodes,
+		RSSURL:         runtimeFeed.RSSURL,
+		Audiobookshelf: status.Audiobookshelf,
+		PremiumSkipped: status.PremiumSkipped,
 	}
 	if info, err := builder.ParseURL(cfg.URL); err == nil {
 		feed.Provider = string(info.Provider)
