@@ -34,7 +34,9 @@ func TestDebugEndpointDisabledByDefault(t *testing.T) {
 	assert.False(t, strings.Contains(rec.Body.String(), "cmdline"))
 }
 
-func TestDebugEndpointEnabledWhenConfigured(t *testing.T) {
+// Runtime metrics are diagnostics, so the public server never serves them, even when they are on.
+// The admin interface serves them behind sign-in instead.
+func TestDebugEndpointNeverOnThePublicServer(t *testing.T) {
 	cfg := Config{
 		Port:           8080,
 		Path:           "feeds",
@@ -48,9 +50,6 @@ func TestDebugEndpointEnabledWhenConfigured(t *testing.T) {
 
 	srv.Handler.ServeHTTP(rec, req)
 
-	// Should return 200 and JSON content when debug endpoints are enabled
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Header().Get("Content-Type"), "application/json")
-	// Verify it contains expvar data (cmdline is always present)
-	assert.True(t, strings.Contains(rec.Body.String(), "cmdline"))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.False(t, strings.Contains(rec.Body.String(), "cmdline"), "no runtime metrics on the public server")
 }

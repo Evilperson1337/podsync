@@ -29,8 +29,8 @@ web_ui = true
 tls = true
 certificate_path = "/var/www/cert.pem"
 key_file_path = "/var/www/priv.pem"
-# Optional. Enable debug endpoints (/debug/vars) for runtime metrics. Disabled by default for security.
-# Only enable this if you need to debug the application and the endpoint is not publicly accessible.
+# Optional. Enable runtime metrics at /debug/vars. Disabled by default. They are served by the admin
+# interface, behind admin sign-in, never by this public server, so [admin] must be enabled to reach them.
 debug_endpoints = false
 
 # Configure where to store the episode data

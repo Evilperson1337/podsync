@@ -43,6 +43,7 @@ func fullServer(t *testing.T, signatures SignatureJobs) (*Server, func(authz.Rol
 		Config: cfg, Runtime: fakeRuntime{}, DB: database, Version: "test", Schema: &configschema.Schema{Type: "object"},
 		Store: sampleStore(), Files: &fakeFiles{}, Logs: logbuf.New(0), Signatures: signatures,
 		Sessions: sessions, Users: storeUsers{store: store},
+		DebugEndpoints: true,
 	})
 	require.NoError(t, err)
 	signIn := func(role authz.Role) *http.Cookie {
@@ -169,4 +170,25 @@ func TestBasicChallengeStaysForBrowsers(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	assert.Contains(t, rec.Header().Get("WWW-Authenticate"), "Basic")
 	assert.Equal(t, apierror.KindUnauthenticated, errorKind(t, rec))
+}
+
+// Runtime metrics are diagnostics: only an administrator may read them.
+func TestDebugVarsNeedAnAdministrator(t *testing.T) {
+	srv, signIn := fullServer(t, &fakeSignatureJobs{})
+	require.Contains(t, srv.routes, "GET /debug/vars", "debug endpoints on means the admin server registers them")
+
+	anonymous := serve(srv, requestFor("GET /debug/vars", nil))
+	assert.Equal(t, http.StatusUnauthorized, anonymous.Code)
+
+	listener := serve(srv, requestFor("GET /debug/vars", signIn(authz.RoleListener)))
+	assert.Equal(t, http.StatusForbidden, listener.Code)
+
+	admin := serve(srv, requestFor("GET /debug/vars", signIn(authz.RoleAdministrator)))
+	require.Equal(t, http.StatusOK, admin.Code)
+	assert.Contains(t, admin.Body.String(), "cmdline")
+}
+
+func TestNoDebugVarsUnlessEnabled(t *testing.T) {
+	srv, _ := newTestServer(t, proxyConfig(), nil)
+	assert.NotContains(t, srv.routes, "GET /debug/vars")
 }

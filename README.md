@@ -146,7 +146,7 @@ Server will be accessible from `http://localhost:8080`, but episode links will p
 
 ### Update execution model
 
-Podsync now runs feed updates with bounded concurrency. Different feeds may run in parallel, while the same feed is deduplicated if it is already queued or in-flight. Runtime queue and active-update counters are exported through [`/debug/vars`](services/web/server.go) when debug endpoints are enabled.
+Podsync now runs feed updates with bounded concurrency. Different feeds may run in parallel, while the same feed is deduplicated if it is already queued or in-flight. Runtime queue and active-update counters are exported through `/debug/vars` on the admin interface, behind admin sign-in, when debug endpoints are enabled.
 
 For providers with stricter operational characteristics, Podsync can also apply provider-scoped execution limits. The current runtime limits Rumble feed execution more conservatively than the general worker pool so scraping-heavy jobs do not overwhelm the system.
 

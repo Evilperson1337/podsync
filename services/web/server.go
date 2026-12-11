@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"expvar"
 	"fmt"
 	"net/http"
 	"time"
@@ -14,7 +13,7 @@ import (
 )
 
 // Server is Podsync's public web server: an http.Server pre-configured with handlers for feed/
-// episode file serving, /health, and optionally /debug/vars. Create one with New.
+// episode file serving and /health. Create one with New. Its reads are public by design.
 type Server struct {
 	http.Server
 	db        db.Storage
@@ -50,12 +49,12 @@ type Config struct {
 	DataDir string `toml:"data_dir" doc:"Deprecated: use storage.local.data_dir."`
 	// WebUIEnabled is a flag indicating if web UI is enabled
 	WebUIEnabled bool `toml:"web_ui" doc:"Serve the simple public feed list at /index.html (feeds must have opml enabled)."`
-	// DebugEndpoints enables /debug/vars endpoint for runtime metrics (disabled by default)
-	DebugEndpoints bool `toml:"debug_endpoints" doc:"Expose runtime metrics at /debug/vars. Only enable when the server is not publicly reachable."`
+	// DebugEndpoints enables runtime metrics at /debug/vars. They are served by the admin interface,
+	// behind admin sign-in, never by this public server.
+	DebugEndpoints bool `toml:"debug_endpoints" doc:"Expose runtime metrics at /debug/vars on the admin interface, behind admin sign-in. Needs [admin] enabled."`
 }
 
-// New builds a Server serving storage (feed XML and episode media) under cfg.Path, plus /health and
-// optionally /debug/vars. It configures srv.Addr and srv.Handler but does not start listening; call
+// New builds a Server serving storage (feed XML and episode media) under cfg.Path, plus /health. It configures srv.Addr and srv.Handler but does not start listening; call
 // ListenAndServe (or ListenAndServeTLS, if cfg.TLS is set) to do that. The returned Server's
 // feedCount is nil until SetFeedCount is called, in which case /health omits the configured_feeds
 // field (see healthCheckHandler).
@@ -89,11 +88,8 @@ func New(cfg Config, storage http.FileSystem, database db.Storage) *Server {
 	// Add health check endpoint
 	mux.HandleFunc("/health", srv.healthCheckHandler)
 
-	// Optionally enable debug endpoints (disabled by default for security)
-	if cfg.DebugEndpoints {
-		log.Info("debug endpoints enabled at /debug/vars")
-		mux.Handle("/debug/vars", expvar.Handler())
-	}
+	// Runtime metrics (/debug/vars) are diagnostics, not public reads, so they live on the admin
+	// interface behind admin sign-in. See docs/wayfinder/tickets/0013-phase-3-access-control.md.
 
 	srv.Handler = mux
 

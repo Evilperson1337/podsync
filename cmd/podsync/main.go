@@ -325,6 +325,10 @@ func main() {
 		}
 	})
 
+	if cfg.Server.DebugEndpoints && !cfg.Admin.Enabled {
+		log.Warn("server.debug_endpoints is on, but runtime metrics (/debug/vars) are served only by the admin interface, behind sign-in, and it is off. Enable [admin] to reach them.")
+	}
+
 	// The admin interface has its own listener, so it runs with local and S3 storage alike.
 	if cfg.Admin.Enabled {
 		schema := configschema.Generate(reflect.TypeOf(Config{}))
@@ -345,6 +349,8 @@ func main() {
 			Users:      managementUsers{store: management},
 			OIDC:       oidcClient,
 			Groups:     cfg.Access.Mapping(),
+			// Runtime metrics are diagnostics, so they are served here, behind admin sign-in.
+			DebugEndpoints: cfg.Server.DebugEndpoints,
 		})
 		if err != nil {
 			log.WithError(err).Fatal("failed to create admin interface")

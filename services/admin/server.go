@@ -6,6 +6,7 @@ package admin
 import (
 	"embed"
 	"encoding/json"
+	"expvar"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -54,6 +55,8 @@ type Options struct {
 	// who is an administrator.
 	OIDC   *oidcauth.Client
 	Groups authz.GroupMapping
+	// DebugEndpoints serves runtime metrics at /debug/vars, behind the admin check like every route.
+	DebugEndpoints bool
 }
 
 // Server is the admin HTTP server.
@@ -112,6 +115,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Logs != nil {
 		srv.registerLogRoutes(mux)
+	}
+	if opts.DebugEndpoints {
+		mux.Handle("GET /debug/vars", expvar.Handler())
 	}
 	mux.Handle("GET /", http.FileServerFS(static))
 
