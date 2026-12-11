@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"strings"
 
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
@@ -64,7 +63,8 @@ type Server struct {
 	http.Server
 	opts    Options
 	auth    *authenticator
-	routes  []string // every pattern the admin router serves, each behind authorize
+	static  http.Handler // the embedded UI files
+	routes  []string     // every pattern the admin router serves, each behind authorize
 	skip    SkipPreviews
 	learner ClipLearner
 	audio   AudioPreviews
@@ -116,6 +116,9 @@ func New(opts Options) (*Server, error) {
 	if opts.Logs != nil {
 		srv.registerLogRoutes(mux)
 	}
+	if srv.sessionsEnabled() {
+		srv.registerUserRoutes(mux)
+	}
 	if opts.DebugEndpoints {
 		mux.Handle("GET /debug/vars", expvar.Handler())
 	}
@@ -132,9 +135,10 @@ func New(opts Options) (*Server, error) {
 		srv.Handler = securityHeaders(apierror.Middleware(protected))
 		return srv, nil
 	}
+	srv.static = http.FileServerFS(static)
 	signIn := srv.sessionRoutes()
 	srv.Handler = securityHeaders(apierror.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == sessionPath || (srv.oidcEnabled() && strings.HasPrefix(r.URL.Path, oidcPrefix)) {
+		if srv.isPublic(r.URL.Path) {
 			signIn.ServeHTTP(w, r)
 			return
 		}

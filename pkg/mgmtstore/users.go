@@ -125,3 +125,40 @@ func (s *Store) HasRecoveryAdmin(ctx context.Context) (bool, error) {
 	}
 	return count > 0, nil
 }
+
+// ListUsers returns every local account, ordered by username.
+func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, username, password_hash, role, recovery, disabled FROM users ORDER BY username`)
+	if err != nil {
+		return nil, errors.Wrap(err, "list users")
+	}
+	defer func() { _ = rows.Close() }()
+	var users []User
+	for rows.Next() {
+		var (
+			u                  User
+			recovery, disabled int
+		)
+		if err := rows.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &recovery, &disabled); err != nil {
+			return nil, errors.Wrap(err, "read user")
+		}
+		u.Recovery, u.Disabled = recovery == 1, disabled == 1
+		users = append(users, u)
+	}
+	return users, errors.Wrap(rows.Err(), "list users")
+}
+
+// SetPasswordHash replaces a local account's password. passwordHash must already be hashed.
+func (s *Store) SetPasswordHash(ctx context.Context, username, passwordHash string) error {
+	if passwordHash == "" {
+		return errors.New("a password hash is required")
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, updated_at = ? WHERE username = ?`, passwordHash, s.timestamp(), username)
+	if err != nil {
+		return errors.Wrapf(err, "update password of %s", username)
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return ErrUserNotFound
+	}
+	return nil
+}

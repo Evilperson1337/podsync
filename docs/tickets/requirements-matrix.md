@@ -30,10 +30,10 @@ Each row links a settled decision to the tests that check it. Existing test name
 | Local accounts and OIDC at launch (`0009` Q1) | `TestSessionSignInLetsAnAdministratorIn`, `TestOIDCSignInGivesAnAdministratorASession`, `TestKeycloakSignInWithAValidToken` | exists (admin only; listener sign-in comes with the listener UI) | P3-3 (done) |
 | Recovery administrator works while the identity provider is down (`0009` Q4) | `TestEnsureRecoveryAdminFromPasswordHash`, `TestRecoveryAdminCanSignIn` | exists | P3-2 (done) |
 | Installation-wide roles; no matching group means no role (`0009` Q7, Q5) | `TestAuthorize`, `TestRoleForGroups` | exists | P2-5 (done); P3-3 uses them |
-| Group mapping in deployment config, read-only in the UI (`0009` Q5) | `TestLoadConfigReadsGroupMapping`, `TestGroupMappingIsDeploymentOwned` | partial (UI read-only view not built) | P3-6 |
+| Group mapping in deployment config, read-only in the UI (`0009` Q5) | `TestLoadConfigReadsGroupMapping`, `TestGroupMappingIsDeploymentOwned`, `TestGroupMappingIsReadOnly` | exists | P3-6 (done) |
 | Cookies `Secure`, `HttpOnly`, `SameSite=Strict`; 30-minute idle, 12-hour absolute (`0009` Q3) | `TestStartSetsAStrictSecureCookie`, `TestIdleSessionExpiresAndCannotWrite`, `TestActiveSessionStillEndsAfterTwelveHours` | exists | P3-1 (done) |
 | Login rate limiting per account and per address (`0009` Q3) | `TestFiveFailuresLockTheAccountForFifteenMinutes`, `TestTwentyAttemptsPerAddress`, `TestPasswordAuthLockout`, `TestPasswordAuthAddressLimit` | exists | P3-1 (done) |
-| Basic auth kept for scripts, retired from the UI (`0009` Q2) | `TestPasswordAuth`, `TestBasicAuthStillWorksAlongsideSessions`; UI notice not tested | partial (browser sign-in page comes with P3-6) | P3-6 |
+| Basic auth kept for scripts, retired from the UI (`0009` Q2) | `TestPasswordAuth`, `TestBasicAuthStillWorksAlongsideSessions`, `TestBrowserWithoutCredentialsIsSentToSignIn`, `TestSignInPageIsPublic`; the notice shown only without a session was checked in a browser, not by a test | exists | P3-6 (done) |
 | Trusted-proxy mode kept (`0009` Q2) | `TestProxyAuth`, `TestProxyAuthCustomHeader` | exists | keep |
 | `X-Podsync-Admin` required on writes (`0009` Q3) | `TestRequireSameOrigin`, `TestAuthenticationFailuresAreTyped`, `TestSessionSignInNeedsTheCSRFHeader` | exists | P3-4 (done) |
 | Each session records its audience; the other server refuses it (`0015`, carried into phase 3 by `PLAN.md`) | `TestSessionForTheOtherAudienceIsRefused` | exists | P3-1 (done) |

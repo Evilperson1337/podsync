@@ -2,12 +2,10 @@ package main
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
 
-	"github.com/mxpv/podsync/pkg/authz"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/services/admin"
 )
@@ -50,18 +48,4 @@ func ensureRecoveryAdmin(ctx context.Context, store *mgmtstore.Store, cfg admin.
 		log.Infof("Created the recovery administrator %q from admin.password_hash", cfg.Username)
 	}
 	return nil
-}
-
-// managementUsers lets the admin server look up local accounts in the management store.
-type managementUsers struct{ store *mgmtstore.Store }
-
-func (u managementUsers) LocalUser(ctx context.Context, username string) (admin.LocalUser, bool, error) {
-	user, err := u.store.UserByName(ctx, username)
-	if errors.Is(err, mgmtstore.ErrUserNotFound) {
-		return admin.LocalUser{}, false, nil
-	}
-	if err != nil {
-		return admin.LocalUser{}, false, err
-	}
-	return admin.LocalUser{Username: user.Username, PasswordHash: user.PasswordHash, Role: authz.Role(user.Role), Disabled: user.Disabled}, true, nil
 }

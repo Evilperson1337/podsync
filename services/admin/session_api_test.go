@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,26 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/mxpv/podsync/pkg/authz"
 	"github.com/mxpv/podsync/pkg/configschema"
 	"github.com/mxpv/podsync/pkg/db"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/session"
 )
-
-// storeUsers adapts the management store, as cmd/podsync does.
-type storeUsers struct{ store *mgmtstore.Store }
-
-func (u storeUsers) LocalUser(ctx context.Context, username string) (LocalUser, bool, error) {
-	user, err := u.store.UserByName(ctx, username)
-	if errors.Is(err, mgmtstore.ErrUserNotFound) {
-		return LocalUser{}, false, nil
-	}
-	if err != nil {
-		return LocalUser{}, false, err
-	}
-	return LocalUser{Username: user.Username, PasswordHash: user.PasswordHash, Role: authz.Role(user.Role), Disabled: user.Disabled}, true, nil
-}
 
 func hashOf(t *testing.T, password string) string {
 	t.Helper()
@@ -63,7 +47,7 @@ func newSessionServer(t *testing.T) (*Server, *mgmtstore.Store) {
 	srv, err := New(Options{
 		Config: cfg, Runtime: fakeRuntime{}, DB: database, Version: "test", Schema: &configschema.Schema{Type: "object"},
 		Sessions: session.NewManager(store, session.AudienceAdmin),
-		Users:    storeUsers{store: store},
+		Users:    StoreUsers{Store: store},
 	})
 	require.NoError(t, err)
 	return srv, store

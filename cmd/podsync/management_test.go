@@ -93,7 +93,7 @@ func TestRecoveryAdminCanSignIn(t *testing.T) {
 		Config:   cfg,
 		Schema:   &configschema.Schema{Type: "object"},
 		Sessions: session.NewManager(store, session.AudienceAdmin),
-		Users:    managementUsers{store: store},
+		Users:    admin.StoreUsers{Store: store},
 	})
 	require.NoError(t, err)
 

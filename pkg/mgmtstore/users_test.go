@@ -87,3 +87,26 @@ func TestCreateUserAndDisable(t *testing.T) {
 	assert.True(t, user.Disabled)
 	assert.True(t, errors.Is(s.SetUserDisabled(ctx, "nobody", true), ErrUserNotFound))
 }
+
+func TestListUsersAndSetPasswordHash(t *testing.T) {
+	ctx := context.Background()
+	s, err := openTest(filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+
+	_, err = s.EnsureRecoveryAdmin(ctx, "root", "$2a$10$recovery")
+	require.NoError(t, err)
+	require.NoError(t, s.CreateUser(ctx, "lin", "$2a$10$lin", "listener"))
+	users, err := s.ListUsers(ctx)
+	require.NoError(t, err)
+	require.Len(t, users, 2)
+	assert.Equal(t, "lin", users[0].Username, "ordered by username")
+	assert.True(t, users[1].Recovery)
+
+	require.NoError(t, s.SetPasswordHash(ctx, "lin", "$2a$10$new"))
+	lin, err := s.UserByName(ctx, "lin")
+	require.NoError(t, err)
+	assert.Equal(t, "$2a$10$new", lin.PasswordHash)
+	assert.True(t, errors.Is(s.SetPasswordHash(ctx, "nobody", "$2a$10$x"), ErrUserNotFound))
+	assert.Error(t, s.SetPasswordHash(ctx, "lin", ""))
+}

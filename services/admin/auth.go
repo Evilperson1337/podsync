@@ -78,6 +78,10 @@ func (a *authenticator) wrap(next http.Handler) http.Handler {
 				return
 			}
 		}
+		if a.sessions != nil && isPageNavigation(r) && !a.presentsCredentials(r) {
+			http.Redirect(w, r, loginPage, http.StatusSeeOther)
+			return
+		}
 		var (
 			user string
 			ok   bool
@@ -229,6 +233,31 @@ func containsIP(networks []*net.IPNet, ip net.IP) bool {
 		if network.Contains(ip) {
 			return true
 		}
+	}
+	return false
+}
+
+// isPageNavigation reports whether a browser is loading a page, as opposed to a script or the UI
+// calling the API. Only page loads are sent to the sign-in page; API calls keep their 401.
+func isPageNavigation(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/debug/") {
+		return false
+	}
+	return strings.Contains(r.Header.Get("Accept"), "text/html")
+}
+
+// presentsCredentials reports whether the request carries the configured mode's credentials:
+// Basic credentials in password mode, or a user header from a trusted proxy in proxy mode.
+func (a *authenticator) presentsCredentials(r *http.Request) bool {
+	switch a.mode {
+	case AuthPassword:
+		return r.Header.Get("Authorization") != ""
+	case AuthProxy:
+		ip := peerIP(r)
+		return ip != nil && containsIP(a.trusted, ip) && strings.TrimSpace(r.Header.Get(a.userHeader)) != ""
 	}
 	return false
 }

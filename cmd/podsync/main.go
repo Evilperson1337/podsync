@@ -349,7 +349,7 @@ func main() {
 			Signatures: manager,
 			Logs:       logs,
 			Sessions:   session.NewManager(management, session.AudienceAdmin),
-			Users:      managementUsers{store: management},
+			Users:      admin.StoreUsers{Store: management},
 			OIDC:       oidcClient,
 			Groups:     cfg.Access.Mapping(),
 			// Runtime metrics are diagnostics, so they are served here, behind admin sign-in.

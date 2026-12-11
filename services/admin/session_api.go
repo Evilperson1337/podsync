@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 
+	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
 	"golang.org/x/crypto/bcrypt"
 
@@ -14,21 +16,47 @@ import (
 	"github.com/mxpv/podsync/pkg/loginlimit"
 )
 
-// LocalUser is a local account, as the admin server needs it to sign someone in.
+// LocalUser is a local account.
 type LocalUser struct {
 	Username     string
 	PasswordHash string
 	Role         authz.Role
+	Recovery     bool
 	Disabled     bool
 }
 
-// UserDirectory looks up local accounts.
+// UserDirectory holds the local accounts.
 type UserDirectory interface {
 	// LocalUser returns the account with that username, and whether there is one.
 	LocalUser(ctx context.Context, username string) (LocalUser, bool, error)
+	// ListUsers returns every local account.
+	ListUsers(ctx context.Context) ([]LocalUser, error)
+	// CreateUser adds an account; ErrUserExists when the username is taken.
+	CreateUser(ctx context.Context, username, passwordHash string, role authz.Role) error
+	// SetDisabled disables or re-enables an account; ErrNoSuchUser when there is none.
+	SetDisabled(ctx context.Context, username string, disabled bool) error
+	// SetPasswordHash replaces an account's password; ErrNoSuchUser when there is none.
+	SetPasswordHash(ctx context.Context, username, passwordHash string) error
+	// EndSessions signs the user out everywhere.
+	EndSessions(ctx context.Context, username string) error
 }
 
-const sessionPath = "/api/v1/session"
+var (
+	// ErrUserExists means the username is already taken.
+	ErrUserExists = errors.New("a user with that name already exists")
+	// ErrNoSuchUser means there is no local account with that username.
+	ErrNoSuchUser = errors.New("no such user")
+)
+
+const (
+	sessionPath = "/api/v1/session"
+	methodsPath = sessionPath + "/methods"
+	// loginPage is the browser sign-in page. It and the files it needs are served without sign-in.
+	loginPage = "/login.html"
+)
+
+// publicFiles are the UI files the sign-in page needs before anyone is signed in.
+var publicFiles = map[string]bool{loginPage: true, "/login.js": true, "/app.css": true}
 
 type loginRequest struct {
 	Username string `json:"username"`
@@ -47,6 +75,10 @@ func (s *Server) sessionRoutes() http.Handler {
 	mux.HandleFunc("POST "+sessionPath, s.handleLogin)
 	mux.HandleFunc("DELETE "+sessionPath, s.handleLogout)
 	mux.HandleFunc("GET "+sessionPath, s.handleSession)
+	mux.HandleFunc("GET "+methodsPath, s.handleMethods)
+	for file := range publicFiles {
+		mux.Handle("GET "+file, s.static)
+	}
 	if s.oidcEnabled() {
 		mux.HandleFunc("GET "+oidcLoginPath, s.handleOIDCLogin)
 		mux.HandleFunc("GET "+oidcReturnPath, s.handleOIDCCallback)
@@ -143,4 +175,15 @@ func dummyHash() string {
 // sessionsEnabled reports whether sign-in through sessions is wired up.
 func (s *Server) sessionsEnabled() bool {
 	return s.opts.Sessions != nil && s.opts.Users != nil
+}
+
+// isPublic reports whether a path is served without sign-in: the sign-in endpoints and page.
+func (s *Server) isPublic(path string) bool {
+	return path == sessionPath || path == methodsPath || publicFiles[path] ||
+		(s.oidcEnabled() && strings.HasPrefix(path, oidcPrefix))
+}
+
+// handleMethods tells the sign-in page which ways to sign in are on.
+func (s *Server) handleMethods(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, map[string]bool{"password": true, "oidc": s.oidcEnabled()})
 }

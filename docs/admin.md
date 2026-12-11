@@ -93,7 +93,7 @@ password_hash = "$2a$10$..."
 
 Passwords must be at least 12 characters. Five failed sign-ins on an account within 15 minutes lock that account for 15 minutes, from every address. One address may fail 20 times within 15 minutes. If the admin interface sits behind a reverse proxy, list it in `trusted_proxies` so these limits apply to the real client address rather than the proxy's. Basic authentication sends the password with every request, so use it only over HTTPS (for example behind SWAG) or on a trusted network.
 
-HTTP Basic sign-in is deprecated for the browser and stays for scripts. The admin interface shows a notice while it is in use.
+HTTP Basic sign-in is deprecated for the browser and stays for scripts. A browser that opens the admin interface without credentials goes to the sign-in page instead of getting a Basic prompt. If a browser still signs in with Basic, the admin interface shows a notice.
 
 ### Local accounts and sign-in sessions
 
@@ -101,7 +101,19 @@ Podsync keeps users and sign-in sessions in a management database. By default it
 
 On first start, Podsync creates the **recovery administrator** from `admin.password_hash`. It is a local account, so it can sign in even when your identity provider is down. It is created once; changing `password_hash` later does not change it. Without a `password_hash`, Podsync logs a warning and creates no recovery account.
 
-Local accounts sign in at `POST /api/v1/session` and sign out at `DELETE /api/v1/session`. A session lasts 30 minutes without use and at most 12 hours. Its cookie is `Secure`, so browsers keep it only over HTTPS, or on `localhost` and `127.0.0.1`. Reach the admin interface over HTTPS from anywhere else.
+Browsers sign in on the sign-in page (`/login.html`), where every page opened without credentials leads. **Sign out** in the sidebar ends the session. Scripts sign in at `POST /api/v1/session` and sign out at `DELETE /api/v1/session`. A session lasts 30 minutes without use and at most 12 hours. Its cookie is `Secure`, so browsers keep it only over HTTPS, or on `localhost` and `127.0.0.1`. Reach the admin interface over HTTPS from anywhere else.
+
+#### Users
+
+The **Users** screen appears once sign-in sessions are on. On it, an administrator can:
+
+- add a local account as an administrator or a listener. The username is up to 64 letters, digits, `.`, `_`, `@` or `-`, and the password is at least 12 characters.
+- disable or enable an account. Disabling signs the account out everywhere.
+- reset an account's password. A reset also signs the account out everywhere.
+
+The recovery administrator can't be disabled, so one way in always works. Its password can be reset.
+
+The screen also shows the group mapping from `[access]`, read-only. To change it, edit the deployment configuration.
 
 ### OpenID Connect (Keycloak and others)
 
@@ -349,6 +361,13 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `GET /api/feeds/{id}/signature-jobs` | Recent signature jobs for a feed, newest first. |
 | `GET /api/signature-jobs/{job}` | One job with its state, progress and per-episode results (matches in seconds). |
 | `POST /api/signature-jobs/{job}/cancel` | Cancel a queued or running job. |
+| `GET /api/v1/session/methods` | Which sign-in methods are on: `{"password": true, "oidc": ...}`. Needs no sign-in. |
+| `GET /api/v1/users` | Local accounts with role, whether disabled, and which is the recovery administrator. Never includes password hashes. |
+| `POST /api/v1/users` | Add `{"username", "password", "role": "administrator"\|"listener"}`. `201`; `422` with field errors; `409` if the name exists. |
+| `POST /api/v1/users/{name}/disable` | Disable an account and end its sessions. `422` for the recovery administrator. |
+| `POST /api/v1/users/{name}/enable` | Enable an account. |
+| `POST /api/v1/users/{name}/password` | Set `{"password": ...}` and end the account's sessions. `204`. |
+| `GET /api/v1/access` | The group mapping from `[access]`, read-only, and whether OIDC is on. |
 
 Validation errors are returned as `{"path": [...], "message": ...}`, where `path` names the option (list indexes as strings) and is omitted for problems that are not about one option.
 

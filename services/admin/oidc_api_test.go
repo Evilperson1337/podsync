@@ -33,7 +33,7 @@ func newOIDCServer(t *testing.T, p *oidctest.Provider) *Server {
 		Config:   cfg,
 		Schema:   &configschema.Schema{Type: "object"},
 		Sessions: session.NewManager(store, session.AudienceAdmin),
-		Users:    storeUsers{store: store},
+		Users:    StoreUsers{Store: store},
 		OIDC: oidcauth.New(oidcauth.Config{
 			IssuerURL:    p.Issuer(),
 			ClientID:     p.ClientID,

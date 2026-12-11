@@ -42,7 +42,7 @@ func fullServer(t *testing.T, signatures SignatureJobs) (*Server, func(authz.Rol
 	srv, err := New(Options{
 		Config: cfg, Runtime: fakeRuntime{}, DB: database, Version: "test", Schema: &configschema.Schema{Type: "object"},
 		Store: sampleStore(), Files: &fakeFiles{}, Logs: logbuf.New(0), Signatures: signatures,
-		Sessions: sessions, Users: storeUsers{store: store},
+		Sessions: sessions, Users: StoreUsers{Store: store},
 		DebugEndpoints: true,
 	})
 	require.NoError(t, err)

@@ -455,6 +455,7 @@ function showView(name, navKey, arg) {
   }
   if (window.PodsyncLogs) {
     if (name === "logs") window.PodsyncLogs.show();
+    if (name === "users" && window.PodsyncUsers) window.PodsyncUsers.show();
     else window.PodsyncLogs.hide();
     if (name === "activity") window.PodsyncViews.showActivity();
     if (name === "storage") window.PodsyncViews.showStorage();
@@ -535,11 +536,18 @@ async function loadIdentity() {
     document.getElementById("who").textContent = me.user;
     document.getElementById("sidebar-meta").textContent = `${me.version} · ${me.auth_mode} auth`;
     document.getElementById("setup-banner").hidden = !me.setup;
-    // HTTP Basic sign-in is deprecated for the browser (decision 0009); it stays only for scripts.
-    document.getElementById("basic-auth-banner").hidden = me.auth_mode !== "password";
     for (const node of document.querySelectorAll("[data-requires-setup]")) node.hidden = !me.setup;
     for (const node of document.querySelectorAll("[data-requires-signatures]")) node.hidden = !me.signatures;
     for (const node of document.querySelectorAll("[data-requires-logs]")) node.hidden = !me.logs;
+    for (const node of document.querySelectorAll("[data-requires-users]")) node.hidden = !me.session_login;
+    // Show "Sign out" only when signed in with a session; Basic and proxy sign-in have no sign-out.
+    fetch("api/v1/session", { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then((response) => {
+        document.getElementById("sign-out").hidden = !response.ok;
+        // HTTP Basic sign-in is deprecated for the browser (decision 0009); warn only when it is what this browser used.
+        document.getElementById("basic-auth-banner").hidden = response.ok || me.auth_mode !== "password";
+      })
+      .catch(() => {});
     canUploadCookies = Boolean(me.files && me.editable);
     if (lastStatus) renderRumbleSession(lastStatus.rumble);
     if (window.PodsyncSignatures) window.PodsyncSignatures.setIdentity(me);
@@ -567,6 +575,10 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
   document.getElementById("refresh").addEventListener("click", loadStatus);
+  document.getElementById("sign-out").addEventListener("click", async () => {
+    await apiSend("DELETE", "api/v1/session");
+    window.location.assign("login.html");
+  });
   document.getElementById("refresh-feeds").addEventListener("click", loadStatus);
   document.getElementById("shell-search").addEventListener("input", () => { if (lastStatus) renderStatus(lastStatus); });
   document.addEventListener("keydown", (event) => {
