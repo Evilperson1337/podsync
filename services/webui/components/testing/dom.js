@@ -193,7 +193,7 @@ function walk(node, visit) {
 }
 
 const BOOLEAN_PROPS = ["hidden", "disabled", "open"];
-const FORM_CONTROLS = ["input", "select", "textarea", "button", "option"];
+const FORM_CONTROLS = ["input", "select", "textarea", "button"];
 
 export class Element extends Node {
   constructor(tagName, namespaceURI = null) {
@@ -355,6 +355,16 @@ class Style {
   }
 }
 
+// An option's value reflects its value attribute, falling back to its text.
+class HTMLOptionElement extends Element {
+  get value() {
+    return this.getAttribute("value") ?? this.textContent;
+  }
+  set value(text) {
+    this.setAttribute("value", text);
+  }
+}
+
 class HTMLFormElement extends Element {
   requestSubmit() {
     this.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -384,7 +394,7 @@ class HTMLDialogElement extends Element {
   }
 }
 
-const ELEMENT_CLASSES = { form: HTMLFormElement, dialog: HTMLDialogElement };
+const ELEMENT_CLASSES = { form: HTMLFormElement, dialog: HTMLDialogElement, option: HTMLOptionElement };
 
 // Custom elements in this fake are constructed by document.createElement only, so the
 // constructor finds its tag from the registry.

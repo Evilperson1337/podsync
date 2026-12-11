@@ -87,7 +87,8 @@ export function define(tag, cls) {
 
 // h builds an element. Attribute values of true set an empty attribute, false/null/undefined are
 // skipped, "value" and "checked" are set as properties, and on<event> functions become
-// listeners. Children may be nodes or strings; strings become text, never markup.
+// listeners. Children may be nodes, strings or nested arrays of them; strings become text, never
+// markup, and empty or false children are skipped so `cond && node` reads naturally.
 export function h(tag, attrs = {}, ...children) {
   return build(globalThis.document.createElement(tag), attrs, children);
 }
@@ -106,8 +107,8 @@ function build(el, attrs, children) {
     else if (key === "value" || key === "checked") el[key] = value;
     else el.setAttribute(key, value === true ? "" : String(value));
   }
-  for (const child of children.flat()) {
-    if (child === null || child === undefined || child === false) continue;
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false || child === "") continue;
     el.append(typeof child === "string" || typeof child === "number" ? String(child) : child);
   }
   return el;
