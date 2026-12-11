@@ -24,7 +24,10 @@ test("selectors match tag, id, class, attributes and descendants", () => {
   assert.equal(root.querySelectorAll("ul [aria-current], #missing").length, 1);
   assert.equal(root.querySelector("ol li"), null);
   assert.equal(item.closest(".menu"), list);
+  item.setAttribute("aria-label", "Remove rule 1");
+  assert.equal(root.querySelector('ul [aria-label="Remove rule 1"]'), item);
   assert.throws(() => root.querySelector("ul > li"), /unsupported selector/);
+  assert.throws(() => root.append([item]), /cannot insert/);
 });
 
 test("events bubble, stop, and report cancellation", () => {

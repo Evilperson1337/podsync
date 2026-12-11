@@ -98,6 +98,8 @@ class Node {
   }
 
   insertBefore(node, ref) {
+    // A browser would quietly insert the text "[object ...]"; fail instead.
+    if (typeof node !== "string" && !(node instanceof Node)) throw new TypeError(`fake DOM: cannot insert ${node}`);
     const child = typeof node === "string" ? new Text(node) : node;
     if (child.parentNode) child.parentNode.removeChild(child);
     const index = ref ? this.childNodes.indexOf(ref) : -1;
@@ -460,7 +462,20 @@ class Document extends Node {
 // descendant combinators, in a comma-separated list.
 
 function parseSelectorList(selector) {
-  return selector.split(",").map((part) => part.trim().split(/\s+/).map(parseCompound));
+  return splitOutsideBrackets(selector, ",").map((part) => splitOutsideBrackets(part.trim(), " ").map(parseCompound));
+}
+
+// splitOutsideBrackets splits on sep except inside [...], so attribute values may hold spaces.
+function splitOutsideBrackets(text, sep) {
+  const parts = [""];
+  let depth = 0;
+  for (const c of text) {
+    if (c === "[") depth += 1;
+    if (c === "]") depth -= 1;
+    if (c === sep && depth === 0) parts.push("");
+    else parts[parts.length - 1] += c;
+  }
+  return parts.filter((part) => part.trim() !== "");
 }
 
 function parseCompound(text) {
