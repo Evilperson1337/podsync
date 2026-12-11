@@ -49,6 +49,21 @@ jobs:
           YOUTUBE_TEST_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: make test
 
+  ui-test:
+    name: UI tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # Explicit globs, so the run does not depend on how a Node version treats directory arguments.
+      - run: node --test 'services/admin/ui/*_test.js' 'services/webui/components/**/*_test.js'
+
   checks:
     name: Checks
     runs-on: ubuntu-latest
