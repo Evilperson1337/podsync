@@ -15,6 +15,7 @@ import (
 	"github.com/mxpv/podsync/pkg/configschema"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/services/admin"
+	"github.com/mxpv/podsync/services/update"
 )
 
 func TestLoadConfig_Admin(t *testing.T) {
@@ -195,12 +196,19 @@ func TestAdminRuntimeUpdateNow(t *testing.T) {
 	queue.enqueued = nil
 	runtime := adminRuntime{reloader: reloader, schedule: reloader.schedule, queue: queue}
 
-	queued, err := runtime.UpdateNow("show")
+	watch := &noopWatcher{}
+	queued, err := runtime.UpdateNow("show", watch)
 	require.NoError(t, err)
 	assert.True(t, queued)
 	assert.Equal(t, []string{"show"}, queue.enqueued)
+	assert.Equal(t, []update.RunWatcher{watch}, queue.watchers, "the scheduler is told who watches the update")
 
-	_, err = runtime.UpdateNow("missing")
+	_, err = runtime.UpdateNow("missing", watch)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, admin.ErrFeedNotFound)
 }
+
+type noopWatcher struct{}
+
+func (*noopWatcher) RunStarted()       {}
+func (*noopWatcher) RunFinished(error) {}

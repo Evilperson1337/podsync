@@ -10,6 +10,7 @@ import (
 	"github.com/pkg/errors"
 	"golang.org/x/term"
 
+	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
 )
@@ -18,9 +19,14 @@ import (
 type adminRuntime struct {
 	reloader *configReloader
 	schedule *feedSchedule
-	queue    feedEnqueuer
+	queue    watchedEnqueuer
 	// sessions reports what updates learned about the Rumble session; nil reports nothing.
 	sessions rumbleSessionChecker
+}
+
+// watchedEnqueuer queues a feed update that a caller follows; implemented by update.Scheduler.
+type watchedEnqueuer interface {
+	EnqueueWatched(cfg *feed.Config, w update.RunWatcher) bool
 }
 
 // rumbleSessionChecker is the part of update.Manager that reports Rumble session checks.
@@ -39,14 +45,15 @@ func (r adminRuntime) RumbleSession() admin.RumbleSession {
 	return session
 }
 
-// UpdateNow queues an immediate update through the scheduler, which merges duplicate requests.
-func (r adminRuntime) UpdateNow(feedID string) (bool, error) {
+// UpdateNow queues an immediate update through the scheduler, which merges duplicate requests
+// and tells watch how the update goes.
+func (r adminRuntime) UpdateNow(feedID string, watch update.RunWatcher) (bool, error) {
 	cfg := r.reloader.Current()
 	feedConfig, ok := cfg.Feeds[feedID]
 	if !ok {
 		return false, errors.Wrapf(admin.ErrFeedNotFound, "%q", feedID)
 	}
-	return r.queue.Enqueue(feedConfig), nil
+	return r.queue.EnqueueWatched(feedConfig, watch), nil
 }
 
 // Feeds lists the currently configured feeds along with their cron schedule and, when the

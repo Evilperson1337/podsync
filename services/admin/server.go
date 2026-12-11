@@ -20,6 +20,7 @@ import (
 	"github.com/mxpv/podsync/pkg/configschema"
 	"github.com/mxpv/podsync/pkg/db"
 	"github.com/mxpv/podsync/pkg/oidcauth"
+	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/pkg/session"
 	"github.com/mxpv/podsync/services/webui"
 )
@@ -69,6 +70,8 @@ type Server struct {
 	skip    SkipPreviews
 	learner ClipLearner
 	audio   AudioPreviews
+	// ops holds the operations this server's 202 responses started. In memory: a restart forgets them.
+	ops *operation.Registry
 }
 
 // New creates the admin server. Config must already be validated.
@@ -85,7 +88,7 @@ func New(opts Options) (*Server, error) {
 	if opts.Sessions != nil && opts.Users != nil {
 		auth.sessions = opts.Sessions
 	}
-	srv := &Server{opts: opts, auth: auth}
+	srv := &Server{opts: opts, auth: auth, ops: operation.NewRegistry(nil)}
 	mux := &routeMux{ServeMux: http.NewServeMux()}
 	mux.HandleFunc("GET /api/me", srv.handleMe)
 	mux.HandleFunc("GET /api/status", srv.handleStatus)
@@ -93,6 +96,8 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("GET /api/feed-url", srv.handleCheckFeedURL)
 	mux.HandleFunc("POST /api/feeds/{id}/update", srv.handleUpdateNow)
 	mux.HandleFunc("GET /api/feeds/{id}/episodes", srv.handleEpisodes)
+	mux.HandleFunc("GET /api/v1/operations", operation.ListHandler(srv.ops, PrincipalFromContext))
+	mux.HandleFunc("GET /api/v1/operations/{id}", operation.GetHandler(srv.ops, PrincipalFromContext))
 	if opts.Signatures != nil {
 		srv.registerSignatureRoutes(mux)
 		if skip, ok := opts.Signatures.(SkipPreviews); ok {
@@ -179,21 +184,67 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status)
 }
 
+// updateNowResponse is the 202 body of POST /api/feeds/{id}/update. Queued is false when an
+// update of the feed was already queued or running; OperationID then names the operation that
+// follows that update.
+type updateNowResponse struct {
+	Queued      bool   `json:"queued"`
+	OperationID string `json:"operation_id"`
+}
+
 func (s *Server) handleUpdateNow(w http.ResponseWriter, r *http.Request) {
 	feedID := r.PathValue("id")
-	queued, err := s.opts.Runtime.UpdateNow(feedID)
-	if err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, ErrFeedNotFound) {
-			status = http.StatusNotFound
-		}
-		writeError(w, status, err, nil, nil)
+	user := UserFromContext(r.Context())
+	if !s.feedConfigured(feedID) {
+		writeError(w, http.StatusNotFound, errors.Wrapf(ErrFeedNotFound, "%q", feedID), nil, nil)
 		return
 	}
-	log.WithFields(log.Fields{"feed_id": feedID, "user": UserFromContext(r.Context()), "queued": queued}).Info("feed update requested via the admin interface")
+	// Asking again while an update started here is unfinished follows that update.
+	op, started := s.ops.Join("feed-update:"+feedID, operation.Spec{Kind: operation.KindFeedUpdate, Label: "Update " + feedID, Owner: user})
+	queued := false
+	if started {
+		var err error
+		queued, err = s.opts.Runtime.UpdateNow(feedID, operationWatcher{ops: s.ops, id: op.ID})
+		if err != nil {
+			s.ops.Discard(op.ID)
+			status := http.StatusInternalServerError
+			if errors.Is(err, ErrFeedNotFound) {
+				status = http.StatusNotFound
+			}
+			writeError(w, status, err, nil, nil)
+			return
+		}
+	}
+	log.WithFields(log.Fields{"feed_id": feedID, "user": user, "queued": queued, "operation_id": op.ID}).Info("feed update requested via the admin interface")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(map[string]bool{"queued": queued})
+	_ = json.NewEncoder(w).Encode(updateNowResponse{Queued: queued, OperationID: op.ID})
+}
+
+// operationWatcher moves an operation as the feed update it follows starts and ends.
+type operationWatcher struct {
+	ops *operation.Registry
+	id  string
+}
+
+func (o operationWatcher) RunStarted() {
+	logTransition(o.id, o.ops.Running(o.id))
+}
+
+func (o operationWatcher) RunFinished(err error) {
+	if err != nil {
+		logTransition(o.id, o.ops.Fail(o.id, err.Error()))
+		return
+	}
+	logTransition(o.id, o.ops.Succeed(o.id))
+}
+
+// logTransition records a refused operation move. The registry refuses only moves the table does
+// not allow, which a producer should never ask for.
+func logTransition(id string, err error) {
+	if err != nil {
+		log.WithError(err).WithField("operation_id", id).Warn("admin: operation state not updated")
+	}
 }
 
 func (s *Server) handleSchema(w http.ResponseWriter, _ *http.Request) {

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -18,20 +19,26 @@ import (
 	"github.com/mxpv/podsync/pkg/db"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/services/update"
 )
 
 type fakeRuntime struct {
 	feeds   []FeedRuntime
 	session RumbleSession
+	// updates, when set, collects the watcher of each update UpdateNow is asked for, by feed.
+	updates map[string]update.RunWatcher
 }
 
 func (r fakeRuntime) Feeds() []FeedRuntime { return r.feeds }
 
 func (r fakeRuntime) RumbleSession() RumbleSession { return r.session }
 
-func (r fakeRuntime) UpdateNow(feedID string) (bool, error) {
+func (r fakeRuntime) UpdateNow(feedID string, watch update.RunWatcher) (bool, error) {
 	for _, f := range r.feeds {
 		if f.Config.ID == feedID {
+			if r.updates != nil {
+				r.updates[feedID] = watch
+			}
 			return feedID != "busy", nil
 		}
 	}
@@ -337,10 +344,10 @@ func TestUpdateNowEndpoint(t *testing.T) {
 	runtime := fakeRuntime{feeds: []FeedRuntime{
 		{Config: &feed.Config{ID: "show"}},
 		{Config: &feed.Config{ID: "busy"}},
-	}}
+	}, updates: map[string]update.RunWatcher{}}
 	srv, _ := newTestServer(t, proxyConfig(), runtime)
-	post := func(path string, csrf bool) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, path, nil)
+	request := func(method, path string, csrf bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, nil)
 		req.RemoteAddr = "10.0.0.2:1"
 		req.Header.Set("Remote-User", "alice")
 		if csrf {
@@ -348,16 +355,70 @@ func TestUpdateNowEndpoint(t *testing.T) {
 		}
 		return serve(srv, req)
 	}
+	type accepted struct {
+		Queued      bool   `json:"queued"`
+		OperationID string `json:"operation_id"`
+	}
+	post := func(path string) accepted {
+		t.Helper()
+		rec := request(http.MethodPost, path, true)
+		require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+		var body accepted
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.Len(t, body.OperationID, 32)
+		return body
+	}
+	operation := func(id string) map[string]any {
+		t.Helper()
+		rec := request(http.MethodGet, "/api/v1/operations/"+id, false)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var op map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &op))
+		return op
+	}
 
-	assert.Equal(t, http.StatusForbidden, post("/api/feeds/show/update", false).Code, "needs the same-origin header")
+	assert.Equal(t, http.StatusForbidden, request(http.MethodPost, "/api/feeds/show/update", false).Code, "needs the same-origin header")
 
-	rec := post("/api/feeds/show/update", true)
-	require.Equal(t, http.StatusAccepted, rec.Code)
-	assert.JSONEq(t, `{"queued":true}`, rec.Body.String())
+	show := post("/api/feeds/show/update")
+	assert.True(t, show.Queued)
+	op := operation(show.OperationID)
+	assert.Equal(t, "queued", op["state"], "accepted, not complete")
+	assert.Equal(t, "feed-update", op["kind"])
+	assert.Equal(t, "alice", op["owner"])
 
-	rec = post("/api/feeds/busy/update", true)
-	require.Equal(t, http.StatusAccepted, rec.Code)
-	assert.JSONEq(t, `{"queued":false}`, rec.Body.String(), "an update already queued is reported, not an error")
+	again := post("/api/feeds/show/update")
+	assert.Equal(t, accepted{Queued: false, OperationID: show.OperationID}, again, "asking again follows the same update")
 
-	assert.Equal(t, http.StatusNotFound, post("/api/feeds/nope/update", true).Code)
+	runtime.updates["show"].RunStarted()
+	assert.Equal(t, "running", operation(show.OperationID)["state"])
+	runtime.updates["show"].RunFinished(nil)
+	assert.Equal(t, "succeeded", operation(show.OperationID)["state"])
+
+	next := post("/api/feeds/show/update")
+	assert.NotEqual(t, show.OperationID, next.OperationID, "a finished update is not followed again")
+
+	busy := post("/api/feeds/busy/update")
+	assert.False(t, busy.Queued, "an update already queued is reported, not an error")
+	runtime.updates["busy"].RunStarted()
+	runtime.updates["busy"].RunFinished(errors.New("youtube said no"))
+	op = operation(busy.OperationID)
+	assert.Equal(t, "failed", op["state"])
+	assert.Equal(t, "youtube said no", op["error"])
+
+	assert.Equal(t, http.StatusNotFound, request(http.MethodPost, "/api/feeds/nope/update", true).Code)
+
+	rec := request(http.MethodGet, "/api/v1/operations", false)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var list struct {
+		Operations []struct {
+			ID string `json:"id"`
+		} `json:"operations"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	ids := make([]string, 0, len(list.Operations))
+	for _, op := range list.Operations {
+		ids = append(ids, op.ID)
+	}
+	assert.Equal(t, []string{busy.OperationID, next.OperationID, show.OperationID}, ids, "newest first; a refused request leaves no operation")
+	assert.Equal(t, http.StatusNotFound, request(http.MethodGet, "/api/v1/operations/0123456789abcdef0123456789abcdef", false).Code)
 }

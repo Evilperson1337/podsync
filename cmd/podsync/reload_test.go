@@ -13,6 +13,7 @@ import (
 
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/services/update"
 )
 
 type fakeCron struct {
@@ -44,11 +45,19 @@ func (f *fakeCron) Remove(id cron.EntryID) {
 	f.removed = append(f.removed, id)
 }
 
-type fakeQueue struct{ enqueued []string }
+type fakeQueue struct {
+	enqueued []string
+	watchers []update.RunWatcher
+}
 
 func (q *fakeQueue) Enqueue(cfg *feed.Config) bool {
 	q.enqueued = append(q.enqueued, cfg.ID)
 	return true
+}
+
+func (q *fakeQueue) EnqueueWatched(cfg *feed.Config, w update.RunWatcher) bool {
+	q.watchers = append(q.watchers, w)
+	return q.Enqueue(cfg)
 }
 
 type fakeFeedUpdater struct {

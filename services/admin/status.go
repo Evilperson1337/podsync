@@ -12,6 +12,7 @@ import (
 	"github.com/mxpv/podsync/pkg/db"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/services/update"
 )
 
 // FeedRuntime is a configured feed with its current schedule.
@@ -28,9 +29,10 @@ var ErrFeedNotFound = errors.New("feed not found")
 // Runtime exposes the running configuration to the admin interface. It reflects reloads.
 type Runtime interface {
 	Feeds() []FeedRuntime
-	// UpdateNow queues an immediate update of a feed. It returns false when an update of that
-	// feed is already queued or running, and ErrFeedNotFound for an unknown feed.
-	UpdateNow(feedID string) (bool, error)
+	// UpdateNow queues an immediate update of a feed and tells watch how it goes. It returns false
+	// when an update of that feed is already queued or running (watch then follows that update),
+	// and ErrFeedNotFound for an unknown feed.
+	UpdateNow(feedID string, watch update.RunWatcher) (bool, error)
 	// RumbleSession reports the configured Rumble session and the last check of it.
 	RumbleSession() RumbleSession
 }
