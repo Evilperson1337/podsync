@@ -363,7 +363,7 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `GET /api/feeds/{id}/signatures` | Signature files for a feed. |
 | `POST /api/feeds/{id}/signatures` | Upload a signature file (multipart field `file`, optional `replace=true`). `409` if the name exists. |
 | `GET /api/feeds/{id}/episodes` | A feed's episodes, newest first, with status and whether they are downloaded. |
-| `POST /api/feeds/{id}/signature-jobs` | Start a signature job: `{"kind": "check"\|"scan"\|"apply", "episode_id": ..., "rule": {"file", "action", "pre", "post", "max_matches", "min_score", "min_peak_ratio"}}`. `202` with the job; `422` for an invalid request, `429` when too many jobs are queued. |
+| `POST /api/feeds/{id}/signature-jobs` | Start a signature job: `{"kind": "check"\|"scan"\|"apply", "episode_id": ..., "rule": {"file", "action", "pre", "post", "max_matches", "min_score", "min_peak_ratio"}}`. `202` with the job and the `operation_id` that follows it; `422` for an invalid request, `429` when too many jobs are queued. |
 | `GET /api/feeds/{id}/signature-jobs` | Recent signature jobs for a feed, newest first. |
 | `GET /api/signature-jobs/{job}` | One job with its state, progress and per-episode results (matches in seconds). |
 | `POST /api/signature-jobs/{job}/cancel` | Cancel a queued or running job. |

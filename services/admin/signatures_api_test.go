@@ -100,6 +100,37 @@ func TestStartSignatureJobEndpoint(t *testing.T) {
 	assert.Equal(t, "show", jobs.started[0].FeedID, "the feed comes from the path, not the body")
 	assert.Equal(t, "old", jobs.started[0].EpisodeID)
 	assert.Equal(t, feed.Number(1.5), jobs.started[0].Rule.PreSeconds)
+	var accepted struct {
+		ID          string `json:"id"`
+		State       string `json:"state"`
+		OperationID string `json:"operation_id"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &accepted))
+	assert.Equal(t, "job1", accepted.ID, "the job's own fields are kept")
+	assert.Equal(t, update.SignatureJobQueued, accepted.State)
+	operation := func() map[string]any {
+		t.Helper()
+		rec := serve(srv, editorRequest(http.MethodGet, "/api/v1/operations/"+accepted.OperationID, "", false))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var op map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &op))
+		return op
+	}
+	op := operation()
+	assert.Equal(t, "signature-job", op["kind"])
+	assert.Equal(t, "Check for signature: show/old", op["label"])
+	assert.Equal(t, "queued", op["state"])
+
+	report := jobs.started[0].OnChange
+	report(update.SignatureJob{State: update.SignatureJobRunning})
+	assert.Equal(t, "running", operation()["state"])
+	assert.Nil(t, operation()["progress"], "no total yet, so progress is unknown")
+	report(update.SignatureJob{State: update.SignatureJobRunning, Completed: 1, Total: 4})
+	assert.Equal(t, 0.25, operation()["progress"])
+	report(update.SignatureJob{State: update.SignatureJobFailed, Completed: 1, Total: 4, Error: "clip unreadable"})
+	op = operation()
+	assert.Equal(t, "failed", op["state"])
+	assert.Equal(t, "clip unreadable", op["error"])
 
 	rec = serve(srv, editorRequest(http.MethodPost, "/api/feeds/show/signature-jobs", body, false))
 	assert.Equal(t, http.StatusForbidden, rec.Code, "state-changing requests need the admin header")
@@ -116,6 +147,15 @@ func TestStartSignatureJobEndpoint(t *testing.T) {
 		rec = serve(srv, editorRequest(http.MethodPost, "/api/feeds/show/signature-jobs", body, true))
 		assert.Equal(t, tt.want, rec.Code, tt.err.Error())
 	}
+
+	rec = serve(srv, editorRequest(http.MethodGet, "/api/v1/operations", "", false))
+	require.Equal(t, http.StatusOK, rec.Code)
+	var list struct {
+		Operations []struct{ ID string } `json:"operations"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	require.Len(t, list.Operations, 1, "a refused job leaves no operation")
+	assert.Equal(t, accepted.OperationID, list.Operations[0].ID)
 }
 
 func TestSignatureJobEndpoints(t *testing.T) {

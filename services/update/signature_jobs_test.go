@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -154,6 +155,25 @@ func TestSignatureJobScanCoversDownloadedEpisodes(t *testing.T) {
 	require.Len(t, jobs, 1)
 	assert.Equal(t, job.ID, jobs[0].ID)
 	assert.Empty(t, f.manager.SignatureJobs("other"))
+}
+
+func TestSignatureJobReportsEveryChange(t *testing.T) {
+	f := newSignatureJobFixture(t, &fakeDownloader{})
+	var mu sync.Mutex
+	var heard []string
+	onChange := func(job SignatureJob) {
+		mu.Lock()
+		defer mu.Unlock()
+		heard = append(heard, fmt.Sprintf("%s %d/%d", job.State, job.Completed, job.Total))
+	}
+
+	job, err := f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobScan, FeedID: "show", Rule: removeClip, OnChange: onChange})
+	require.NoError(t, err)
+	waitForJob(t, f.manager, job.ID)
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []string{"running 0/0", "running 0/2", "running 1/2", "running 2/2", "done 2/2"}, heard)
 }
 
 func TestStartSignatureJobValidates(t *testing.T) {

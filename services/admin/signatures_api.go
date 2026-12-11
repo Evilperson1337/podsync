@@ -11,6 +11,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/services/update"
 )
 
@@ -95,8 +96,12 @@ func (s *Server) handleStartSignatureJob(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	req.FeedID = r.PathValue("id")
+	user := UserFromContext(r.Context())
+	op := s.ops.Start(operation.Spec{Kind: operation.KindSignatureJob, Label: signatureJobLabel(req), Owner: user})
+	req.OnChange = signatureOperation(s.ops, op.ID)
 	job, err := s.opts.Signatures.StartSignatureJob(req)
 	if err != nil {
+		s.ops.Discard(op.ID)
 		status := http.StatusUnprocessableEntity
 		switch {
 		case errors.Is(err, model.ErrNotFound):
@@ -109,11 +114,56 @@ func (s *Server) handleStartSignatureJob(w http.ResponseWriter, r *http.Request)
 	}
 	log.WithFields(log.Fields{
 		"feed_id": req.FeedID, "kind": req.Kind, "episode_id": req.EpisodeID, "signature": req.Rule.File,
-		"job": job.ID, "user": UserFromContext(r.Context()),
+		"job": job.ID, "operation_id": op.ID, "user": user,
 	}).Info("signature job requested via the admin interface")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(job)
+	_ = json.NewEncoder(w).Encode(startedSignatureJob{SignatureJob: job, OperationID: op.ID})
+}
+
+// startedSignatureJob is the 202 body of POST /api/feeds/{id}/signature-jobs: the job, and the
+// operation that follows it.
+type startedSignatureJob struct {
+	update.SignatureJob
+	OperationID string `json:"operation_id"`
+}
+
+var signatureJobVerbs = map[string]string{
+	update.SignatureJobCheck:     "Check for signature",
+	update.SignatureJobScan:      "Scan for signature",
+	update.SignatureJobApply:     "Apply signature rule",
+	update.SignatureJobReprocess: "Reprocess episode",
+}
+
+func signatureJobLabel(req update.SignatureJobRequest) string {
+	verb, ok := signatureJobVerbs[req.Kind]
+	if !ok {
+		verb = "Signature job"
+	}
+	if req.EpisodeID != "" {
+		return verb + ": " + req.FeedID + "/" + req.EpisodeID
+	}
+	return verb + ": " + req.FeedID
+}
+
+// signatureOperation moves an operation as the signature job it follows changes.
+func signatureOperation(ops *operation.Registry, id string) func(update.SignatureJob) {
+	return func(job update.SignatureJob) {
+		switch job.State {
+		case update.SignatureJobRunning:
+			if job.Total > 0 {
+				logTransition(id, ops.Progress(id, float64(job.Completed)/float64(job.Total)))
+			} else {
+				logTransition(id, ops.Running(id))
+			}
+		case update.SignatureJobDone:
+			logTransition(id, ops.Succeed(id))
+		case update.SignatureJobFailed:
+			logTransition(id, ops.Fail(id, job.Error))
+		case update.SignatureJobCanceled:
+			logTransition(id, ops.Cancel(id))
+		}
+	}
 }
 
 func (s *Server) handleSignatureJob(w http.ResponseWriter, r *http.Request) {

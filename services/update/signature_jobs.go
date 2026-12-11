@@ -59,6 +59,9 @@ type SignatureJobRequest struct {
 	FeedID    string        `json:"feed_id"`
 	EpisodeID string        `json:"episode_id,omitempty"`
 	Rule      SignatureRule `json:"rule"`
+	// OnChange, when set, hears every change of the job's state or progress, in order. It is
+	// called while the job list is locked, so it must be quick and must not call the Manager.
+	OnChange func(SignatureJob) `json:"-"`
 }
 
 // SignatureMatch is one occurrence of the clip in an episode, in seconds from the start.
@@ -108,8 +111,9 @@ func (j SignatureJob) finished() bool {
 
 type signatureJob struct {
 	SignatureJob
-	ctx    context.Context
-	cancel context.CancelFunc
+	ctx      context.Context
+	cancel   context.CancelFunc
+	onChange func(SignatureJob)
 }
 
 // signatureJobs runs signature jobs on a single lazily started worker, keeping recent history.
@@ -165,8 +169,9 @@ func (u *Manager) StartSignatureJob(req SignatureJobRequest) (SignatureJob, erro
 			Results:   []EpisodeSignatureResult{},
 			CreatedAt: time.Now().UTC(),
 		},
-		ctx:    ctx,
-		cancel: cancel,
+		ctx:      ctx,
+		cancel:   cancel,
+		onChange: req.OnChange,
 	}
 
 	jobs := &u.jobs
@@ -239,6 +244,14 @@ func (j *signatureJob) snapshot() SignatureJob {
 func (j *signatureJob) finish(state string, message string) {
 	now := time.Now().UTC()
 	j.State, j.Error, j.FinishedAt = state, message, &now
+	j.changed()
+}
+
+// changed tells the job's OnChange about its current state. The caller holds the job list lock.
+func (j *signatureJob) changed() {
+	if j.onChange != nil {
+		j.onChange(j.snapshot())
+	}
 }
 
 func (s *signatureJobs) trimLocked() {
@@ -266,6 +279,7 @@ func (u *Manager) runSignatureJobs() {
 		}
 		now := time.Now().UTC()
 		job.State, job.StartedAt = SignatureJobRunning, &now
+		job.changed()
 		u.jobs.mu.Unlock()
 
 		err := u.runSignatureJob(job)
@@ -329,6 +343,7 @@ func (u *Manager) setJobTotal(job *signatureJob, total int) {
 	u.jobs.mu.Lock()
 	defer u.jobs.mu.Unlock()
 	job.Total = total
+	job.changed()
 }
 
 func (u *Manager) addJobResult(job *signatureJob, result EpisodeSignatureResult) {
@@ -336,6 +351,7 @@ func (u *Manager) addJobResult(job *signatureJob, result EpisodeSignatureResult)
 	defer u.jobs.mu.Unlock()
 	job.Results = append(job.Results, result)
 	job.Completed++
+	job.changed()
 }
 
 // signaturePath validates rule and resolves its clip to an existing, non-empty file.
