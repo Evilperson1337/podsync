@@ -1,6 +1,6 @@
 # Implementation tickets
 
-49 tickets, one per work package (plus P4-7, split from P2-3) in `docs/wayfinder/PLAN.md`. Each ticket records its status in its front matter.
+49 tickets, one per work package (plus P4-7, split from P2-3) in `docs/wayfinder/PLAN.md`. P4-6 is an umbrella with seven workspace tickets, P4-6a to P4-6g. Each ticket records its status in its front matter.
 
 Each ticket lists its source section, the decisions it depends on, and its acceptance criteria. Decisions are in `docs/wayfinder/tickets/`.
 
