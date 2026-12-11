@@ -209,7 +209,7 @@ export function mountLibrary(ctx) {
       h("div", { class: "ps-library-sort" }, h("label", { for: sort.id }, "Sort"), sort),
       clear,
     ),
-    h("div", { class: "ps-library-filters" }, sources, categories),
+    h("div", { class: "ps-library-filters" }, filterRow("Source", sources), filterRow("Category", categories)),
     count,
     grid,
   );
@@ -222,6 +222,12 @@ export function mountLibrary(ctx) {
     status,
     content,
   );
+
+  // filterRow shows a chip group with a visible caption; the group's own label names it for
+  // assistive technology, so the caption is hidden from it.
+  function filterRow(caption, chips) {
+    return h("div", { class: "ps-library-filter" }, h("span", { "aria-hidden": "true" }, caption), chips);
+  }
 
   function section(title, ...children) {
     const id = uid("ps-library-section");
@@ -316,10 +322,10 @@ export function mountLibrary(ctx) {
     const { feeds } = data;
     sources.options = options(feeds, "provider", filters.sources, providerLabel);
     sources.selected = filters.sources;
-    sources.hidden = sources.options.length < 2;
+    sources.parentElement.hidden = sources.options.length < 2;
     categories.options = options(feeds, "category", filters.categories);
     categories.selected = filters.categories;
-    categories.hidden = categories.options.length < 2;
+    categories.parentElement.hidden = categories.options.length < 2;
     clear.hidden = !filtering(filters);
 
     const shown = selectFeeds(feeds, filters);
@@ -369,7 +375,7 @@ export function mountLibrary(ctx) {
       "li",
       { class: "ps-library-row" },
       h("ps-status-label", { status: "failed" }),
-      h("div", {}, feedLink(feed), h("p", { class: "ps-muted" }, feed.last_failure || "The last update failed.", " ", time(feed.last_failure_at))),
+      h("div", {}, feedLink(feed), h("p", { class: "ps-muted" }, feed.last_failure || "The last update failed.", " · ", time(feed.last_failure_at))),
     );
   }
 

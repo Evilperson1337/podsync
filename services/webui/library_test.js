@@ -192,7 +192,7 @@ test("with nothing failing or running, those sections are hidden", async () => {
   assert.equal(section(page, "Needs attention").hidden, true);
   assert.equal(section(page, "In production").hidden, true);
   assert.equal(page.querySelector(".ps-library-summary").textContent, "1 feed in the collection · no updates running.");
-  assert.equal(page.querySelector('ps-filter-chips[label="Source"]').hidden, true, "a filter with one choice is not offered");
+  assert.equal(page.querySelector('ps-filter-chips[label="Source"]').parentElement.hidden, true, "a filter with one choice is not offered");
 });
 
 test("an empty installation offers an administrator Add feed", async () => {

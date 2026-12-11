@@ -51,8 +51,9 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-library-section { display: grid; gap: var(--space-4); min-width: 0; }
 .ps-library-section h2 { margin: 0; font: 26px var(--font-display); }
 .ps-library-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.ps-library-row { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--space-3); align-items: start; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.ps-library-row a { font-weight: 600; overflow-wrap: anywhere; }
+.ps-library-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-3); align-items: start; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.ps-library-row a { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.ps-library-row a:hover { color: var(--accent); }
 .ps-library-row p { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
 .ps-library-row ps-progress { margin-top: var(--space-2); }
 .ps-library-tools { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
@@ -62,7 +63,8 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-library-sort select { min-height: 2.5rem; }
 .ps-library-tools button { min-height: 2.5rem; }
 .ps-library-filters { display: grid; gap: var(--space-2); }
-.ps-library-filters .ps-filter-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ps-library-filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.ps-library-filter > span { min-width: 4.5rem; color: var(--muted); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
 .ps-library-count { margin: 0; color: var(--muted); font-size: 13px; }
 .ps-library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: var(--space-6) var(--space-4); margin: 0; padding: 0; list-style: none; }
 .ps-library-card { display: grid; align-content: start; gap: var(--space-1); min-width: 0; padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
@@ -80,4 +82,5 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
   .ps-page.ps-library h1 { font-size: 40px; }
   .ps-library-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); }
   .ps-library-row { grid-template-columns: minmax(0, 1fr); }
+  .ps-library-filter > span { min-width: 100%; }
 }

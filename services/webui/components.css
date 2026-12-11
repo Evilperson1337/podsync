@@ -129,7 +129,7 @@ ps-account-menu { margin-left: auto; }
 
 /* Artwork card */
 .ps-artwork-card { display: grid; gap: var(--space-1); }
-.ps-art { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); background: var(--walnut); }
+.ps-art { display: block; box-sizing: border-box; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); background: var(--walnut); }
 .ps-art-placeholder { display: grid; place-items: center; font: 32px var(--font-display); color: var(--muted); border: 1px solid var(--line); }
 .ps-card-title { font-weight: 600; overflow-wrap: anywhere; }
 .ps-card-subtitle { font-size: 12px; color: var(--muted); }
