@@ -164,7 +164,11 @@ func TestAdminRuntimeFeeds(t *testing.T) {
 	assert.Len(t, runtime.Feeds(), 2)
 
 	runtime.hostname = "https://pods.example/"
-	assert.Equal(t, "https://pods.example/show.xml", runtime.Feeds()[0].RSSURL, "the feed's RSS document under the hostname")
+	urls := map[string]string{}
+	for _, f := range runtime.Feeds() {
+		urls[f.Config.ID] = f.RSSURL
+	}
+	assert.Equal(t, map[string]string{"show": "https://pods.example/show.xml", "unscheduled": "https://pods.example/unscheduled.xml"}, urls, "each feed's RSS document under the hostname")
 }
 
 func TestRestartOnlyChangesIncludesAdmin(t *testing.T) {
