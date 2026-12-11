@@ -22,7 +22,7 @@ const LIBRARY = "/app/";
 export function createStateView({ shell, location = globalThis.location }) {
   let confirm = null;
   let accepted = 0;
-  const retries = new Map(); // operation id → onAction of the state that showed it
+  const actions = new Map(); // operation id → onAction of the state that showed it
 
   const announce = (text) => {
     shell.announcer.textContent = text;
@@ -40,20 +40,35 @@ export function createStateView({ shell, location = globalThis.location }) {
     return same;
   }
 
-  // upsert puts op in the shell's one operation center. A new center's first list is announced
-  // here; after that the center announces its own changes.
+  const center = () => shell.notices.querySelector('[data-state="operations"]');
+
+  // upsert puts op in the shell's one operation center, in its place when it is already listed.
+  // A new center's first list is announced here; after that the center announces its own changes.
+  // Retry and Dismiss on a row go to the onAction of the state that showed it.
   function upsert(op, onAction) {
-    let center = shell.notices.querySelector('[data-state="operations"]');
-    const created = !center;
+    let el = center();
+    const created = !el;
     if (created) {
-      center = make("ps-operation-center", { label: "Background operations" });
-      center.setAttribute("data-state", "operations");
-      center.addEventListener("ps-retry", (event) => retries.get(event.detail.id)?.("retry"));
-      shell.notices.append(center);
+      el = make("ps-operation-center", { label: "Background operations" });
+      el.setAttribute("data-state", "operations");
+      el.addEventListener("ps-retry", (event) => actions.get(event.detail.id)?.("retry"));
+      el.addEventListener("ps-dismiss", (event) => actions.get(event.detail.id)?.("dismiss"));
+      shell.notices.append(el);
     }
-    retries.set(op.id, onAction);
-    center.operations = [...center.operations.filter((o) => o.id !== op.id), op];
+    actions.set(op.id, onAction);
+    const listed = el.operations.some((o) => o.id === op.id);
+    el.operations = listed ? el.operations.map((o) => (o.id === op.id ? op : o)) : [...el.operations, op];
     if (created) announce(`${op.label}: ${statusInfo(op.state).text}.`);
+  }
+
+  // removeOperation takes one operation out of the center, and the center away when it is empty.
+  function removeOperation(id) {
+    actions.delete(id);
+    const el = center();
+    if (!el) return;
+    const rest = el.operations.filter((o) => o.id !== id);
+    if (rest.length === 0) el.remove();
+    else el.operations = rest;
   }
 
   function dialog() {
@@ -80,7 +95,7 @@ export function createStateView({ shell, location = globalThis.location }) {
     if (spec.hidesProtected) shell.contextBar.replaceChildren();
     if (spec.endsSession) {
       shell.notices.replaceChildren();
-      retries.clear();
+      actions.clear();
       confirm?.close();
     }
     const view = VIEWS[state.kind](state, spec, { onAction, signInHref, nextAccepted: () => ++accepted });
@@ -112,10 +127,10 @@ export function createStateView({ shell, location = globalThis.location }) {
   // clear removes a state from the notice area: a banner kind, "toast" or "operations".
   function clear(key) {
     shell.notices.querySelector(`[data-state="${key}"]`)?.remove();
-    if (key === "operations") retries.clear();
+    if (key === "operations") actions.clear();
   }
 
-  return { render, clear, announce };
+  return { render, clear, announce, removeOperation };
 }
 
 // A toast leaves on its own after a while, or when dismissed.
@@ -242,6 +257,8 @@ const VIEWS = {
       label: s.label ?? spec.title,
       state: s.status ?? "queued",
       progress: s.progress,
+      error: s.error,
+      retryable: s.retryable === true,
     },
   }),
 

@@ -91,7 +91,7 @@ test("fromOutcome follows the handoff's api table", () => {
       { kind: "conflict", serverRevision: "13", baseRevision: "12" },
     ],
     ["412", { status: 412, method: "PATCH", body: apiError("precondition_failed", "changed", { current_revision: "r9" }) }, {}, { kind: "conflict", serverRevision: "r9" }],
-    ["202 is accepted, not complete", { status: 202, method: "POST", body: { id: "op-7" } }, {}, { kind: "progress", operationId: "op-7", status: "queued" }],
+    ["202 is accepted, not complete", { status: 202, method: "POST", body: { id: "job-3", operation_id: "op-7" } }, {}, { kind: "progress", operationId: "op-7", status: "queued" }],
     ["202 without an operation id", { status: 202, method: "POST", body: { queued: true } }, {}, { kind: "progress", operationId: null, status: "queued" }],
     [
       "a typed failure carries its message and correlation id",

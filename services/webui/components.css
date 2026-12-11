@@ -219,6 +219,8 @@ ps-progress { display: flex; align-items: center; gap: var(--space-2); }
 .ps-operation-label { flex: 1; min-width: 12ch; }
 .ps-operation ps-progress { flex-basis: 100%; }
 .ps-operation-error { flex-basis: 100%; margin: 0; color: var(--danger); }
+/* The one-line summary is shown only on narrow screens, where it folds the list away. */
+.ps-operation-toggle { display: none; }
 
 /* Notices */
 .ps-notice { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-left: 3px solid var(--tone); background: var(--walnut); }
@@ -270,6 +272,11 @@ ps-progress { display: flex; align-items: center; gap: var(--space-2); }
   .ps-brand { font-size: 22px; }
   .ps-context { padding: var(--space-2) var(--space-4); }
   .ps-notices ps-operation-center { padding: 0 var(--space-4); }
+  .ps-operation-toggle { display: block; width: 100%; margin: var(--space-2) 0; text-align: left; }
+  .ps-operation-toggle::after { content: " ▸" / ""; }
+  .ps-operation-center.is-expanded .ps-operation-toggle::after { content: " ▾" / ""; }
+  .ps-operation-center:not(.is-expanded) .ps-operation-list { display: none; }
+  .ps-operation-center.is-expanded .ps-operation-list { max-height: 40vh; overflow: auto; }
   .ps-workspace { flex-direction: column; }
   .ps-sidebar { width: auto; overflow: visible; padding: var(--space-2) var(--space-4); border-right: 0; border-bottom: 1px solid var(--line); background: var(--panel); }
   .ps-player { padding: var(--space-2) var(--space-3); gap: var(--space-2); }

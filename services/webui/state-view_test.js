@@ -177,6 +177,27 @@ test("operations share one center; a lost connection marks a job unconfirmed, ne
   assert.equal(shell.notices.querySelectorAll("li").length, 2, "the job is updated, not added twice");
 });
 
+test("an operation keeps its place; Retry and Dismiss go to the state that showed it", () => {
+  const { shell, view, actions, draw } = setup();
+  draw(stateOf("progress", { operationId: "op-1", label: "Update show", status: "failed", error: "No network.", retryable: true }));
+  draw(stateOf("progress", { operationId: "op-2", label: "Scan", status: "failed", error: "Clip missing." }));
+  draw(stateOf("progress", { operationId: "op-1", label: "Update show", status: "failed", error: "No network.", retryable: true }));
+  const ids = shell.notices.querySelectorAll("li").map((li) => li.getAttribute("data-operation-id"));
+  assert.deepEqual(ids, ["op-1", "op-2"], "an update does not move a row to the end");
+  assert.ok(shell.notices.textContent.includes("No network."));
+
+  const op2 = shell.notices.querySelector('[data-operation-id="op-2"]');
+  assert.equal(buttonNamed(op2, "Retry"), undefined, "no Retry unless the producer said it is safe");
+  buttonNamed(shell.notices.querySelector('[data-operation-id="op-1"]'), "Retry").click();
+  buttonNamed(op2, "Dismiss").click();
+  assert.deepEqual(actions, ["retry", "dismiss"]);
+
+  view.removeOperation("op-2");
+  assert.equal(shell.notices.querySelectorAll("li").length, 1);
+  view.removeOperation("op-1");
+  assert.equal(shell.notices.querySelector("ps-operation-center"), null, "an empty center leaves the notice area");
+});
+
 test("a 202 without an operation id is still shown as accepted", () => {
   const { shell, draw } = setup();
   draw(stateOf("progress", { operationId: null }));

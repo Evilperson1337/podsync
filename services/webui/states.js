@@ -17,7 +17,7 @@
  * @typedef {{kind: "maintenance", retryAfter?: number, message?: string}} MaintenanceState
  * @typedef {{kind: "dirty", message?: string}} DirtyState
  * @typedef {{kind: "conflict", serverRevision: string, baseRevision?: string}} ConflictState
- * @typedef {{kind: "progress", operationId: string | null, label?: string, status?: string, progress?: number}} ProgressState
+ * @typedef {{kind: "progress", operationId: string | null, label?: string, status?: string, progress?: number, error?: string, retryable?: boolean}} ProgressState
  * @typedef {{kind: "destructive", action: string, impact: string}} DestructiveState
  * @typedef {{kind: "success", message: string}} SuccessState
  * @typedef {{kind: "failure", message: string, correlationId?: string, retryable?: boolean, intact?: string}} FailureState
@@ -202,7 +202,7 @@ const entries = {
     accessibility: "Announce milestones, not each percentage.",
     api: "202 + operation ID; poll or subscribe to authoritative state.",
     required: { operationId: idOrNull },
-    optional: { label: words, status: words, progress: percent },
+    optional: { label: words, status: words, progress: percent, error: words, retryable: flag },
     placement: "operation",
     politeness: "polite",
   },
@@ -353,7 +353,7 @@ export function fromOutcome({ status, method = "GET", body = null, retryAfter = 
     return stateOf("conflict", { serverRevision: String(error.current_revision ?? ""), baseRevision });
   }
   if (status === 202) {
-    const id = typeof body?.id === "string" && body.id !== "" ? body.id : null;
+    const id = typeof body?.operation_id === "string" && body.operation_id !== "" ? body.operation_id : null;
     return stateOf("progress", { operationId: id, status: "queued" });
   }
   if (status >= 200 && status < 300) {
