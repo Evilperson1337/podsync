@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -80,7 +81,7 @@ func New(cfg Config, storage http.FileSystem, database db.Storage) *Server {
 	// debug endpoints registered by imported packages (security fix for #799)
 	mux := http.NewServeMux()
 
-	fileServer := http.FileServer(storage)
+	fileServer := serveStorage(storage)
 
 	log.Debugf("handle path: /%s", cfg.Path)
 	mux.Handle(fmt.Sprintf("/%s", cfg.Path), fileServer)
@@ -191,4 +192,37 @@ func (s *Server) healthStatus(r *http.Request) (HealthStatus, error) {
 		log.WithError(err).Warn("failed to persist health summary cache")
 	}
 	return status, nil
+}
+
+// redirector is storage that sends some downloads elsewhere. S3 storage in "podsync" mode
+// redirects episodes to short-lived signed bucket URLs, so the bucket can stay private.
+type redirector interface {
+	RedirectURL(name string) (string, bool, error)
+}
+
+// serveStorage serves files from storage, redirecting the ones storage says to redirect. Reads are
+// public by design (docs/wayfinder/tickets/0013-phase-3-access-control.md), so no credentials are
+// checked here. A redirect is never cached, because the signed URL it points to expires.
+func serveStorage(storage http.FileSystem) http.Handler {
+	files := http.FileServer(storage)
+	r, ok := storage.(redirector)
+	if !ok {
+		return files
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet || req.Method == http.MethodHead {
+			target, redirect, err := r.RedirectURL(path.Clean(req.URL.Path))
+			if err != nil {
+				log.WithError(err).WithField("path", req.URL.Path).Error("could not sign a download URL")
+				http.Error(w, "storage unavailable", http.StatusBadGateway)
+				return
+			}
+			if redirect {
+				w.Header().Set("Cache-Control", "no-store")
+				http.Redirect(w, req, target, http.StatusFound)
+				return
+			}
+		}
+		files.ServeHTTP(w, req)
+	})
 }

@@ -21,7 +21,8 @@
         "Bucket": "",
         "Region": "",
         "EndpointURL": "",
-        "Prefix": ""
+        "Prefix": "",
+        "Serve": ""
       }
     },
     "Log": {

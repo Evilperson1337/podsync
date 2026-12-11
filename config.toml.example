@@ -51,6 +51,12 @@ debug_endpoints = false
   # If you use prefix, you may need to add a path to `server.hostname` setting
   # e.g. https://example-bucket-name.s3.us-west-2.amazonaws.com/example/prefix/
   prefix = "example/prefix"
+  # Who serves feeds and episodes to podcast apps (see docs/s3.md):
+  # "bucket" (default): the bucket, or a CDN in front of it, serves them, so it must be public, and
+  #   server.hostname points at it.
+  # "podsync": Podsync serves feeds and redirects episode downloads to signed URLs that work for an
+  #   hour, so the bucket can stay private. server.hostname points at Podsync.
+  serve = "bucket"
 
 # API keys. Every provider except Rumble needs an entry here.
 # These can be either specified as string parameter or array of string (so those will be rotated).

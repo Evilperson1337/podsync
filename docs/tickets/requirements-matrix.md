@@ -62,8 +62,8 @@ Each row links a settled decision to the tests that check it. Existing test name
 | Feed XML, OPML, enclosure, and artwork reads are public (`0013`) | `TestPublicReadsAreTheSameForEveryone`, `TestHealthIsPublic` | exists | P3-4 (done) |
 | Changes need sign-in; personal reads need sign-in (`0013`) | `TestEveryAdminRouteIsAuthorized` (every admin route, walked from the router) | exists for the admin server; listener personal routes come in phase 4 | P3-4 (done) |
 | No subscriber credentials (`0013`) | `TestNoCredentialOrPersonalRoutes` | exists | P3-4 (done) |
-| Enclosures redirect to a short-lived presigned S3 URL (`0013`) | none | not written | P3-5 |
-| Startup warns if the bucket is public (`0013`) | none | not written | P3-5 |
+| Enclosures redirect to a short-lived presigned S3 URL (`0013`) | `TestPodsyncModeRedirectsEpisodesToSignedURLs`, `TestEpisodesRedirectToSignedURLs`, `TestRealS3SignedEpisodeURLIsCheckedByTheServer` (opt-in) | exists, in the opt-in `serve = "podsync"` mode | P3-5 (done) |
+| Startup warns if the bucket is public (`0013`) | `TestProbePublic`, `TestWarnIfBucketIsPublic`, `TestRealS3ProbeTellsPrivateFromPublic` (opt-in) | exists, in `serve = "podsync"` mode | P3-5 (done) |
 | `private_feed` changes indexing only, never access (`0013`) | `TestRenderXMLMatchesPrivateChannelGolden`, `TestPrivateFeedNeedsNoSignIn` | exists | P3-4 (done) |
 
 ## 0014: phase 3 details

@@ -197,6 +197,11 @@ func (c *Config) validate() error {
 		if strings.Contains(c.Server.Hostname, "localhost") || strings.Contains(c.Server.Hostname, "127.0.0.1") {
 			result = multierror.Append(result, configschema.NewFieldError(errors.New("server.hostname must be externally reachable when using S3 storage"), "server", "hostname"))
 		}
+		switch c.Storage.S3.Serve {
+		case fs.S3ServeBucket, fs.S3ServePodsync:
+		default:
+			result = multierror.Append(result, configschema.NewFieldError(errors.Errorf(`storage.s3.serve %q must be "bucket" or "podsync"`, c.Storage.S3.Serve), "storage", "s3", "serve"))
+		}
 	default:
 		result = multierror.Append(result, configschema.NewFieldError(errors.Errorf("unknown storage type: %s", c.Storage.Type), "storage", "type"))
 	}
@@ -402,7 +407,7 @@ func (c *Config) validateAdmin() error {
 	if serverPort == 0 {
 		serverPort = 8080
 	}
-	if c.Admin.Port == serverPort && c.Storage.Type != "s3" {
+	if c.Admin.Port == serverPort && c.webServerRuns() {
 		return configschema.NewFieldError(errors.Errorf("admin.port %d must differ from server.port; the admin interface needs its own listener", c.Admin.Port), "admin", "port")
 	}
 	return nil
@@ -446,6 +451,9 @@ func (c *Config) applyDefaults(configPath string) {
 
 	if c.Storage.Type == "" {
 		c.Storage.Type = "local"
+	}
+	if c.Storage.Type == "s3" && c.Storage.S3.Serve == "" {
+		c.Storage.S3.Serve = fs.S3ServeBucket
 	}
 
 	c.Admin.ApplyDefaults()
@@ -717,4 +725,10 @@ func (s *StringSlice) UnmarshalTOML(v interface{}) error {
 	}
 
 	return errors.New("failed to decode string slice field")
+}
+
+// webServerRuns reports whether Podsync runs its public web server. It does for local storage, and
+// for S3 when Podsync serves the bucket. In S3 "bucket" mode the bucket serves itself.
+func (c *Config) webServerRuns() bool {
+	return c.Storage.Type != "s3" || c.Storage.S3.Serve == fs.S3ServePodsync
 }

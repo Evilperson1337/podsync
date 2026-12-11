@@ -212,12 +212,15 @@ func main() {
 	case "local":
 		storage, err = fs.NewLocal(cfg.Storage.Local.DataDir, cfg.Server.WebUIEnabled)
 	case "s3":
-		storage, err = fs.NewS3(cfg.Storage.S3) // serving files from S3 is not supported, so no WebUI either
+		storage, err = fs.NewS3(cfg.Storage.S3) // no WebUI page: the bucket, or Podsync in "podsync" mode, serves only feeds and episodes
 	default:
 		log.Fatalf("unknown storage type: %s", cfg.Storage.Type)
 	}
 	if err != nil {
 		log.WithError(err).Fatal("failed to open storage")
+	}
+	if bucket, ok := storage.(*fs.S3); ok && bucket.ServedByPodsync() {
+		go warnIfBucketIsPublic(ctx, bucket)
 	}
 
 	// Run updater thread
@@ -391,9 +394,9 @@ func main() {
 	})
 
 	var webListener net.Listener
-	if cfg.Storage.Type == "s3" {
-		// S3 content is hosted externally, so there is no web server; keep scheduling until stopped.
-		log.Info("using S3 storage; the web server is disabled")
+	if !cfg.webServerRuns() {
+		// In S3 "bucket" mode the bucket serves itself, so there is no web server; keep scheduling.
+		log.Info(`using S3 storage with serve = "bucket"; the bucket serves feeds and episodes, so the web server is disabled`)
 	} else {
 		srv := web.New(cfg.Server, storage, database)
 		srv.SetFeedCount(reloader.FeedCount)
