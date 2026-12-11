@@ -1,5 +1,6 @@
 import { MouseEvent, reset } from "./components/testing/dom.js";
 import { createRouter } from "./router.js";
+import { createDrafts } from "./drafts.js";
 import { ADMINISTRATOR, LISTENER } from "./routes.js";
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -154,9 +155,11 @@ test("back and forward draw the route of the entry they land on", () => {
   assert.equal(document.activeElement, document.querySelector("h1"));
 });
 
+const offer = (value) => ({ eligible: true, sensitive: false, value });
+
 test("a draft left on one page comes back with Back", () => {
   const { browser, view } = setup({ url: "http://admin.example.com/app/feeds/new" });
-  view.typed.set("/app/feeds/new", { url: "https://example.com/feed" });
+  view.typed.set("/app/feeds/new", offer({ url: "https://example.com/feed" }));
   navigate("/app/publishing");
   assert.equal(view.last().draft, null, "a page without a draft gets none");
   browser.window.history.back();
@@ -166,7 +169,7 @@ test("a draft left on one page comes back with Back", () => {
 
 test("a draft is kept per path, and a cleared draft is forgotten", () => {
   const { browser, view } = setup({ url: "http://admin.example.com/app/feeds/a/settings" });
-  view.typed.set("/app/feeds/a/settings", "draft for a");
+  view.typed.set("/app/feeds/a/settings", offer("draft for a"));
   navigate("/app/feeds/b/settings");
   assert.equal(view.last().draft, null, "feed b does not see feed a's draft");
   browser.window.history.back();
@@ -176,6 +179,31 @@ test("a draft is kept per path, and a cleared draft is forgotten", () => {
   browser.window.history.forward();
   browser.window.history.back();
   assert.equal(view.last().draft, null);
+});
+
+test("a draft the policy refuses does not come back", () => {
+  const { browser, view } = setup({ url: "http://admin.example.com/app/account" });
+  view.typed.set("/app/account", offer({ password: "hunter2" }));
+  navigate("/app/publishing");
+  browser.window.history.back();
+  assert.equal(view.last().draft, null, "a secret is never kept");
+
+  view.typed.set("/app/account", { eligible: false, sensitive: false, value: { name: "Ana" } });
+  navigate("/app/publishing");
+  browser.window.history.back();
+  assert.equal(view.last().draft, null, "an ineligible draft is never kept");
+});
+
+test("stopping keeps the current draft for the policy, as leaving would", () => {
+  const drafts = createDrafts();
+  drafts.signIn("ana");
+  const browser = fakeBrowser("http://admin.example.com/app/feeds/a/settings");
+  const view = recorder();
+  const router = createRouter({ role: ADMINISTRATOR, render: view.render, drafts, window: browser.window });
+  router.start();
+  view.typed.set("/app/feeds/a/settings", offer({ title: "edited" }));
+  router.stop();
+  assert.deepEqual(drafts.get("/app/feeds/a/settings"), { title: "edited" });
 });
 
 test("an unknown app path draws the not-found view", () => {

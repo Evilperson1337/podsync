@@ -1,3 +1,4 @@
+import { createDrafts } from "./drafts.js";
 import { resolve } from "./routes.js";
 
 // Everything the router handles lives under this path. Other paths are left to the browser.
@@ -8,29 +9,27 @@ const PREFIX = "/app/";
 // render(state) draws the stage for a state of
 //   { status: "ok" | "denied" | "not-found", route, params, path, draft }
 // and returns the view it drew: { heading, draft() }, both optional. After a navigation the router
-// moves focus to view.heading. Before leaving a view it asks view.draft() for anything worth
-// keeping, and hands that back as state.draft when the same path is shown again, for example after
-// Back. A denied view is presentation only: the server checks every request itself.
-//
-// Drafts are kept in memory for the life of the page and never stored. Which drafts are eligible,
-// and which are too sensitive to keep at all, is decided with the shared state contract (P4-3).
+// moves focus to view.heading. Before leaving a view, and when it stops, it offers view.draft() to
+// the draft policy (drafts.js), and hands the kept value back as state.draft when the same path is
+// shown again, for example after Back. A denied view is presentation only: the server checks
+// every request itself.
 //
 // window is injectable so tests can pass a fake history; it needs location, history,
 // addEventListener for popstate, and document for clicks and ps-navigate events.
-export function createRouter({ role, render, window: win = globalThis.window }) {
-  const drafts = new Map();
+export function createRouter({ role, render, drafts = createDrafts(), window: win = globalThis.window }) {
   let current = null; // { path, view }
 
   const here = () => win.location.pathname + win.location.search;
 
+  // leave offers the current view's draft to the policy.
+  function leave() {
+    if (current) drafts.keep(current.path, current.view.draft?.());
+  }
+
   function show({ focus }) {
     const path = here();
-    if (current) {
-      const draft = current.view.draft?.();
-      if (draft === undefined || draft === null) drafts.delete(current.path);
-      else drafts.set(current.path, draft);
-    }
-    const view = render({ ...resolve(win.location.pathname, role), path, draft: drafts.get(path) ?? null }) ?? {};
+    leave();
+    const view = render({ ...resolve(win.location.pathname, role), path, draft: drafts.get(path) }) ?? {};
     current = { path, view };
     if (focus) view.heading?.focus();
   }
@@ -79,7 +78,10 @@ export function createRouter({ role, render, window: win = globalThis.window }) 
       win.document.addEventListener("ps-navigate", onNavigate);
       show({ focus: false });
     },
+    // stop detaches the router and keeps the current view's draft, as leaving it would.
     stop() {
+      leave();
+      current = null;
       win.removeEventListener("popstate", onPopState);
       win.document.removeEventListener("click", onClick);
       win.document.removeEventListener("ps-navigate", onNavigate);
