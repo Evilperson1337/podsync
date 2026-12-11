@@ -57,3 +57,18 @@ test("setting current moves the marker", () => {
   assert.equal(el.querySelector("[aria-current=page]").textContent, "Users");
   assert.equal(el.querySelectorAll("[aria-current]").length, 1);
 });
+
+test("on a page in no section the select shows the page title, not a blank", () => {
+  const el = mount("ps-section-nav", { items, current: "", page: "Shared states" });
+  const select = el.querySelector("label select");
+  const first = select.querySelector("option");
+  assert.equal(select.value, "");
+  assert.equal(first.textContent, "Shared states");
+  assert.ok(first.hasAttribute("disabled"), "it is not a choice");
+  assert.equal(el.querySelector("[aria-current]"), null);
+
+  el.page = "";
+  assert.equal(el.querySelector("label select option").textContent, "—");
+  el.current = "feeds";
+  assert.equal(el.querySelectorAll("option").length, items.length, "a page in a section needs no stand-in");
+});

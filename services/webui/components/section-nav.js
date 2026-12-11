@@ -2,9 +2,10 @@ import { Component, define, h } from "./base.js";
 
 // ps-section-nav lists the sections the signed-in role may use. Links stay real links, so a
 // modified click opens a new tab; a plain click is handed to the router as ps-navigate. Narrow
-// screens get a labelled select instead (components.css shows one or the other).
+// screens get a labelled select instead (components.css shows one or the other). On a page that is
+// in no section the select shows the page's title, so it is never blank.
 export class SectionNav extends Component {
-  static props = { items: [], current: "", label: "Sections" };
+  static props = { items: [], current: "", label: "Sections", page: "" };
 
   render() {
     const groups = new Map();
@@ -39,6 +40,7 @@ export class SectionNav extends Component {
     const select = h(
       "select",
       { "data-key": "select", onchange: (event) => this.go(this.items.find((item) => item.id === event.target.value)) },
+      !this.items.some((item) => item.id === this.current) && h("option", { value: "", selected: true, disabled: true }, this.page || "—"),
       this.items.map((item) => h("option", { value: item.id, selected: item.id === this.current }, item.label)),
     );
     select.value = this.current;
