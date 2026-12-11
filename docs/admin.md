@@ -101,7 +101,7 @@ Podsync keeps users and sign-in sessions in a management database. By default it
 
 On first start, Podsync creates the **recovery administrator** from `admin.password_hash`. It is a local account, so it can sign in even when your identity provider is down. It is created once; changing `password_hash` later does not change it. Without a `password_hash`, Podsync logs a warning and creates no recovery account.
 
-Browsers sign in on the sign-in page (`/login.html`), where every page opened without credentials leads. **Sign out** in the sidebar ends the session. Scripts sign in at `POST /api/v1/session` and sign out at `DELETE /api/v1/session`. A session lasts 30 minutes without use and at most 12 hours. Its cookie is `Secure`, so browsers keep it only over HTTPS, or on `localhost` and `127.0.0.1`. Reach the admin interface over HTTPS from anywhere else.
+Browsers sign in on the sign-in page (`/login.html`), where every page opened without credentials leads. After signing in, the browser returns to the page you opened. **Sign out** in the sidebar ends the session. Scripts sign in at `POST /api/v1/session` and sign out at `DELETE /api/v1/session`. A session lasts 30 minutes without use and at most 12 hours. Its cookie is `Secure`, so browsers keep it only over HTTPS, or on `localhost` and `127.0.0.1`. Reach the admin interface over HTTPS from anywhere else.
 
 #### Users
 
@@ -188,6 +188,10 @@ user_header = "X-Auth-Request-Preferred-Username"
 ```
 
 (`X-Auth-Request-User` also works if you prefer the Keycloak user ID over the user name.)
+
+## New interface preview
+
+The new interface is at `/app/` on the admin port, beside the current one. It has the sidebar, the account menu and an address for every workspace, such as `/app/feeds/<feed ID>`, so a link to a feed or an episode can be bookmarked and shared. Back and Forward work. The workspaces are placeholders for now: each one moves over from the current interface in a later release, and the current screen goes only when its replacement is ready.
 
 ## Dashboard
 
@@ -343,7 +347,7 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 
 | Endpoint | Description |
 | --- | --- |
-| `GET /api/me` | The signed-in user, auth mode and Podsync version. |
+| `GET /api/me` | The signed-in user, their role, the auth mode and the Podsync version. |
 | `GET /api/status` | Every configured feed with schedule, next run, last success/failure, episode counts by state, Audiobookshelf link count and skipped Premium episodes, plus the Rumble session status. |
 | `GET /api/schema` | JSON Schema of the configuration, generated from Podsync's configuration types. Secret values are marked `x-secret`. |
 | `GET /api/config` | The configuration file as a document, with secrets masked, its `version`, environment overrides and sections waiting for a restart. |
