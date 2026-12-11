@@ -1,5 +1,6 @@
 // The new interface's entry point: finds out who is signed in, builds the shell around them, and
-// hands the stage to the router. Every workspace is a placeholder until its own ticket (P4-6).
+// hands the stage to the router. Workspaces follow docs/ui/workspaces.md; those not built yet are
+// placeholders until their own ticket (P4-6).
 //
 // States are drawn by the central renderer (state-view.js), never here. When any request answers
 // 401 the session ends: protected content is cleared, the expired-session state takes the stage,
@@ -21,6 +22,7 @@ import { createOperations } from "./operations.js";
 import { createPlayback } from "./playback.js";
 import { playAction } from "./episode-play.js";
 import { createFeeds } from "./feeds.js";
+import { mountLibrary } from "./library.js";
 
 const SIGN_IN = "/login.html";
 const ROLE_LABELS = { administrator: "Administrator", listener: "Listener" };
@@ -92,7 +94,7 @@ function build(me) {
       const view = viewFor(state, router);
       document.title = `${view.title} · Podsync`;
       shell.stage.replaceChildren(view.page);
-      return { heading: view.heading };
+      return { heading: view.heading, draft: view.draft, unmount: view.unmount };
     },
   });
   session = { me, router };
@@ -131,13 +133,18 @@ async function resume() {
   }
 }
 
-// viewFor draws the placeholder for a route: the workspace's title and the IDs it was opened with,
-// or the reason there is nothing to show.
-function viewFor({ status, route, params }, router) {
+// viewFor draws a route's workspace, or the placeholder for one not built yet: the workspace's
+// title and the IDs it was opened with, or the reason there is nothing to show. A view is
+// {title, heading, page, draft?, unmount?} (docs/ui/workspaces.md).
+function viewFor({ status, route, params, path }, router) {
   if (status === "not-found") {
     return page("Page not found", null, "There is nothing at this address in Podsync.", router);
   }
   if (route.name === "states") return statesPage({ states });
+  if (route.name === "library") {
+    const search = new URL(path, window.location.origin).search;
+    return mountLibrary({ api, states, operations, feeds, role: session.me.role, search, replace: router.replace, navigate: router.navigate });
+  }
   const facts = Object.entries(params).map(([name, value]) => [h("dt", {}, PARAM_LABELS[name] ?? name), h("dd", {}, value)]);
   let actions = null;
   if (route.name === "feed" && session?.me.role === ADMINISTRATOR) actions = updateNow(params.feedId);
