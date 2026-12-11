@@ -8,11 +8,12 @@ const PREFIX = "/app/";
 //
 // render(state) draws the stage for a state of
 //   { status: "ok" | "denied" | "not-found", route, params, path, draft }
-// and returns the view it drew: { heading, draft() }, both optional. After a navigation the router
-// moves focus to view.heading. Before leaving a view, and when it stops, it offers view.draft() to
-// the draft policy (drafts.js), and hands the kept value back as state.draft when the same path is
-// shown again, for example after Back. A denied view is presentation only: the server checks
-// every request itself.
+// and returns the view it drew: { heading, draft(), unmount() }, all optional. After a navigation
+// the router moves focus to view.heading. Before leaving a view, and when it stops, it offers
+// view.draft() to the draft policy (drafts.js), and hands the kept value back as state.draft when
+// the same path is shown again, for example after Back; then it calls view.unmount(), so the view
+// can drop its listeners. A denied view is presentation only: the server checks every request
+// itself.
 //
 // window is injectable so tests can pass a fake history; it needs location, history,
 // addEventListener for popstate, and document for clicks and ps-navigate events.
@@ -21,9 +22,11 @@ export function createRouter({ role, render, drafts = createDrafts(), window: wi
 
   const here = () => win.location.pathname + win.location.search;
 
-  // leave offers the current view's draft to the policy.
+  // leave offers the current view's draft to the policy and unmounts it.
   function leave() {
-    if (current) drafts.keep(current.path, current.view.draft?.());
+    if (!current) return;
+    drafts.keep(current.path, current.view.draft?.());
+    current.view.unmount?.();
   }
 
   function show({ focus }) {
@@ -44,6 +47,15 @@ export function createRouter({ role, render, drafts = createDrafts(), window: wi
     if (url.pathname + url.search === current?.path) return;
     win.history.pushState(null, "", url.pathname + url.search + url.hash);
     show({ focus: true });
+  }
+
+  // replace changes the query string of the current view in place, as a view keeps its own state
+  // (search text, filters) in the address. It adds no history entry and redraws nothing.
+  function replace(search) {
+    const url = new URL(win.location.href);
+    url.search = search;
+    win.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    if (current) current.path = here();
   }
 
   function onPopState() {
@@ -87,5 +99,6 @@ export function createRouter({ role, render, drafts = createDrafts(), window: wi
       win.document.removeEventListener("ps-navigate", onNavigate);
     },
     navigate,
+    replace,
   };
 }

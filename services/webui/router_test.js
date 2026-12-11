@@ -51,6 +51,9 @@ function fakeBrowser(start = "http://admin.example.com/app/") {
           entries.splice(index + 1, Infinity, new URL(url, location.href));
           index += 1;
         },
+        replaceState(_state, _title, url) {
+          entries[index] = new URL(url, location.href);
+        },
         back: () => go(-1),
         forward: () => go(1),
       },
@@ -74,9 +77,10 @@ function recorder() {
     const heading = document.createElement("h1");
     heading.setAttribute("tabindex", "-1");
     document.body.replaceChildren(heading);
-    return { heading, draft: () => typed.get(state.path) ?? null };
+    return { heading, draft: () => typed.get(state.path) ?? null, unmount: () => unmounted.push(state.path) };
   };
-  return { states, typed, render, last: () => states.at(-1) };
+  const unmounted = [];
+  return { states, typed, unmounted, render, last: () => states.at(-1) };
 }
 
 function setup({ url, role = ADMINISTRATOR } = {}) {
@@ -287,4 +291,31 @@ test("Back from an in-page anchor does not redraw the page", () => {
   browser.window.history.pushState(null, "", "/app/#section"); // what the browser does for #section
   browser.window.history.back();
   assert.equal(view.states.length, 1);
+});
+
+test("leaving a view, or stopping, unmounts it after its draft is offered", () => {
+  const { view, router } = setup();
+  navigate("/app/account");
+  assert.deepEqual(view.unmounted, ["/app/"]);
+  router.stop();
+  assert.deepEqual(view.unmounted, ["/app/", "/app/account"]);
+});
+
+test("replace keeps a view's query in the address without a new entry or a redraw", () => {
+  const { browser, view, router } = setup();
+  navigate("/app/feeds/new");
+  navigate("/app/");
+  router.replace("?q=night&source=youtube");
+  assert.deepEqual(browser.entries, ["/app/", "/app/feeds/new", "/app/?q=night&source=youtube"]);
+  assert.equal(view.states.length, 3, "nothing redrawn");
+  assert.deepEqual(view.unmounted, ["/app/", "/app/feeds/new"], "the view stays mounted");
+
+  // The query is part of the view's address now: Back leaves it, Forward brings it back.
+  browser.window.history.back();
+  assert.equal(view.last().path, "/app/feeds/new");
+  browser.window.history.forward();
+  assert.equal(view.last().path, "/app/?q=night&source=youtube");
+  // Following a link to the same address is not a new view.
+  navigate("/app/?q=night&source=youtube");
+  assert.equal(view.states.length, 5);
 });
