@@ -192,3 +192,28 @@ func TestNoDebugVarsUnlessEnabled(t *testing.T) {
 	srv, _ := newTestServer(t, proxyConfig(), nil)
 	assert.NotContains(t, srv.routes, "GET /debug/vars")
 }
+
+// The new interface builds its navigation from the role /api/me reports.
+func TestMeReportsTheRole(t *testing.T) {
+	srv, signIn := fullServer(t, &fakeSignatureJobs{})
+	rec := serve(srv, requestFor("GET /api/me", signIn(authz.RoleAdministrator)))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `"administrator"`, string(field(t, rec, "role")))
+
+	// The reverse proxy and the Basic password stand for the administrator too.
+	proxy, _ := newTestServer(t, proxyConfig(), nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.RemoteAddr = "10.0.0.2:1"
+	req.Header.Set("Remote-User", "alice")
+	rec = serve(proxy, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `"administrator"`, string(field(t, rec, "role")))
+}
+
+func field(t *testing.T, rec *httptest.ResponseRecorder, name string) json.RawMessage {
+	t.Helper()
+	var body map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), rec.Body.String())
+	require.Contains(t, body, name)
+	return body[name]
+}

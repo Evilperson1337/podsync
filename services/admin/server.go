@@ -161,10 +161,12 @@ type meResponse struct {
 	Logs bool `json:"logs"`
 	// SessionLogin reports that local accounts can sign in at /api/v1/session.
 	SessionLogin bool `json:"session_login"`
+	// Role is the signed-in user's role, which decides the navigation the new interface shows.
+	Role authz.Role `json:"role"`
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, meResponse{User: UserFromContext(r.Context()), AuthMode: s.opts.Config.Auth, Version: s.opts.Version, Editable: s.opts.Store != nil, Setup: s.opts.Setup, Signatures: s.opts.Signatures != nil && s.opts.Files != nil, Files: s.opts.Files != nil, Logs: s.opts.Logs != nil, SessionLogin: s.sessionsEnabled()})
+	writeJSON(w, meResponse{User: UserFromContext(r.Context()), AuthMode: s.opts.Config.Auth, Version: s.opts.Version, Editable: s.opts.Store != nil, Setup: s.opts.Setup, Signatures: s.opts.Signatures != nil && s.opts.Files != nil, Files: s.opts.Files != nil, Logs: s.opts.Logs != nil, SessionLogin: s.sessionsEnabled(), Role: PrincipalFromContext(r.Context()).Role})
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
