@@ -21,6 +21,7 @@ import (
 	"github.com/mxpv/podsync/pkg/db"
 	"github.com/mxpv/podsync/pkg/oidcauth"
 	"github.com/mxpv/podsync/pkg/session"
+	"github.com/mxpv/podsync/services/webui"
 )
 
 //go:embed ui
@@ -122,6 +123,8 @@ func New(opts Options) (*Server, error) {
 	if opts.DebugEndpoints {
 		mux.Handle("GET /debug/vars", expvar.Handler())
 	}
+	// The new interface, previewed beside the old one until it replaces it workspace by workspace.
+	mux.Handle("GET "+webui.Prefix, webui.Handler())
 	mux.Handle("GET /", http.FileServerFS(static))
 
 	bind := opts.Config.BindAddress
