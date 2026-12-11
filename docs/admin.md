@@ -93,7 +93,7 @@ password_hash = "$2a$10$..."
 
 Passwords must be at least 12 characters. Five failed sign-ins on an account within 15 minutes lock that account for 15 minutes, from every address. One address may fail 20 times within 15 minutes. If the admin interface sits behind a reverse proxy, list it in `trusted_proxies` so these limits apply to the real client address rather than the proxy's. Basic authentication sends the password with every request, so use it only over HTTPS (for example behind SWAG) or on a trusted network.
 
-HTTP Basic sign-in is deprecated for the browser and stays for scripts. A browser that opens the admin interface without credentials goes to the sign-in page instead of getting a Basic prompt. If a browser still signs in with Basic, the admin interface shows a notice.
+HTTP Basic sign-in is deprecated for the browser and stays for scripts. A browser that opens the admin interface without credentials goes to the sign-in page instead of getting a Basic prompt. If a browser still signs in with Basic, the admin interface shows a notice. A request with a `Range` header, such as a media player's, gets a plain `401` without a Basic challenge, so send credentials with the first request.
 
 ### Local accounts and sign-in sessions
 
@@ -192,6 +192,8 @@ user_header = "X-Auth-Request-Preferred-Username"
 ## New interface preview
 
 The new interface is at `/app/` on the admin port, beside the current one. It has the sidebar, the account menu and an address for every workspace, such as `/app/feeds/<feed ID>`, so a link to a feed or an episode can be bookmarked and shared. Back and Forward work. The workspaces are placeholders for now: each one moves over from the current interface in a later release, and the current screen goes only when its replacement is ready.
+
+**Play** on an episode's page plays a downloaded episode in the player at the bottom of the window. The player keeps playing while you move between pages, and **Close** stops it. When your session ends, or you sign out, playback stops and the player clears. Signing in again does not resume it.
 
 ## Dashboard
 
