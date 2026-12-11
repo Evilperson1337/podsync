@@ -64,6 +64,7 @@ func TestLibraryEndpoint(t *testing.T) {
 	assert.Equal(t, "Ada", news.Author, "the configured author wins")
 	assert.Equal(t, "News", news.Category)
 	assert.Equal(t, "youtube", news.Provider)
+	assert.Equal(t, "https://www.youtube.com/channel/UC123", news.URL)
 	assert.Equal(t, "audio", news.Format)
 	assert.Equal(t, "@every 6h0m0s", news.Schedule)
 	assert.Equal(t, map[string]int{"published": 1, "error": 1}, news.Episodes)

@@ -77,7 +77,7 @@ const ORDERS = {
 
 /**
  * selectFeeds is the feeds the filters let through, in the chosen order. The search matches the
- * title, author or ID; sources and categories each match any selected value.
+ * title, author, ID or source address; sources and categories each match any selected value.
  * @param {LibraryFeed[]} feeds
  * @param {Filters} filters
  */
@@ -88,7 +88,7 @@ export function selectFeeds(feeds, { q, sources, categories, sort }) {
       (feed) =>
         (sources.length === 0 || sources.includes(feed.provider ?? "")) &&
         (categories.length === 0 || categories.includes(feed.category ?? "")) &&
-        (!needle || [feed.title, feed.author, feed.id].some((text) => (text ?? "").toLocaleLowerCase().includes(needle))),
+        (!needle || [feed.title, feed.author, feed.id, feed.url].some((text) => (text ?? "").toLocaleLowerCase().includes(needle))),
     )
     .sort(ORDERS[sort] ?? byTitle);
 }
@@ -182,7 +182,7 @@ export function mountLibrary(ctx) {
   const productionHost = h("div");
   const production = section("In production", productionHost);
 
-  const search = h("input", { type: "search", id: uid("ps-library-q"), autocomplete: "off", placeholder: "Search titles or authors…", value: filters.q });
+  const search = h("input", { type: "search", id: uid("ps-library-q"), autocomplete: "off", placeholder: "Search titles, authors or addresses…", value: filters.q });
   const sort = h(
     "select",
     { id: uid("ps-library-sort") },

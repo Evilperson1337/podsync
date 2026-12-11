@@ -26,6 +26,8 @@ type LibraryFeed struct {
 	Title    string `json:"title"`
 	Author   string `json:"author,omitempty"`
 	Category string `json:"category,omitempty"`
+	// URL is the source address from the configuration.
+	URL string `json:"url"`
 	// Provider is where the media comes from (youtube, vimeo, soundcloud, twitch or rumble), or
 	// empty when Podsync does not recognise the URL.
 	Provider      string         `json:"provider,omitempty"`
@@ -59,6 +61,7 @@ func libraryFeed(runtimeFeed FeedRuntime, stored *model.Feed) LibraryFeed {
 		Title:         firstNonEmpty(cfg.Custom.Title, status.Title, cfg.ID),
 		Author:        cfg.Custom.Author,
 		Category:      cfg.Custom.Category,
+		URL:           cfg.URL,
 		Format:        status.Format,
 		Schedule:      status.Schedule,
 		NextRun:       status.NextRun,

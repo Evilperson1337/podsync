@@ -13,6 +13,7 @@ export const TITLE_TTL_MS = 60_000;
  * @property {string} title the configured title, else the source's, else the ID
  * @property {string} [author]
  * @property {string} [category]
+ * @property {string} url the source address
  * @property {string} [provider]
  * @property {string} format
  * @property {string} schedule

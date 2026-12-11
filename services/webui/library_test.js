@@ -16,6 +16,7 @@ const NEWS = {
   author: "Ada Lane",
   category: "News",
   provider: "youtube",
+  url: "https://www.youtube.com/channel/UCmorning",
   format: "audio",
   episodes: { published: 10, error: 2 },
   last_success_at: "2026-12-01T10:00:00Z",
@@ -99,11 +100,12 @@ test("filters round-trip through the query string, defaults left out", () => {
   assert.deepEqual(readFilters("?sort=sideways&source=&source=vimeo&source=vimeo"), { q: "", sources: ["vimeo"], categories: [], sort: "title" });
 });
 
-test("search matches title, author or ID; sources and categories match any selected value", () => {
+test("search matches title, author, ID or address; sources and categories match any selected value", () => {
   const all = { q: "", sources: [], categories: [], sort: "title" };
   const ids = (filters) => selectFeeds(FEEDS, { ...all, ...filters }).map((f) => f.id);
   assert.deepEqual(ids({ q: "  ADA " }), ["news.daily"]);
   assert.deepEqual(ids({ q: "new" }), ["news.daily", "new"], "the ID too");
+  assert.deepEqual(ids({ q: "UCmorning" }), ["news.daily"], "and the source address");
   assert.deepEqual(ids({ sources: ["youtube", "rumble"] }), ["talk", "news.daily"]);
   assert.deepEqual(ids({ categories: ["News"], sources: ["rumble"] }), ["talk"]);
   assert.deepEqual(ids({ q: "zzz" }), []);
