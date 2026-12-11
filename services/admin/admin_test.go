@@ -400,10 +400,11 @@ func TestUpdateNowEndpoint(t *testing.T) {
 	busy := post("/api/feeds/busy/update")
 	assert.False(t, busy.Queued, "an update already queued is reported, not an error")
 	runtime.updates["busy"].RunStarted()
-	runtime.updates["busy"].RunFinished(errors.New("youtube said no"))
+	runtime.updates["busy"].RunFinished(errors.New(`Get "https://youtube.googleapis.com/?key=secret": refused`))
 	op = operation(busy.OperationID)
 	assert.Equal(t, "failed", op["state"])
-	assert.Equal(t, "youtube said no", op["error"])
+	assert.Equal(t, updateFailed, op["error"], "the error can hold an API key, so it stays in the log")
+	assert.NotContains(t, op["error"], "secret")
 
 	assert.Equal(t, http.StatusNotFound, request(http.MethodPost, "/api/feeds/nope/update", true).Code)
 

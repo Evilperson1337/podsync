@@ -22,6 +22,7 @@ import (
 	"github.com/mxpv/podsync/pkg/oidcauth"
 	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/pkg/session"
+	"github.com/mxpv/podsync/services/update"
 	"github.com/mxpv/podsync/services/webui"
 )
 
@@ -221,6 +222,9 @@ func (s *Server) handleUpdateNow(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(updateNowResponse{Queued: queued, OperationID: op.ID})
 }
 
+// updateFailed is what a failed feed update operation says. The error itself is logged.
+const updateFailed = "The update failed. The Podsync log has the details."
+
 // operationWatcher moves an operation as the feed update it follows starts and ends.
 type operationWatcher struct {
 	ops *operation.Registry
@@ -232,8 +236,13 @@ func (o operationWatcher) RunStarted() {
 }
 
 func (o operationWatcher) RunFinished(err error) {
-	if err != nil {
+	switch {
+	case errors.Is(err, update.ErrStopping):
 		logTransition(o.id, o.ops.Fail(o.id, err.Error()))
+		return
+	case err != nil:
+		// An update error can quote request URLs with API keys in them, so it stays in the log.
+		logTransition(o.id, o.ops.Fail(o.id, updateFailed))
 		return
 	}
 	logTransition(o.id, o.ops.Succeed(o.id))
