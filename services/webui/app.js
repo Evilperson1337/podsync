@@ -1,49 +1,55 @@
 // The new interface's entry point: finds out who is signed in, builds the shell around them, and
 // hands the stage to the router. Every workspace is a placeholder until its own ticket (P4-6).
+//
+// States are drawn by the central renderer (state-view.js), never here. When any request answers
+// 401 the session ends: protected content is cleared, the expired-session state takes the stage,
+// and drafts are held out of sight until the same account signs in again.
 import { h } from "./components/base.js";
 import "./components/app-shell.js";
 import "./components/section-nav.js";
 import "./components/account-menu.js";
 import "./components/empty-state.js";
-import "./components/skeleton.js";
-import { errorDetails } from "./components/error-panel.js";
 import { href, navFor, section } from "./routes.js";
 import { createRouter } from "./router.js";
+import { createDrafts } from "./drafts.js";
+import { createApi } from "./api.js";
+import { fromOutcome, stateOf } from "./states.js";
+import { createStateView } from "./state-view.js";
 
 const SIGN_IN = "/login.html";
 const ROLE_LABELS = { administrator: "Administrator", listener: "Listener" };
 const PARAM_LABELS = { feedId: "Feed ID", episodeId: "Episode ID" };
 
 const shell = document.querySelector("ps-app-shell");
+const states = createStateView({ shell });
+const drafts = createDrafts();
+const api = createApi({ onUnauthorized: () => expire() });
+
+// The signed-in session: who, and the router showing their workspaces. null when signed out.
+let session = null;
 
 async function main() {
-  shell.stage.replaceChildren(h("ps-skeleton", { label: "Loading" }));
-  let response;
-  try {
-    response = await fetch("/api/me", { headers: { Accept: "application/json" }, credentials: "same-origin" });
-  } catch {
-    showError({ message: "Podsync could not be reached.", correlationId: "" });
-    return;
-  }
-  if (response.status === 401) {
+  states.render(stateOf("loading"));
+  const outcome = await api.request("/api/me");
+  if (outcome.status === 401) {
+    // Not signed in when the page loads: go to sign-in once, and come back here afterwards.
     window.location.assign(`${SIGN_IN}?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
     return;
   }
-  const body = await response.json().catch(() => null);
-  if (!response.ok) {
-    showError(errorDetails(body));
+  // With nothing loaded yet there is no stale data to keep showing, so a lost connection is a
+  // failure here rather than the offline banner.
+  const state = outcome.status === 0 ? stateOf("failure", { message: "Podsync could not be reached.", retryable: true }) : fromOutcome(outcome);
+  if (state) {
+    states.render(state, { onAction: () => window.location.reload() });
     return;
   }
-  build(body);
-}
-
-function showError({ message, correlationId }) {
-  const panel = h("ps-error-panel", { message, "correlation-id": correlationId, retryable: true });
-  panel.addEventListener("ps-retry", () => window.location.reload());
-  shell.stage.replaceChildren(h("div", { class: "ps-page" }, panel));
+  build(outcome.body);
 }
 
 function build(me) {
+  session?.router.stop();
+  drafts.signIn(me.user);
+
   const menu = h("ps-account-menu", { name: me.user, "user-role": ROLE_LABELS[me.role] ?? me.role });
   menu.addEventListener("ps-sign-out", signOut);
   shell.topBar.replaceChildren(menu);
@@ -54,46 +60,80 @@ function build(me) {
 
   const router = createRouter({
     role: me.role,
+    drafts,
     render: (state) => {
+      // The placeholder workspaces request nothing, so the shell confirms the session on every
+      // route: a 401 ends it through onUnauthorized. Workspaces that load data (P4-6) make this
+      // check redundant.
+      api.request("/api/me");
       nav.current = state.route ? section(state.route) : "";
-      const view = viewFor(state);
+      shell.stage.scrollTop = 0;
+      if (state.status === "denied") {
+        document.title = `Permission denied · Podsync`;
+        const message = `Your account cannot use ${state.route.title}. Signing in again will not change this.`;
+        return states.render(stateOf("permission", { message }));
+      }
+      const view = viewFor(state, router);
       document.title = `${view.title} · Podsync`;
       shell.stage.replaceChildren(view.page);
-      shell.stage.scrollTop = 0;
       return { heading: view.heading };
     },
   });
-  shell.stage.addEventListener("ps-action", () => router.navigate(href("library")));
+  session = { me, router };
   router.start();
 }
 
-// viewFor draws the placeholder for a state: the workspace's title and the IDs it was opened
-// with, or why there is nothing to show.
-function viewFor({ status, route, params }) {
-  if (status === "not-found") {
-    return page("Page not found", null, "There is nothing at this address in Podsync.");
-  }
-  if (status === "denied") {
-    return page("Not available", null, `Your account cannot use ${route.title}.`);
-  }
-  const facts = Object.entries(params).map(([name, value]) => [h("dt", {}, PARAM_LABELS[name] ?? name), h("dd", {}, value)]);
-  return page(route.title, facts.length > 0 && h("dl", { class: "ps-page-facts" }, facts), null);
+// expire ends the session after a 401: the current draft goes to the policy, everything protected
+// is cleared, and the expired-session state takes the stage with focus on sign-in. It never
+// redirects by itself. ps-session-expired on document tells anything else holding protected
+// presentation (the player, P4-5) to stop and clear.
+function expire() {
+  if (!session) return;
+  session.router.stop();
+  session = null;
+  drafts.expire();
+  shell.topBar.replaceChildren();
+  shell.sidebar.replaceChildren();
+  document.title = "Session expired · Podsync";
+  states.render(stateOf(drafts.held() ? "combined" : "auth"), { onAction: resume });
+  document.dispatchEvent(new CustomEvent("ps-session-expired"));
 }
 
-function page(title, facts, problem) {
+// resume picks the session up again after the user signed in, here or in another tab. The same
+// account gets its drafts back; another account gets none (drafts.js).
+async function resume() {
+  const outcome = await api.request("/api/me");
+  if (outcome.ok && outcome.body) {
+    build(outcome.body);
+    states.announce(`Signed in as ${outcome.body.user}.`);
+  } else if (outcome.status === 401) {
+    states.announce("Still signed out. Sign in, then choose Continue.");
+  } else {
+    states.announce("Podsync could not be reached. Try again.");
+  }
+}
+
+// viewFor draws the placeholder for a route: the workspace's title and the IDs it was opened with,
+// or the reason there is nothing to show.
+function viewFor({ status, route, params }, router) {
+  if (status === "not-found") {
+    return page("Page not found", null, "There is nothing at this address in Podsync.", router);
+  }
+  const facts = Object.entries(params).map(([name, value]) => [h("dt", {}, PARAM_LABELS[name] ?? name), h("dd", {}, value)]);
+  return page(route.title, facts.length > 0 && h("dl", { class: "ps-page-facts" }, facts), null, router);
+}
+
+function page(title, facts, problem, router) {
   const heading = h("h1", { tabindex: "-1" }, title);
   const note = problem
-    ? h("ps-empty-state", { heading: "Nothing to show", message: problem, action: "Go to the Library" })
+    ? h("ps-empty-state", { heading: "Nothing to show", message: problem, action: "Go to the Library", "onps-action": () => router.navigate(href("library")) })
     : h("ps-empty-state", { heading: "Coming soon", message: `The ${title} workspace arrives in a later update.` });
   return { title, heading, page: h("div", { class: "ps-page" }, heading, facts, note) };
 }
 
 async function signOut() {
-  try {
-    await fetch("/api/v1/session", { method: "DELETE", credentials: "same-origin", headers: { "X-Podsync-Admin": "1" } });
-  } finally {
-    window.location.assign(SIGN_IN);
-  }
+  await api.request("/api/v1/session", { method: "DELETE" });
+  window.location.assign(SIGN_IN);
 }
 
 main();
