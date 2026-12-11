@@ -74,6 +74,7 @@ export function stateFor(op) {
 export function createOperations({ api, view, timers = globalThis, visibility = globalThis.document, storage = globalThis.sessionStorage }) {
   /** @type {Map<string, Tracked & {attempt: number, timer: any, inflight: boolean}>} */
   const ops = new Map();
+  const finishListeners = new Set();
   let storageKey = null; // per account, so another account never sees these labels
 
   const hidden = () => visibility?.visibilityState === "hidden";
@@ -175,6 +176,7 @@ export function createOperations({ api, view, timers = globalThis, visibility = 
     } else {
       save();
       draw(op);
+      if (TERMINAL.has(op.state)) for (const listener of [...finishListeners]) listener({ id: op.id, label: op.label, state: op.state });
     }
   }
 
@@ -261,5 +263,16 @@ export function createOperations({ api, view, timers = globalThis, visibility = 
 
   const list = () => [...ops.values()].map(({ id, label, state, progress, error, offline, polling }) => ({ id, label, state, progress, error, offline, polling }));
 
-  return { track, restore, dismiss, stop, list };
+  /**
+   * onFinish calls listener({id, label, state}) each time a poll reads that an operation ended
+   * (succeeded, failed or cancelled), so a screen can reload what it changed. It returns the
+   * function that stops the calls.
+   * @param {(op: {id: string, label: string, state: string}) => void} listener
+   */
+  function onFinish(listener) {
+    finishListeners.add(listener);
+    return () => finishListeners.delete(listener);
+  }
+
+  return { track, restore, dismiss, stop, list, onFinish };
 }

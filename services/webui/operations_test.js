@@ -329,3 +329,22 @@ test("stateFor never turns an unconfirmed or offline operation into success", ()
   assert.equal(stateFor({ ...base, state: "running", offline: true }).kind, "offlinejob");
   assert.equal(stateFor({ ...base, state: "running" }).progress, 50);
 });
+
+test("onFinish hears each operation that ends, once, and only while subscribed", async () => {
+  const { timers, api, ops } = setup();
+  const heard = [];
+  const stop = ops.onFinish((op) => heard.push(op));
+  ops.track("op1", "Update show");
+  ops.track("op2", "Update other");
+  api.answer(read({ state: "running" }), read({ state: "running" }), read({ state: "failed", error: "boom" }), lost, read({ state: "succeeded" }));
+  for (let i = 0; i < 5; i++) await timers.fire();
+  assert.deepEqual(heard, [
+    { id: "op1", label: "Update show", state: "failed" },
+    { id: "op2", label: "Update other", state: "succeeded" },
+  ], "a lost connection is not an end");
+  stop();
+  ops.track("op3", "Update third");
+  api.answer(read({ state: "cancelled" }));
+  await timers.fire();
+  assert.equal(heard.length, 2);
+});
