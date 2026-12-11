@@ -34,9 +34,10 @@ test("arrow keys wrap, Home and End jump, and focus follows selection", () => {
   assert.equal(selected(el), "Storage");
   assert.equal(document.activeElement.textContent, "Storage");
   press(tablist, "ArrowRight");
+  press(tablist, "ArrowRight");
   press(tablist, "End");
   press(tablist, "Home");
-  assert.deepEqual(changes, [{ id: "storage" }, { id: "general" }, { id: "storage" }, { id: "general" }]);
+  assert.deepEqual(changes, [{ id: "storage" }, { id: "general" }, { id: "filters" }, { id: "storage" }, { id: "general" }]);
   assert.deepEqual(el.querySelectorAll("[role=tab]").map((t) => t.getAttribute("tabindex")), ["0", "-1", "-1"]);
 });
 

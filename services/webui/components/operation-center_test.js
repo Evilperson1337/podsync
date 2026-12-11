@@ -39,7 +39,8 @@ test("an unconfirmed operation never reads as success", () => {
 });
 
 test("state changes are announced politely; the first list is not", () => {
-  const el = mount("ps-operation-center", { operations: [{ id: "op1", label: "Refresh", state: "running" }] });
+  const el = mount("ps-operation-center");
+  el.operations = [{ id: "op1", label: "Refresh", state: "running" }];
   assert.equal(live(el).textContent, "");
   el.operations = [
     { id: "op1", label: "Refresh", state: "succeeded" },
