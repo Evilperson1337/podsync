@@ -1,6 +1,8 @@
 import { Component, define, h } from "./base.js";
 import { formatDuration } from "./format.js";
 
+const ARROW_STEPS = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5 };
+
 // ps-player plays one episode with compact native controls around one <audio> element, built once
 // and kept for the element's life, so changing the episode or the page never interrupts it.
 // playback.js decides what plays; the player only shows it. It is hidden while nothing is loaded.
@@ -114,6 +116,13 @@ export class Player extends Component {
       min: "0",
       step: "1",
       oninput: () => (this.position = Number(seek.value)),
+      // The arrow keys skip a few seconds from where playback is, not from the slider's whole second.
+      onkeydown: (event) => {
+        const step = ARROW_STEPS[event.key];
+        if (step === undefined || seek.disabled) return;
+        event.preventDefault();
+        this.position = Math.min(Math.max(0, audio.currentTime + step), audio.duration);
+      },
     });
     const title = h("span", { class: "ps-player-title" });
     const subtitle = h("span", { class: "ps-player-subtitle" });

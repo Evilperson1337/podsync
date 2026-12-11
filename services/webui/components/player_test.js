@@ -1,4 +1,4 @@
-import { change, events, mount, reset } from "./testing/dom.js";
+import { change, events, mount, press, reset } from "./testing/dom.js";
 import "./player.js";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -98,6 +98,24 @@ test("the seek slider reads elapsed of total and moves playback", () => {
   el.position = 610;
   assert.equal(audio.currentTime, 610);
   assert.equal(el.position, 610);
+});
+
+test("arrow keys on the slider skip five seconds from where playback is", () => {
+  const { el, audio, seek } = setup();
+  el.load(EPISODE);
+  media(audio, { duration: 2530, at: 65.8 });
+  assert.equal(press(seek, "ArrowRight").defaultPrevented, true);
+  assert.equal(audio.currentTime, 70.8);
+  press(seek, "ArrowDown");
+  press(seek, "ArrowLeft");
+  assert.equal(audio.currentTime, 60.8);
+  audio.currentTime = 2;
+  press(seek, "ArrowLeft");
+  assert.equal(audio.currentTime, 0, "not before the start");
+  audio.currentTime = 2528;
+  press(seek, "ArrowUp");
+  assert.equal(audio.currentTime, 2530, "not past the end");
+  assert.equal(press(seek, "Home").defaultPrevented, false, "other keys are the slider's own");
 });
 
 test("load starts at the given position once the media's length is known", () => {
