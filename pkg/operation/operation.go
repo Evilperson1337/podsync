@@ -63,6 +63,8 @@ type Operation struct {
 	ID    string `json:"id"`
 	Kind  Kind   `json:"kind"`
 	Label string `json:"label"`
+	// FeedID is the feed the operation works on, when it works on one.
+	FeedID string `json:"feed_id,omitempty"`
 	// Owner is the user who started the operation. Listeners see only their own (Visible).
 	Owner string `json:"owner"`
 	State State  `json:"state"`
@@ -75,9 +77,10 @@ type Operation struct {
 
 // Spec describes a new operation.
 type Spec struct {
-	Kind  Kind
-	Label string
-	Owner string
+	Kind   Kind
+	Label  string
+	FeedID string
+	Owner  string
 }
 
 // Visible reports whether p may read op. It is the only visibility rule: administrators see every
@@ -148,7 +151,7 @@ func (r *Registry) Join(key string, spec Spec) (op Operation, started bool) {
 func (r *Registry) startLocked(spec Spec, key string) Operation {
 	r.pruneLocked()
 	now := r.now().UTC()
-	e := &entry{Operation: Operation{ID: newID(), Kind: spec.Kind, Label: spec.Label, Owner: spec.Owner, State: Queued, Created: now, Updated: now}, key: key}
+	e := &entry{Operation: Operation{ID: newID(), Kind: spec.Kind, Label: spec.Label, FeedID: spec.FeedID, Owner: spec.Owner, State: Queued, Created: now, Updated: now}, key: key}
 	r.ops[e.ID] = e
 	if key != "" {
 		r.keys[key] = e.ID

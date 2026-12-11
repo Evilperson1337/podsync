@@ -97,7 +97,7 @@ func (s *Server) handleStartSignatureJob(w http.ResponseWriter, r *http.Request)
 	}
 	req.FeedID = r.PathValue("id")
 	user := UserFromContext(r.Context())
-	op := s.ops.Start(operation.Spec{Kind: operation.KindSignatureJob, Label: signatureJobLabel(req), Owner: user})
+	op := s.ops.Start(operation.Spec{Kind: operation.KindSignatureJob, Label: signatureJobLabel(req), FeedID: req.FeedID, Owner: user})
 	req.OnChange = signatureOperation(s.ops, op.ID)
 	job, err := s.opts.Signatures.StartSignatureJob(req)
 	if err != nil {

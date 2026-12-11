@@ -408,6 +408,7 @@ func TestUpdateNowEndpoint(t *testing.T) {
 	assert.Equal(t, "queued", op["state"], "accepted, not complete")
 	assert.Equal(t, "feed-update", op["kind"])
 	assert.Equal(t, "alice", op["owner"])
+	assert.Equal(t, "show", op["feed_id"], "the Library matches updates to feeds by feed_id")
 
 	again := post("/api/feeds/show/update")
 	assert.Equal(t, accepted{Queued: false, OperationID: show.OperationID}, again, "asking again follows the same update")

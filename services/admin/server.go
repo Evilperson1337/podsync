@@ -201,7 +201,7 @@ func (s *Server) handleUpdateNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Asking again while an update started here is unfinished follows that update.
-	op, started := s.ops.Join("feed-update:"+feedID, operation.Spec{Kind: operation.KindFeedUpdate, Label: "Update " + feedID, Owner: user})
+	op, started := s.ops.Join("feed-update:"+feedID, operation.Spec{Kind: operation.KindFeedUpdate, Label: "Update " + feedID, FeedID: feedID, Owner: user})
 	queued := false
 	if started {
 		var err error
