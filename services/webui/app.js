@@ -11,7 +11,7 @@ import "./components/section-nav.js";
 import "./components/account-menu.js";
 import "./components/empty-state.js";
 import "./components/player.js";
-import { ADMINISTRATOR, href, navFor, section } from "./routes.js";
+import { href, navFor, section } from "./routes.js";
 import { createRouter } from "./router.js";
 import { createDrafts } from "./drafts.js";
 import { createApi } from "./api.js";
@@ -23,6 +23,7 @@ import { createPlayback } from "./playback.js";
 import { playAction } from "./episode-play.js";
 import { createFeeds } from "./feeds.js";
 import { mountLibrary } from "./library.js";
+import { mountPodcast } from "./podcast.js";
 
 const SIGN_IN = "/login.html";
 const ROLE_LABELS = { administrator: "Administrator", listener: "Listener" };
@@ -141,13 +142,22 @@ function viewFor({ status, route, params, path }, router) {
     return page("Page not found", null, "There is nothing at this address in Podsync.", router);
   }
   if (route.name === "states") return statesPage({ states });
+  const search = new URL(path, window.location.origin).search;
+  const { role } = session.me;
   if (route.name === "library") {
-    const search = new URL(path, window.location.origin).search;
-    return mountLibrary({ api, states, operations, feeds, role: session.me.role, search, replace: router.replace, navigate: router.navigate });
+    rememberLibrary(search);
+    const replace = (filters) => {
+      rememberLibrary(filters);
+      router.replace(filters);
+    };
+    return mountLibrary({ api, states, operations, feeds, role, search, replace, navigate: router.navigate });
+  }
+  if (route.name === "feed") {
+    const back = href("library") + librarySearch();
+    return mountPodcast({ api, states, operations, feeds, playback, role, params, search, replace: router.replace, navigate: router.navigate, back });
   }
   const facts = Object.entries(params).map(([name, value]) => [h("dt", {}, PARAM_LABELS[name] ?? name), h("dd", {}, value)]);
   let actions = null;
-  if (route.name === "feed" && session?.me.role === ADMINISTRATOR) actions = updateNow(params.feedId);
   if (route.name === "episode") actions = playAction({ ...params, api, states, playback, feeds });
   return page(route.title, facts.length > 0 && h("dl", { class: "ps-page-facts" }, facts), null, router, actions);
 }
@@ -160,31 +170,30 @@ function page(title, facts, problem, router, actions = null) {
   return { title, heading, page: h("div", { class: "ps-page" }, heading, facts, actions, note) };
 }
 
-// updateNow is the Podcast details action that asks the server to update a feed now. The server
-// answers 202: the update is accepted, and the operation center follows it to its end. Asking
-// again is safe (the server follows an update already under way), so a failed update offers Retry.
-function updateNow(feedId) {
-  const result = h("div", { class: "ps-page-result" });
-  const label = `Update ${feedId}`;
-  const retry = { method: "POST", path: `/api/feeds/${encodeURIComponent(feedId)}/update` };
-  async function request() {
-    button.disabled = true;
-    const outcome = await api.request(retry.path, { method: retry.method });
-    button.disabled = false;
-    const state = fromOutcome(outcome);
-    if (state?.kind === "progress" && state.operationId) {
-      result.replaceChildren();
-      operations.track(state.operationId, label, { retry });
-    } else if (state) {
-      states.render(state, { host: result });
-    }
+// The Library's filters, kept for the tab so that the way back from a podcast's page lands on the
+// Library as the user left it, after a reload too. Filters are not sensitive and not a draft.
+const LIBRARY_SEARCH = "podsync.library-search";
+
+function rememberLibrary(search) {
+  try {
+    sessionStorage.setItem(LIBRARY_SEARCH, search);
+  } catch {
+    // Storage can be refused; the way back then opens the Library unfiltered.
   }
-  const button = h("button", { type: "button", onclick: request }, "Update now");
-  return h("div", { class: "ps-page-actions" }, button, result);
+}
+
+function librarySearch() {
+  try {
+    const search = sessionStorage.getItem(LIBRARY_SEARCH) ?? "";
+    return search.startsWith("?") ? search : "";
+  } catch {
+    return "";
+  }
 }
 
 async function signOut() {
   playback.stop();
+  rememberLibrary("");
   await api.request("/api/v1/session", { method: "DELETE" });
   window.location.assign(SIGN_IN);
 }
