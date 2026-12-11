@@ -9,13 +9,14 @@ import "./components/app-shell.js";
 import "./components/section-nav.js";
 import "./components/account-menu.js";
 import "./components/empty-state.js";
-import { href, navFor, section } from "./routes.js";
+import { ADMINISTRATOR, href, navFor, section } from "./routes.js";
 import { createRouter } from "./router.js";
 import { createDrafts } from "./drafts.js";
 import { createApi } from "./api.js";
 import { fromOutcome, stateOf } from "./states.js";
 import { createStateView } from "./state-view.js";
 import { statesPage } from "./states-page.js";
+import { createOperations } from "./operations.js";
 
 const SIGN_IN = "/login.html";
 const ROLE_LABELS = { administrator: "Administrator", listener: "Listener" };
@@ -25,6 +26,7 @@ const shell = document.querySelector("ps-app-shell");
 const states = createStateView({ shell });
 const drafts = createDrafts();
 const api = createApi({ onUnauthorized: () => expire() });
+const operations = createOperations({ api, view: states });
 
 // The signed-in session: who, and the router showing their workspaces. null when signed out.
 let session = null;
@@ -68,6 +70,7 @@ function build(me) {
       // check redundant.
       api.request("/api/me");
       nav.current = state.route ? section(state.route) : "";
+      nav.page = state.route?.title ?? "Page not found";
       shell.stage.scrollTop = 0;
       if (state.status === "denied") {
         document.title = `Permission denied · Podsync`;
@@ -82,6 +85,7 @@ function build(me) {
   });
   session = { me, router };
   router.start();
+  operations.restore(me.user);
 }
 
 // expire ends the session after a 401: the current draft goes to the policy, everything protected
@@ -92,6 +96,7 @@ function expire() {
   if (!session) return;
   session.router.stop();
   session = null;
+  operations.stop();
   drafts.expire();
   shell.topBar.replaceChildren();
   shell.sidebar.replaceChildren();
@@ -122,15 +127,38 @@ function viewFor({ status, route, params }, router) {
   }
   if (route.name === "states") return statesPage({ states });
   const facts = Object.entries(params).map(([name, value]) => [h("dt", {}, PARAM_LABELS[name] ?? name), h("dd", {}, value)]);
-  return page(route.title, facts.length > 0 && h("dl", { class: "ps-page-facts" }, facts), null, router);
+  const actions = route.name === "feed" && session?.me.role === ADMINISTRATOR ? updateNow(params.feedId) : null;
+  return page(route.title, facts.length > 0 && h("dl", { class: "ps-page-facts" }, facts), null, router, actions);
 }
 
-function page(title, facts, problem, router) {
+function page(title, facts, problem, router, actions = null) {
   const heading = h("h1", { tabindex: "-1" }, title);
   const note = problem
     ? h("ps-empty-state", { heading: "Nothing to show", message: problem, action: "Go to the Library", "onps-action": () => router.navigate(href("library")) })
     : h("ps-empty-state", { heading: "Coming soon", message: `The ${title} workspace arrives in a later update.` });
-  return { title, heading, page: h("div", { class: "ps-page" }, heading, facts, note) };
+  return { title, heading, page: h("div", { class: "ps-page" }, heading, facts, actions, note) };
+}
+
+// updateNow is the Podcast details action that asks the server to update a feed now. The server
+// answers 202: the update is accepted, and the operation center follows it to its end. Asking
+// again is safe (the server follows an update already under way), so a failed update offers Retry.
+function updateNow(feedId) {
+  const result = h("div", { class: "ps-page-result" });
+  const label = `Update ${feedId}`;
+  async function request() {
+    button.disabled = true;
+    const outcome = await api.request(`/api/feeds/${encodeURIComponent(feedId)}/update`, { method: "POST" });
+    button.disabled = false;
+    const state = fromOutcome(outcome);
+    if (state?.kind === "progress" && state.operationId) {
+      result.replaceChildren();
+      operations.track(state.operationId, label, { retry: request });
+    } else if (state) {
+      states.render(state, { host: result });
+    }
+  }
+  const button = h("button", { type: "button", onclick: request }, "Update now");
+  return h("div", { class: "ps-page-actions" }, button, result);
 }
 
 async function signOut() {
