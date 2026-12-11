@@ -396,7 +396,48 @@ class HTMLDialogElement extends Element {
   }
 }
 
-const ELEMENT_CLASSES = { form: HTMLFormElement, dialog: HTMLDialogElement, option: HTMLOptionElement };
+// A stand-in for <audio> that never fetches anything. src reflects the attribute. play() fails
+// with no source, as a browser's does; otherwise it unpauses and fires "play". load() aborts:
+// paused, back to the start, no duration, and "emptied". A test plays the media's part by setting
+// duration and currentTime and dispatching the events a browser would ("durationchange",
+// "timeupdate", "ended", "error"). loads counts the calls to load().
+class HTMLAudioElement extends Element {
+  constructor(tagName) {
+    super(tagName);
+    this.paused = true;
+    this.currentTime = 0;
+    this.duration = NaN;
+    this.loads = 0;
+  }
+  get src() {
+    return this.getAttribute("src") ?? "";
+  }
+  set src(value) {
+    this.setAttribute("src", value);
+  }
+  play() {
+    if (!this.src) return Promise.reject(Object.assign(new Error("no supported source"), { name: "NotSupportedError" }));
+    if (this.paused) {
+      this.paused = false;
+      this.dispatchEvent(new Event("play"));
+    }
+    return Promise.resolve();
+  }
+  pause() {
+    if (this.paused) return;
+    this.paused = true;
+    this.dispatchEvent(new Event("pause"));
+  }
+  load() {
+    this.loads += 1;
+    this.paused = true;
+    this.currentTime = 0;
+    this.duration = NaN;
+    this.dispatchEvent(new Event("emptied"));
+  }
+}
+
+const ELEMENT_CLASSES = { form: HTMLFormElement, dialog: HTMLDialogElement, option: HTMLOptionElement, audio: HTMLAudioElement };
 
 // Custom elements in this fake are constructed by document.createElement only, so the
 // constructor finds its tag from the registry.

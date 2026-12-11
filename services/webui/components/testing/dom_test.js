@@ -138,3 +138,30 @@ test("focus is tracked as document.activeElement and reset clears the page", () 
   assert.equal(document.activeElement, document.body);
   assert.equal(document.body.children.length, 0);
 });
+
+test("audio stand-in plays only with a source, pauses, and aborts on load", async () => {
+  const audio = document.createElement("audio");
+  const seen = [];
+  for (const type of ["play", "pause", "emptied"]) audio.addEventListener(type, () => seen.push(type));
+  assert.equal(audio.paused, true);
+  assert.ok(Number.isNaN(audio.duration));
+  await assert.rejects(audio.play(), { name: "NotSupportedError" });
+
+  audio.src = "/media/1";
+  assert.equal(audio.getAttribute("src"), "/media/1");
+  await audio.play();
+  assert.equal(audio.paused, false);
+  audio.currentTime = 30;
+  audio.duration = 60;
+  audio.pause();
+  audio.pause();
+  assert.equal(audio.paused, true);
+
+  audio.removeAttribute("src");
+  audio.load();
+  assert.equal(audio.src, "");
+  assert.equal(audio.currentTime, 0);
+  assert.ok(Number.isNaN(audio.duration));
+  assert.equal(audio.loads, 1);
+  assert.deepEqual(seen, ["play", "pause", "emptied"]);
+});
