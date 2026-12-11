@@ -8,6 +8,7 @@ The native UI is built only from the components in this catalogue. They are the 
 - Styles are in `services/webui/components.css`. Load `services/webui/tokens.css` first. The styles use only the token custom properties. At 850px and below, navigation becomes a select, the sidebar becomes a bar, and the episode table stacks. With reduced motion, the shimmer and the sliding progress bar stop.
 - A screen sets data as JavaScript properties. Simple scalar properties can also be set as kebab-case attributes, for example `<ps-progress label="Upload" value="40">`. Setting a property re-renders the component. Text is always set as text and never parsed as markup.
 - Components report user actions as bubbling `CustomEvent`s. Each event's `detail` is listed below. Components never call the API themselves.
+- Screens never draw the shared states (loading, empty, failure and the rest) themselves. The renderer in `services/webui/state-view.js` draws them from these components. See [states.md](states.md).
 - Every component has a test in `services/webui/components/<name>_test.js`. The tests run under `node --test services/webui/components/` and use a small fake DOM, `components/testing/dom.js`.
 
 ## Catalogue

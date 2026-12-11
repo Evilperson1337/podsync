@@ -62,6 +62,14 @@ export const ROUTES = [
     roles: EVERYONE,
     nav: { label: "Account", group: "You" },
   },
+  {
+    // Every shared state drawn from example values, for checking them in a browser. Not in the
+    // navigation.
+    name: "states",
+    pattern: "/app/states",
+    title: "Shared states",
+    roles: ADMINISTRATORS,
+  },
 ];
 
 const segments = (path) => path.split("/").filter(Boolean);

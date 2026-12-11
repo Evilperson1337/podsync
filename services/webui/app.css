@@ -18,7 +18,23 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-button-link.ps-primary { color: var(--bg); background: var(--accent); border-color: var(--accent); }
 .ps-state-actions a:not(.ps-button-link) { color: var(--accent); }
 
+/* The Shared states page, states-page.js. */
+.ps-states { grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr); align-items: start; }
+.ps-states > h1, .ps-states > p { grid-column: 1 / -1; margin: 0; }
+.ps-states-catalog ul { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.ps-states-catalog button { width: 100%; text-align: left; }
+.ps-states-catalog button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.ps-states-group h2 { margin: var(--space-4) 0 var(--space-2); color: var(--muted); font-size: 12px; font-weight: normal; letter-spacing: 0.08em; text-transform: uppercase; }
+.ps-states-group:first-child h2 { margin-top: 0; }
+.ps-states-example { display: grid; gap: var(--space-3); min-width: 0; }
+.ps-states-example h2 { margin: 0; font: 22px var(--font-display); }
+.ps-states-example h3 { margin: var(--space-3) 0 0; font-size: 14px; }
+.ps-states-example p { margin: 0; }
+.ps-states-preview { min-width: 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); }
+
 @media (max-width: 850px) {
+  .ps-states { grid-template-columns: minmax(0, 1fr); }
+  .ps-states-catalog ul { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
   .ps-page { padding: var(--space-4); }
   .ps-page h1 { font-size: 26px; }
 }

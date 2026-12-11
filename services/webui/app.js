@@ -15,6 +15,7 @@ import { createDrafts } from "./drafts.js";
 import { createApi } from "./api.js";
 import { fromOutcome, stateOf } from "./states.js";
 import { createStateView } from "./state-view.js";
+import { statesPage } from "./states-page.js";
 
 const SIGN_IN = "/login.html";
 const ROLE_LABELS = { administrator: "Administrator", listener: "Listener" };
@@ -119,6 +120,7 @@ function viewFor({ status, route, params }, router) {
   if (status === "not-found") {
     return page("Page not found", null, "There is nothing at this address in Podsync.", router);
   }
+  if (route.name === "states") return statesPage({ states });
   const facts = Object.entries(params).map(([name, value]) => [h("dt", {}, PARAM_LABELS[name] ?? name), h("dd", {}, value)]);
   return page(route.title, facts.length > 0 && h("dl", { class: "ps-page-facts" }, facts), null, router);
 }

@@ -106,3 +106,9 @@ test("the table is well formed", () => {
     if (route.parent) assert.ok(ROUTES.some((r) => r.name === route.parent), `${route.name}: unknown parent`);
   }
 });
+
+test("the Shared states page is for administrators and stays out of the navigation", () => {
+  assert.equal(resolve("/app/states", ADMINISTRATOR).status, "ok");
+  assert.equal(resolve("/app/states", LISTENER).status, "denied");
+  assert.equal(navFor(ADMINISTRATOR).some((item) => item.id === "states"), false);
+});
