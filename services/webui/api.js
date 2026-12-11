@@ -2,9 +2,10 @@
 // lost connection: it returns an outcome for fromOutcome (states.js) to read. Only a request the
 // caller aborted rejects, with the AbortError, since nobody is waiting for its answer.
 
-// The admin server refuses a state-changing request without this header (services/admin/auth.go).
-const WRITE_HEADER = "X-Podsync-Admin";
-const SAFE_METHODS = new Set(["GET", "HEAD"]);
+// Every request carries this header (services/admin/auth.go). The admin server refuses a
+// state-changing request without it, and answers a 401 with no Basic challenge when it is there,
+// so the browser never shows its own password prompt over the expired-session state.
+const APP_HEADER = "X-Podsync-Admin";
 
 /**
  * @typedef {import("./states.js").Outcome} Outcome
@@ -22,8 +23,7 @@ export function createApi({ fetch: fetcher = globalThis.fetch, onUnauthorized = 
    */
   async function request(path, { method = "GET", body, headers = {}, signal } = {}) {
     method = method.toUpperCase();
-    const sent = { Accept: "application/json", ...headers };
-    if (!SAFE_METHODS.has(method)) sent[WRITE_HEADER] = "1";
+    const sent = { Accept: "application/json", ...headers, [APP_HEADER]: "1" };
     const json = body !== undefined && body !== null && Object.getPrototypeOf(body) === Object.prototype;
     if (json) sent["Content-Type"] = "application/json";
 

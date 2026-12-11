@@ -167,6 +167,16 @@ func TestPasswordAuth(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, request("root", "correct horse", true).Code)
 }
 
+func TestPasswordAuthNoChallengeForOwnPages(t *testing.T) {
+	srv, _ := newTestServer(t, Config{Enabled: true, Auth: AuthPassword, PasswordHash: passwordHash(t, "correct horse")}, nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.RemoteAddr = "192.0.2.10:1234"
+	req.Header.Set(csrfHeader, "1")
+	rec := serve(srv, req)
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	assert.Empty(t, rec.Header().Get("WWW-Authenticate"), "the page handles the 401; a challenge would open the browser's prompt")
+}
+
 func TestPasswordAuthLockout(t *testing.T) {
 	srv, _ := newTestServer(t, Config{Enabled: true, Auth: AuthPassword, PasswordHash: passwordHash(t, "pw")}, nil)
 	attempt := func(remote, password string) int {

@@ -77,7 +77,7 @@ A `503` without `error.maintenance` is a failure, because `pkg/apierror` uses it
 
 ## An expired session
 
-`api.js` reports every `401` to the shell, whoever made the request. The shell then does the following, once:
+`api.js` reports every `401` to the shell, whoever made the request. It sends `X-Podsync-Admin: 1` on every request, reads included. With that header present, the admin server answers a `401` without a `WWW-Authenticate: Basic` challenge. Without it, the browser would show its own password prompt over the page, or, headless, wait for one. The shell then does the following, once:
 
 1. It stops the router. The router offers the current view's draft to the policy.
 2. It hides every draft and clears the account menu, the navigation, the context bar, the notices and the stage.

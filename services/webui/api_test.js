@@ -16,23 +16,22 @@ function fakeFetch(respond) {
 const json = (status, body, headers = {}) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
 
-test("a read sends no write header and returns the parsed body", async () => {
+test("a read returns the parsed body", async () => {
   const { calls, fetch } = fakeFetch(() => json(200, [{ id: "a" }]));
   const outcome = await createApi({ fetch }).request("/api/v1/feeds");
   assert.deepEqual(outcome, { status: 200, method: "GET", ok: true, body: [{ id: "a" }], retryAfter: null });
   assert.equal(calls[0].credentials, "same-origin");
   assert.equal(calls[0].headers.Accept, "application/json");
-  assert.equal(calls[0].headers["X-Podsync-Admin"], undefined);
   assert.equal(fromOutcome(outcome), null);
 });
 
-test("every state-changing method carries the admin header", async () => {
+test("every request carries the app header, reads and writes alike", async () => {
   const { calls, fetch } = fakeFetch(() => new Response(null, { status: 204 }));
   const api = createApi({ fetch });
-  for (const method of ["post", "PUT", "PATCH", "DELETE"]) await api.request("/api/v1/session", { method });
+  for (const method of ["get", "post", "PUT", "PATCH", "DELETE"]) await api.request("/api/v1/session", { method, headers: { "X-Podsync-Admin": "0" } });
   assert.deepEqual(
     calls.map((c) => [c.method, c.headers["X-Podsync-Admin"]]),
-    [["POST", "1"], ["PUT", "1"], ["PATCH", "1"], ["DELETE", "1"]],
+    [["GET", "1"], ["POST", "1"], ["PUT", "1"], ["PATCH", "1"], ["DELETE", "1"]],
   );
 });
 

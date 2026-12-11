@@ -173,7 +173,11 @@ func (a *authenticator) passwordUser(w http.ResponseWriter, r *http.Request) (st
 		a.limiter.RecordFailure(user)
 		log.WithField("client", client).Warn("admin login failed")
 	}
-	w.Header().Set("WWW-Authenticate", `Basic realm="Podsync admin", charset="UTF-8"`)
+	// A request from Podsync's own pages handles a 401 itself. A Basic challenge would make the
+	// browser show its own password prompt over the page's sign-in, or, headless, wait for one.
+	if r.Header.Get(csrfHeader) == "" {
+		w.Header().Set("WWW-Authenticate", `Basic realm="Podsync admin", charset="UTF-8"`)
+	}
 	apierror.Write(w, r, &apierror.Error{Kind: apierror.KindUnauthenticated, Message: "sign in to the admin interface"})
 	return "", false
 }
