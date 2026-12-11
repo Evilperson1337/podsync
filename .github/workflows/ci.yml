@@ -62,7 +62,7 @@ jobs:
         with:
           node-version: 24
       # Explicit globs, so the run does not depend on how a Node version treats directory arguments.
-      - run: node --test 'services/admin/ui/*_test.js' 'services/webui/components/**/*_test.js'
+      - run: node --test 'services/admin/ui/*_test.js' 'services/webui/**/*_test.js'
 
   checks:
     name: Checks
