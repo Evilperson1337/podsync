@@ -32,3 +32,8 @@ func TestBuildOPML(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, expected, out)
 }
+
+func TestXMLURL(t *testing.T) {
+	assert.Equal(t, "https://pods.example/news.xml", XMLURL("https://pods.example", "news"))
+	assert.Equal(t, "https://pods.example/news.xml", XMLURL("https://pods.example/", "news"), "one slash between host and feed")
+}

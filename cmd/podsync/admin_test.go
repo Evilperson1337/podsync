@@ -157,9 +157,14 @@ func TestAdminRuntimeFeeds(t *testing.T) {
 	assert.False(t, feeds[0].NextRun.IsZero(), "the next run comes from the cron entry")
 	assert.True(t, feeds[0].NextRun.After(time.Date(2029, 1, 1, 0, 0, 0, 0, time.UTC)))
 
+	assert.Empty(t, feeds[0].RSSURL, "no public address without a hostname")
+
 	// A feed missing from the schedule still reports its configured schedule.
 	reloader.current.Feeds["unscheduled"] = &feed.Config{ID: "unscheduled", UpdatePeriod: time.Hour}
 	assert.Len(t, runtime.Feeds(), 2)
+
+	runtime.hostname = "https://pods.example/"
+	assert.Equal(t, "https://pods.example/show.xml", runtime.Feeds()[0].RSSURL, "the feed's RSS document under the hostname")
 }
 
 func TestRestartOnlyChangesIncludesAdmin(t *testing.T) {

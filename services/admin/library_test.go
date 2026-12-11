@@ -26,7 +26,8 @@ func adminGet(srv *Server, path string) *httptest.ResponseRecorder {
 func TestLibraryEndpoint(t *testing.T) {
 	runtime := fakeRuntime{feeds: []FeedRuntime{
 		{Config: &feed.Config{ID: "news", URL: "https://www.youtube.com/channel/UC123", Format: model.FormatAudio,
-			Custom: feed.Custom{Title: "Morning News", Author: "Ada", Category: "News", CoverArt: "https://img.example/news.jpg"}}, Schedule: "@every 6h0m0s"},
+			Custom: feed.Custom{Title: "Morning News", Author: "Ada", Category: "News", CoverArt: "https://img.example/news.jpg"}}, Schedule: "@every 6h0m0s",
+			RSSURL: "https://pods.example/news.xml"},
 		{Config: &feed.Config{ID: "pod", URL: "https://soundcloud.com/some/sets/pod", Format: model.FormatAudio}, Schedule: "0 3 * * *"},
 		{Config: &feed.Config{ID: "fresh", URL: "https://vimeo.com/channels/staffpicks", Format: model.FormatVideo}},
 		{Config: &feed.Config{ID: "odd", URL: "https://example.com/feed.xml", Format: model.FormatAudio}},
@@ -72,6 +73,7 @@ func TestLibraryEndpoint(t *testing.T) {
 	assert.Nil(t, news.LastSuccessAt)
 	assert.Equal(t, `Get "https://youtube.googleapis.com/youtube/v3/channels?…": 403`, news.LastFailure)
 	assert.True(t, strings.HasPrefix(news.ArtworkURL, "/api/v1/feeds/news/artwork?v="), news.ArtworkURL)
+	assert.Equal(t, "https://pods.example/news.xml", news.RSSURL)
 
 	pod := byID["pod"]
 	assert.Equal(t, "Pod Show", pod.Title, "the source's title when none is configured")
@@ -83,6 +85,7 @@ func TestLibraryEndpoint(t *testing.T) {
 	assert.Equal(t, "fresh", fresh.Title, "a feed that never synced is named by its ID")
 	assert.Equal(t, "vimeo", fresh.Provider)
 	assert.Empty(t, fresh.ArtworkURL, "no artwork: the interface shows its placeholder")
+	assert.Empty(t, fresh.RSSURL, "no public address when the runtime does not know it")
 	assert.Empty(t, fresh.Episodes)
 	assert.NotNil(t, fresh.Episodes, "always an object")
 

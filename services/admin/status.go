@@ -21,6 +21,8 @@ type FeedRuntime struct {
 	Schedule string
 	// NextRun is zero when the feed is not scheduled.
 	NextRun time.Time
+	// RSSURL is the public address of the feed's RSS document, or empty when it is not known.
+	RSSURL string
 }
 
 // ErrFeedNotFound means a request named a feed that is not configured.

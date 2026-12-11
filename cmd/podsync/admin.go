@@ -22,6 +22,9 @@ type adminRuntime struct {
 	queue    watchedEnqueuer
 	// sessions reports what updates learned about the Rumble session; nil reports nothing.
 	sessions rumbleSessionChecker
+	// hostname is the public base URL feeds are served under. The server section needs a restart
+	// to change, so the value Podsync started with is the one in use.
+	hostname string
 }
 
 // watchedEnqueuer queues a feed update that a caller follows; implemented by update.Scheduler.
@@ -63,6 +66,9 @@ func (r adminRuntime) Feeds() []admin.FeedRuntime {
 	feeds := make([]admin.FeedRuntime, 0, len(cfg.Feeds))
 	for id, feedConfig := range cfg.Feeds {
 		runtime := admin.FeedRuntime{Config: feedConfig, Schedule: feedCronSchedule(feedConfig)}
+		if r.hostname != "" {
+			runtime.RSSURL = feed.XMLURL(r.hostname, id)
+		}
 		if scheduled, ok := r.schedule.Lookup(id); ok {
 			runtime.Schedule = scheduled.Spec
 			runtime.NextRun = scheduled.NextRun

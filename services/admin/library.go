@@ -40,6 +40,8 @@ type LibraryFeed struct {
 	Episodes      map[string]int `json:"episodes"`
 	// ArtworkURL is the same-origin address of the feed's artwork, or empty when it has none.
 	ArtworkURL string `json:"artwork_url,omitempty"`
+	// RSSURL is the public address of the feed's RSS document, for a podcast app to subscribe to.
+	RSSURL string `json:"rss_url,omitempty"`
 }
 
 func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +71,7 @@ func libraryFeed(runtimeFeed FeedRuntime, stored *model.Feed) LibraryFeed {
 		LastFailureAt: status.LastFailureAt,
 		LastFailure:   redactURLQueries(status.LastFailure),
 		Episodes:      status.Episodes,
+		RSSURL:        runtimeFeed.RSSURL,
 	}
 	if info, err := builder.ParseURL(cfg.URL); err == nil {
 		feed.Provider = string(info.Provider)

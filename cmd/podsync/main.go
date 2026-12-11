@@ -338,7 +338,7 @@ func main() {
 		validateRuntime := func(next *Config) error { return validateRuntimeDependencies(ctx, next) }
 		adminServer, err := admin.New(admin.Options{
 			Config:     cfg.Admin,
-			Runtime:    adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler, sessions: manager},
+			Runtime:    adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler, sessions: manager, hostname: cfg.Server.Hostname},
 			DB:         database,
 			Version:    version,
 			ConfigPath: absPath(opts.ConfigPath),
