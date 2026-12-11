@@ -174,3 +174,107 @@ func TestSchedulerAppliesProviderScopedLimit(t *testing.T) {
 		assert.NotEmpty(t, executionID)
 	}
 }
+
+// watchUpdater blocks each update until released and returns the error set for its feed.
+type watchUpdater struct {
+	entered chan string
+	release chan struct{}
+	errs    map[string]error
+}
+
+func (u *watchUpdater) Update(_ context.Context, cfg *feed.Config) error {
+	u.entered <- cfg.ID
+	<-u.release
+	return u.errs[cfg.ID]
+}
+
+// recordingWatcher records what it hears, in order.
+type recordingWatcher struct {
+	mu     sync.Mutex
+	events []string
+	done   chan struct{}
+}
+
+func newRecordingWatcher() *recordingWatcher { return &recordingWatcher{done: make(chan struct{})} }
+
+func (w *recordingWatcher) RunStarted() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.events = append(w.events, "started")
+}
+
+func (w *recordingWatcher) RunFinished(err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err != nil {
+		w.events = append(w.events, "failed: "+err.Error())
+	} else {
+		w.events = append(w.events, "finished")
+	}
+	close(w.done)
+}
+
+func (w *recordingWatcher) heard() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.events...)
+}
+
+func (w *recordingWatcher) wait(t *testing.T) []string {
+	t.Helper()
+	select {
+	case <-w.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watcher never heard the update finish")
+	}
+	return w.heard()
+}
+
+func TestSchedulerWatchersFollowTheUpdate(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	updater := &watchUpdater{entered: make(chan string), release: make(chan struct{}), errs: map[string]error{"bad": assert.AnError}}
+	s := NewScheduler(updater, 1, 4)
+	s.Start(ctx)
+	defer func() {
+		cancel()
+		s.Stop()
+	}()
+
+	first := newRecordingWatcher()
+	require.True(t, s.EnqueueWatched(&feed.Config{ID: "show"}, first))
+	assert.Equal(t, "show", <-updater.entered)
+	assert.Equal(t, []string{"started"}, first.heard())
+
+	joined := newRecordingWatcher()
+	assert.False(t, s.EnqueueWatched(&feed.Config{ID: "show"}, joined), "a running feed is not queued again")
+	assert.Equal(t, []string{"started"}, joined.heard(), "a watcher that joins a running update hears it has started")
+
+	queuedBad := newRecordingWatcher()
+	require.True(t, s.EnqueueWatched(&feed.Config{ID: "bad"}, queuedBad))
+	joinedBad := newRecordingWatcher()
+	assert.False(t, s.EnqueueWatched(&feed.Config{ID: "bad"}, joinedBad), "a queued feed is not queued again")
+	assert.Empty(t, joinedBad.heard(), "a queued update has not started")
+
+	updater.release <- struct{}{}
+	assert.Equal(t, []string{"started", "finished"}, first.wait(t))
+	assert.Equal(t, []string{"started", "finished"}, joined.wait(t))
+
+	assert.Equal(t, "bad", <-updater.entered)
+	updater.release <- struct{}{}
+	want := []string{"started", "failed: " + assert.AnError.Error()}
+	assert.Equal(t, want, queuedBad.wait(t))
+	assert.Equal(t, want, joinedBad.wait(t))
+}
+
+func TestSchedulerStopFinishesWatchersOfUpdatesThatNeverRan(t *testing.T) {
+	// No workers run, so the update stays queued until Stop.
+	s := NewScheduler(&watchUpdater{}, 1, 4)
+	waiting := newRecordingWatcher()
+	require.True(t, s.EnqueueWatched(&feed.Config{ID: "b"}, waiting))
+	s.Stop()
+	assert.Equal(t, []string{"failed: " + ErrStopping.Error()}, waiting.wait(t))
+
+	late := newRecordingWatcher()
+	assert.False(t, s.EnqueueWatched(&feed.Config{ID: "c"}, late))
+	assert.Equal(t, []string{"failed: " + ErrStopping.Error()}, late.wait(t), "a stopping scheduler refuses and says why")
+}

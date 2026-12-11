@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"expvar"
 	"fmt"
 	"runtime/debug"
@@ -32,6 +33,17 @@ type FeedUpdater interface {
 	Update(ctx context.Context, feedConfig *feed.Config) error
 }
 
+// RunWatcher hears how one feed update goes: RunStarted when a worker begins it, then RunFinished
+// with the update's error. The scheduler calls both while holding its lock, so a watcher must be
+// quick and must not call the Scheduler.
+type RunWatcher interface {
+	RunStarted()
+	RunFinished(err error)
+}
+
+// ErrStopping finishes the watchers of updates that will not run because the scheduler stopped.
+var ErrStopping = errors.New("podsync is shutting down, so the update did not run")
+
 // Scheduler runs feed updates on a fixed pool of worker goroutines, fed by a bounded queue.
 // Enqueue is deduplicated: a feed already queued or already running is skipped rather than queued
 // twice. Some providers additionally get their own concurrency cap (see providerSem) independent
@@ -45,6 +57,7 @@ type Scheduler struct {
 	mu          sync.Mutex
 	enqueued    map[string]*feed.Config
 	inFlight    map[string]struct{}
+	watchers    map[string][]RunWatcher // by feed ID: who hears about its queued or running update
 	stopping    bool
 	activeRuns  int32
 	wg          sync.WaitGroup
@@ -67,6 +80,7 @@ func NewScheduler(updater FeedUpdater, workers int, queueSize int) *Scheduler {
 		queue:    make(chan *feed.Config, queueSize),
 		enqueued: map[string]*feed.Config{},
 		inFlight: map[string]struct{}{},
+		watchers: map[string][]RunWatcher{},
 		providerSem: map[model.Provider]chan struct{}{
 			model.ProviderRumble: make(chan struct{}, 1),
 		},
@@ -101,6 +115,16 @@ func (s *Scheduler) Stop() {
 	// cancels that context before calling Stop, and closing s.queue here as well would race with
 	// the unlocked send in Enqueue below.
 	s.wg.Wait()
+
+	// Updates still queued will never run: tell whoever is waiting for them.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, watchers := range s.watchers {
+		for _, w := range watchers {
+			w.RunFinished(ErrStopping)
+		}
+		delete(s.watchers, id)
+	}
 }
 
 // Enqueue schedules cfg for update, returning false without queueing it if cfg is nil, the
@@ -108,6 +132,14 @@ func (s *Scheduler) Stop() {
 // the queue is at capacity and every worker is busy (ordinary backpressure); it never blocks
 // indefinitely.
 func (s *Scheduler) Enqueue(cfg *feed.Config) bool {
+	return s.EnqueueWatched(cfg, nil)
+}
+
+// EnqueueWatched is Enqueue with a watcher for the update. When the feed is already queued or
+// running, w follows that update instead, and hears RunStarted at once if it is running. When the
+// scheduler is stopping, w hears RunFinished(ErrStopping) at once. Either way w hears RunFinished
+// exactly once. w may be nil.
+func (s *Scheduler) EnqueueWatched(cfg *feed.Config, w RunWatcher) bool {
 	if cfg == nil {
 		log.Info("skipping update enqueue because feed config is nil")
 		return false
@@ -118,23 +150,36 @@ func (s *Scheduler) Enqueue(cfg *feed.Config) bool {
 
 	if s.stopping {
 		log.WithFields(log.Fields{"feed_id": cfg.ID, "scheduler_ptr": fmt.Sprintf("%p", s)}).Info("skipping update enqueue because scheduler is stopping")
+		if w != nil {
+			w.RunFinished(ErrStopping)
+		}
 		s.mu.Unlock()
 		return false
 	}
 	if _, ok := s.inFlight[cfg.ID]; ok {
 		metricEnqueueDropped.Add(1)
 		log.WithField("feed_id", cfg.ID).Info("skipping update enqueue because feed is already running")
+		if w != nil {
+			s.watchers[cfg.ID] = append(s.watchers[cfg.ID], w)
+			w.RunStarted()
+		}
 		s.mu.Unlock()
 		return false
 	}
 	if _, ok := s.enqueued[cfg.ID]; ok {
 		metricEnqueueDropped.Add(1)
 		log.WithField("feed_id", cfg.ID).Info("skipping update enqueue because feed is already queued")
+		if w != nil {
+			s.watchers[cfg.ID] = append(s.watchers[cfg.ID], w)
+		}
 		s.mu.Unlock()
 		return false
 	}
 
 	s.enqueued[cfg.ID] = cfg
+	if w != nil {
+		s.watchers[cfg.ID] = []RunWatcher{w}
+	}
 	metricQueueDepth.Set(int64(len(s.enqueued)))
 	log.WithFields(log.Fields{
 		"feed_id":     cfg.ID,
@@ -187,7 +232,7 @@ func (s *Scheduler) worker(ctx context.Context, workerID int) {
 			if releaseProvider != nil {
 				releaseProvider()
 			}
-			s.finishFeed(cfg)
+			s.finishFeed(cfg, err)
 		}
 	}
 }
@@ -230,13 +275,20 @@ func (s *Scheduler) startFeed(cfg *feed.Config) {
 	delete(s.enqueued, cfg.ID)
 	s.inFlight[cfg.ID] = struct{}{}
 	metricQueueDepth.Set(int64(len(s.enqueued)))
+	for _, w := range s.watchers[cfg.ID] {
+		w.RunStarted()
+	}
 }
 
-func (s *Scheduler) finishFeed(cfg *feed.Config) {
+func (s *Scheduler) finishFeed(cfg *feed.Config, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.inFlight, cfg.ID)
 	metricQueueDepth.Set(int64(len(s.enqueued)))
+	for _, w := range s.watchers[cfg.ID] {
+		w.RunFinished(err)
+	}
+	delete(s.watchers, cfg.ID)
 }
 
 // QueueDepth returns the number of feeds currently waiting to start.
