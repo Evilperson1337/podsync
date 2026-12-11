@@ -184,6 +184,29 @@ func TestPasswordAuthNoChallengeForOwnPages(t *testing.T) {
 	assert.Empty(t, rec.Header().Get("WWW-Authenticate"), "the page handles the 401; a challenge would open the browser's prompt")
 }
 
+// The shell's player cannot set the app header on its media requests. When the session ends
+// mid-episode, the next range must not open the browser's password prompt over the page.
+func TestPasswordAuthNoChallengeForMedia(t *testing.T) {
+	srv, _ := newTestServer(t, Config{Enabled: true, Auth: AuthPassword, PasswordHash: passwordHash(t, "correct horse")}, nil)
+	for name, header := range map[string][2]string{
+		"ranged request":     {"Range", "bytes=0-"},
+		"audio element":      {"Sec-Fetch-Dest", "audio"},
+		"video element":      {"Sec-Fetch-Dest", "video"},
+		"page navigation":    {"Sec-Fetch-Dest", "document"},
+		"no browser headers": {"", ""},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/feeds/show/episodes/e1/media", nil)
+		req.RemoteAddr = "192.0.2.10:1234"
+		if header[0] != "" {
+			req.Header.Set(header[0], header[1])
+		}
+		rec := serve(srv, req)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code, name)
+		challenged := rec.Header().Get("WWW-Authenticate") != ""
+		assert.Equal(t, name == "page navigation" || name == "no browser headers", challenged, name)
+	}
+}
+
 func TestPasswordAuthLockout(t *testing.T) {
 	srv, _ := newTestServer(t, Config{Enabled: true, Auth: AuthPassword, PasswordHash: passwordHash(t, "pw")}, nil)
 	attempt := func(remote, password string) int {

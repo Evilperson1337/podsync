@@ -173,13 +173,27 @@ func (a *authenticator) passwordUser(w http.ResponseWriter, r *http.Request) (st
 		a.limiter.RecordFailure(user)
 		log.WithField("client", client).Warn("admin login failed")
 	}
-	// A request from Podsync's own pages handles a 401 itself. A Basic challenge would make the
-	// browser show its own password prompt over the page's sign-in, or, headless, wait for one.
-	if r.Header.Get(csrfHeader) == "" {
+	if wantsChallenge(r) {
 		w.Header().Set("WWW-Authenticate", `Basic realm="Podsync admin", charset="UTF-8"`)
 	}
 	apierror.Write(w, r, &apierror.Error{Kind: apierror.KindUnauthenticated, Message: "sign in to the admin interface"})
 	return "", false
+}
+
+// wantsChallenge reports whether a 401 should carry a Basic challenge. A Basic challenge makes the
+// browser show its own password prompt over the page, or, headless, wait for one. So there is none
+// for a request from Podsync's own pages, which handle a 401 themselves, and none for a media
+// element's, such as the player's next range after the session ended. A media element cannot set
+// the app header, but its requests carry Range, and Sec-Fetch-Dest where the browser sends it.
+func wantsChallenge(r *http.Request) bool {
+	if r.Header.Get(csrfHeader) != "" || r.Header.Get("Range") != "" {
+		return false
+	}
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "audio", "video", "track":
+		return false
+	}
+	return true
 }
 
 // requireSameOrigin rejects state-changing requests that could come from another site.
