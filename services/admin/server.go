@@ -73,6 +73,8 @@ type Server struct {
 	audio   AudioPreviews
 	// ops holds the operations this server's 202 responses started. In memory: a restart forgets them.
 	ops *operation.Registry
+	// artwork keeps the feed artwork the Library shows, fetched from its source.
+	artwork *artworkCache
 }
 
 // New creates the admin server. Config must already be validated.
@@ -89,7 +91,7 @@ func New(opts Options) (*Server, error) {
 	if opts.Sessions != nil && opts.Users != nil {
 		auth.sessions = opts.Sessions
 	}
-	srv := &Server{opts: opts, auth: auth, ops: operation.NewRegistry(nil)}
+	srv := &Server{opts: opts, auth: auth, ops: operation.NewRegistry(nil), artwork: newArtworkCache(nil)}
 	mux := &routeMux{ServeMux: http.NewServeMux()}
 	mux.HandleFunc("GET /api/me", srv.handleMe)
 	mux.HandleFunc("GET /api/status", srv.handleStatus)
@@ -97,6 +99,8 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("GET /api/feed-url", srv.handleCheckFeedURL)
 	mux.HandleFunc("POST /api/feeds/{id}/update", srv.handleUpdateNow)
 	mux.HandleFunc("GET /api/feeds/{id}/episodes", srv.handleEpisodes)
+	mux.HandleFunc("GET /api/v1/library", srv.handleLibrary)
+	mux.HandleFunc("GET /api/v1/feeds/{id}/artwork", srv.handleArtwork)
 	mux.HandleFunc("GET /api/v1/operations", operation.ListHandler(srv.ops, PrincipalFromContext))
 	mux.HandleFunc("GET /api/v1/operations/{id}", operation.GetHandler(srv.ops, PrincipalFromContext))
 	if opts.Signatures != nil {

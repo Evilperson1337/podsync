@@ -89,6 +89,24 @@ func buildStatus(ctx context.Context, database db.Storage, runtime Runtime) Stat
 }
 
 func buildFeedStatus(ctx context.Context, database db.Storage, runtimeFeed FeedRuntime) FeedStatus {
+	return feedStatus(runtimeFeed, readStoredFeed(ctx, database, runtimeFeed.Config.ID))
+}
+
+// readStoredFeed returns what the last update stored for a feed, or nil when it never synced or
+// cannot be read.
+func readStoredFeed(ctx context.Context, database db.Storage, feedID string) *model.Feed {
+	stored, err := database.GetFeed(ctx, feedID)
+	if err != nil {
+		if !errors.Is(err, model.ErrNotFound) {
+			log.WithError(err).WithField("feed_id", feedID).Warn("admin status: failed to read feed")
+		}
+		return nil
+	}
+	return stored
+}
+
+// feedStatus summarizes a configured feed and what was stored for it (nil when nothing was).
+func feedStatus(runtimeFeed FeedRuntime, stored *model.Feed) FeedStatus {
 	cfg := runtimeFeed.Config
 	status := FeedStatus{
 		ID:       cfg.ID,
@@ -101,12 +119,7 @@ func buildFeedStatus(ctx context.Context, database db.Storage, runtimeFeed FeedR
 	if cfg.Audiobookshelf.Enabled {
 		status.Audiobookshelf = &AudiobookshelfStatus{Directory: cfg.Audiobookshelf.Directory}
 	}
-
-	stored, err := database.GetFeed(ctx, cfg.ID)
-	if err != nil {
-		if !errors.Is(err, model.ErrNotFound) {
-			log.WithError(err).WithField("feed_id", cfg.ID).Warn("admin status: failed to read feed")
-		}
+	if stored == nil {
 		return status
 	}
 	status.Synced = true
