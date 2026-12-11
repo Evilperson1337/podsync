@@ -83,9 +83,11 @@ A `503` without `error.maintenance` is a failure, because `pkg/apierror` uses it
 1. It stops the router. The router offers the current view's draft to the policy.
 2. It hides every draft and clears the account menu, the navigation, the context bar, the notices and the stage.
 3. It shows `combined` when a draft is held, else `auth`, with focus on the sign-in link to `/login.html?next=<current path>`. The shell never redirects by itself.
-4. It dispatches `ps-session-expired` on `document`. Anything else that holds protected presentation, such as the player (P4-5), listens for it to pause and clear.
+4. It dispatches `ps-session-expired` on `document`. Anything else that holds protected presentation listens for it to pause and clear.
 
-Signing in in the same tab reloads the page, so a held draft would be lost. For that reason the `combined` sign-in link opens a new tab. **Continue after signing in** checks `/api/me` and rebuilds the shell. The same account gets its drafts back. A different account starts with none.
+The player (`services/webui/playback.js`) listens for `ps-session-expired`. When an episode is loaded, it pauses, stops the download, and removes the episode's title, subtitle, address and position from the page and from the system's media controls. It then announces "Playback stopped because your session expired." once. A media error in the player first asks `/api/me`. A `401` ends the session as above, and any other answer shows a failure in the player with **Try again**, which starts from the same position.
+
+Signing in in the same tab reloads the page, so a held draft would be lost. For that reason the `combined` sign-in link opens a new tab. **Continue after signing in** checks `/api/me` and rebuilds the shell. The same account gets its drafts back. A different account starts with none. Playback does not resume.
 
 ## Operations
 

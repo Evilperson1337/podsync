@@ -9,6 +9,7 @@ import "./components/app-shell.js";
 import "./components/section-nav.js";
 import "./components/account-menu.js";
 import "./components/empty-state.js";
+import "./components/player.js";
 import { ADMINISTRATOR, href, navFor, section } from "./routes.js";
 import { createRouter } from "./router.js";
 import { createDrafts } from "./drafts.js";
@@ -17,6 +18,8 @@ import { fromOutcome, stateOf } from "./states.js";
 import { createStateView } from "./state-view.js";
 import { statesPage } from "./states-page.js";
 import { createOperations } from "./operations.js";
+import { createPlayback } from "./playback.js";
+import { playAction } from "./episode-play.js";
 
 const SIGN_IN = "/login.html";
 const ROLE_LABELS = { administrator: "Administrator", listener: "Listener" };
@@ -27,6 +30,13 @@ const states = createStateView({ shell });
 const drafts = createDrafts();
 const api = createApi({ onUnauthorized: () => expire() });
 const operations = createOperations({ api, view: states });
+
+// The one player, made once in the shell's player region, which navigation never touches.
+const player = h("ps-player");
+shell.player.append(player);
+const playback = createPlayback({ player, api, view: states });
+// Close hides the player and the button with it, so focus goes back to the page.
+player.addEventListener("ps-close", () => shell.stage.focus());
 
 // The signed-in session: who, and the router showing their workspaces. null when signed out.
 let session = null;
@@ -91,7 +101,7 @@ function build(me) {
 // expire ends the session after a 401: the current draft goes to the policy, everything protected
 // is cleared, and the expired-session state takes the stage with focus on sign-in. It never
 // redirects by itself. ps-session-expired on document tells anything else holding protected
-// presentation (the player, P4-5) to stop and clear.
+// presentation (the player, playback.js) to stop and clear.
 function expire() {
   if (!session) return;
   session.router.stop();
@@ -127,7 +137,9 @@ function viewFor({ status, route, params }, router) {
   }
   if (route.name === "states") return statesPage({ states });
   const facts = Object.entries(params).map(([name, value]) => [h("dt", {}, PARAM_LABELS[name] ?? name), h("dd", {}, value)]);
-  const actions = route.name === "feed" && session?.me.role === ADMINISTRATOR ? updateNow(params.feedId) : null;
+  let actions = null;
+  if (route.name === "feed" && session?.me.role === ADMINISTRATOR) actions = updateNow(params.feedId);
+  if (route.name === "episode") actions = playAction({ ...params, api, states, playback });
   return page(route.title, facts.length > 0 && h("dl", { class: "ps-page-facts" }, facts), null, router, actions);
 }
 
@@ -163,6 +175,7 @@ function updateNow(feedId) {
 }
 
 async function signOut() {
+  playback.stop();
   await api.request("/api/v1/session", { method: "DELETE" });
   window.location.assign(SIGN_IN);
 }

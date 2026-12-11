@@ -10,6 +10,9 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .ps-page-result:empty { display: none; }
 .ps-page-result { flex-basis: 100%; }
+.ps-page-play { display: grid; gap: var(--space-3); }
+.ps-page-play h2 { margin: 0; font: 22px var(--font-display); overflow-wrap: anywhere; }
+.ps-page-play p { margin: 0; }
 
 /* Shared states, drawn by state-view.js. */
 .ps-state-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-right: var(--space-4); border-bottom: 1px solid var(--line); background: var(--walnut); }
