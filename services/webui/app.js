@@ -145,14 +145,15 @@ function page(title, facts, problem, router, actions = null) {
 function updateNow(feedId) {
   const result = h("div", { class: "ps-page-result" });
   const label = `Update ${feedId}`;
+  const retry = { method: "POST", path: `/api/feeds/${encodeURIComponent(feedId)}/update` };
   async function request() {
     button.disabled = true;
-    const outcome = await api.request(`/api/feeds/${encodeURIComponent(feedId)}/update`, { method: "POST" });
+    const outcome = await api.request(retry.path, { method: retry.method });
     button.disabled = false;
     const state = fromOutcome(outcome);
     if (state?.kind === "progress" && state.operationId) {
       result.replaceChildren();
-      operations.track(state.operationId, label, { retry: request });
+      operations.track(state.operationId, label, { retry });
     } else if (state) {
       states.render(state, { host: result });
     }

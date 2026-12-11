@@ -94,18 +94,18 @@ A `202` response means the server accepted the work, not that it is done. The sc
 ```js
 const outcome = await api.request(`/api/feeds/${id}/update`, { method: "POST" });
 const state = fromOutcome(outcome);
-if (state?.kind === "progress" && state.operationId) operations.track(state.operationId, "Update show", { retry: again });
+if (state?.kind === "progress" && state.operationId) operations.track(state.operationId, "Update show", { retry: { method: "POST", path } });
 else if (state) states.render(state, { host: result });
 ```
 
-Pass `retry` only when repeating the original request is safe. Asking for a feed update twice is safe, because the server follows the update already under way. Without `retry`, a failed row has no Retry button.
+Pass `retry`, the original request's method and path, only when sending that request again is safe. Asking for a feed update twice is safe, because the server follows the update already under way. Without `retry`, a failed row has no Retry button. Retry sends the request again from the tracker: when the server accepts it, the new operation takes the failed one's place, and when it refuses, the failed row says why.
 
 The tracker (`operations.js`) reads `GET /api/v1/operations/{id}` through `fromOutcome`, and draws each operation through `render`:
 
 - It reads after 1 second, then backs off: 2, 4, 8, then every 10 seconds (`nextDelay`). It stops at `succeeded`, `failed` or `cancelled`.
 - It stops while the tab is hidden. When the tab is shown again, every unfinished operation reads "Not confirmed yet" (`unconfirmed`) and is read at once.
 - A lost connection shows the operation as `offlinejob`: unconfirmed, with the lost-connection banner and its last acknowledged progress. A `429` or `5xx` answer shows it as unconfirmed. Polling goes on in both cases.
-- The IDs and labels of unfinished operations are kept in `sessionStorage`, per account. After a reload they come back as unconfirmed and are read at once.
+- The ID, label and `retry` request of each unfinished operation are kept in `sessionStorage`, per account. A request body is never kept. After a reload they come back as unconfirmed and are read at once.
 - A `404` means the server no longer knows the operation, usually because it restarted. The row stays unconfirmed, says that the outcome is unknown, and stops polling. The user dismisses it.
 - When the session ends, the tracker forgets everything in memory. Signing in again as the same account restores the stored IDs.
 

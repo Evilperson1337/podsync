@@ -17,6 +17,9 @@ const STORAGE_PREFIX = "podsync.operations:";
 
 export const UNKNOWN_OUTCOME = "Podsync no longer has a record of this operation, perhaps because it restarted. Its outcome is unknown.";
 
+// isRetry checks a stored retry before it is trusted: only an API request is ever repeated.
+const isRetry = (r) => typeof r?.method === "string" && typeof r?.path === "string" && r.path.startsWith("/api/");
+
 /**
  * nextDelay is how long to wait, in seconds, before poll number attempt (from 0): 1, 2, 4, 8,
  * then 10 from then on.
@@ -35,7 +38,11 @@ export function nextDelay(attempt) {
  * @property {string} [error] why it failed, or why its outcome is unknown
  * @property {boolean} offline the last read failed for want of a connection
  * @property {boolean} polling the browser still expects a newer state
- * @property {(() => void) | null} retry repeats the original request; set only when that is safe
+ * @property {Retry | null} retry the original request, set only when repeating it is safe
+ *
+ * A request that is safe to send again. It is data, not a function, so it survives a reload. It
+ * holds no body, so nothing sensitive is stored.
+ * @typedef {{method: string, path: string}} Retry
  */
 
 /**
@@ -51,7 +58,7 @@ export function stateFor(op) {
     status: op.state,
     progress,
     error: op.error || undefined,
-    retryable: op.state === "failed" && typeof op.retry === "function" ? true : undefined,
+    retryable: op.state === "failed" && op.retry ? true : undefined,
   });
 }
 
@@ -62,7 +69,7 @@ export function stateFor(op) {
  * @param {{render: Function, removeOperation: (id: string) => void, clear: (key: string) => void}} options.view state-view.js
  * @param {{setTimeout: Function, clearTimeout: Function}} [options.timers]
  * @param {{visibilityState: string, addEventListener: Function}} [options.visibility] the document
- * @param {Storage} [options.storage] sessionStorage: tracked IDs and labels survive a reload
+ * @param {Storage} [options.storage] sessionStorage: tracked operations survive a reload
  */
 export function createOperations({ api, view, timers = globalThis, visibility = globalThis.document, storage = globalThis.sessionStorage }) {
   /** @type {Map<string, Tracked & {attempt: number, timer: any, inflight: boolean}>} */
@@ -88,7 +95,7 @@ export function createOperations({ api, view, timers = globalThis, visibility = 
 
   function save() {
     if (!storageKey) return;
-    const kept = [...ops.values()].filter((op) => op.polling).map(({ id, label }) => ({ id, label }));
+    const kept = [...ops.values()].filter((op) => op.polling).map(({ id, label, retry }) => (retry ? { id, label, retry } : { id, label }));
     try {
       if (kept.length) storage?.setItem(storageKey, JSON.stringify(kept));
       else storage?.removeItem(storageKey);
@@ -100,7 +107,10 @@ export function createOperations({ api, view, timers = globalThis, visibility = 
   function load() {
     try {
       const list = JSON.parse(storage?.getItem(storageKey) ?? "[]");
-      return Array.isArray(list) ? list.filter((o) => typeof o?.id === "string" && o.id && typeof o?.label === "string" && o.label) : [];
+      if (!Array.isArray(list)) return [];
+      return list
+        .filter((o) => typeof o?.id === "string" && o.id && typeof o?.label === "string" && o.label)
+        .map(({ id, label, retry }) => ({ id, label, retry: isRetry(retry) ? { method: retry.method, path: retry.path } : null }));
     } catch {
       return [];
     }
@@ -115,15 +125,29 @@ export function createOperations({ api, view, timers = globalThis, visibility = 
     const op = ops.get(id);
     if (!op) return;
     if (action === "dismiss") dismiss(id);
-    else if (action === "retry" && op.state === "failed" && op.retry) {
-      const again = op.retry;
-      dismiss(id);
-      again();
-    } else if (action === "retry" && op.polling) {
+    else if (action === "retry" && op.state === "failed" && op.retry) repeat(op);
+    else if (action === "retry" && op.polling) {
       // "Reconnect and check" on the lost-connection banner: read now.
       op.attempt = 0;
       pollSoon(op, 0);
     }
+  }
+
+  // repeat sends a failed operation's original request again. Accepted, the new operation takes the
+  // old one's place; refused, the old row says why.
+  async function repeat(op) {
+    const { method, path } = op.retry;
+    const outcome = await api.request(path, { method });
+    if (ops.get(op.id) !== op) return;
+    const state = fromOutcome(outcome);
+    if (state?.kind === "progress" && state.operationId) {
+      dismiss(op.id);
+      track(state.operationId, op.label, { retry: op.retry });
+      return;
+    }
+    if (state?.kind === "auth" || state?.kind === "combined") return;
+    op.error = `Retry failed: ${state?.message ?? "Podsync did not accept the request."}`;
+    draw(op);
   }
 
   function cancelTimer(op) {
@@ -181,11 +205,11 @@ export function createOperations({ api, view, timers = globalThis, visibility = 
   }
 
   /**
-   * track starts following an operation the server accepted. retry, when given, repeats the
-   * original request; pass it only when repeating that request is safe.
+   * track starts following an operation the server accepted. retry, when given, is the original
+   * request; pass it only when sending that request again is safe.
    * @param {string} id
    * @param {string} label
-   * @param {{retry?: () => void}} [options]
+   * @param {{retry?: Retry | null}} [options]
    */
   function track(id, label, { retry = null } = {}) {
     const known = ops.get(id);
@@ -212,8 +236,8 @@ export function createOperations({ api, view, timers = globalThis, visibility = 
    */
   function restore(user) {
     storageKey = STORAGE_PREFIX + user;
-    for (const { id, label } of load()) {
-      if (!ops.has(id)) add({ id, label, state: "unconfirmed" });
+    for (const { id, label, retry } of load()) {
+      if (!ops.has(id)) add({ id, label, state: "unconfirmed", retry });
     }
   }
 

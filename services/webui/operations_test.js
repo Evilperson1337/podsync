@@ -207,13 +207,13 @@ test("a poll that answers while hidden does not schedule another", async () => {
 test("a reload restores tracked operations as unconfirmed, then reconciles", async () => {
   const first = setup();
   first.ops.restore("ada");
-  first.ops.track("op1", "Update show");
+  first.ops.track("op1", "Update show", { retry: { method: "POST", path: "/api/feeds/show/update" } });
   first.ops.track("op2", "Update news");
   const saved = first.storage.data.get("podsync.operations:ada");
   assert.deepEqual(JSON.parse(saved), [
-    { id: "op1", label: "Update show" },
+    { id: "op1", label: "Update show", retry: { method: "POST", path: "/api/feeds/show/update" } },
     { id: "op2", label: "Update news" },
-  ], "only IDs and labels are kept");
+  ], "IDs, labels and safe retries are kept, nothing else");
 
   const { timers, api, view, ops } = setup({ storage: fakeStorage({ "podsync.operations:ada": saved }) });
   ops.restore("ada");
@@ -224,6 +224,20 @@ test("a reload restores tracked operations as unconfirmed, then reconciles", asy
   assert.equal(await timers.fire(), 0);
   assert.equal(status(view, "op1"), "succeeded");
   assert.equal(status(view, "op2"), "running");
+});
+
+test("a restored operation keeps its retry, and a stored retry outside the API is dropped", async () => {
+  const stored = [
+    { id: "op1", label: "Update show", retry: { method: "POST", path: "/api/feeds/show/update" } },
+    { id: "op2", label: "Odd", retry: { method: "POST", path: "https://elsewhere.example/x" } },
+  ];
+  const { timers, api, view, ops } = setup({ storage: fakeStorage({ "podsync.operations:ada": JSON.stringify(stored) }) });
+  ops.restore("ada");
+  api.answer(read({ state: "failed" }), read({ state: "failed" }));
+  await timers.fire();
+  await timers.fire();
+  assert.equal(view.drawn.get("op1").retryable, true);
+  assert.equal(view.drawn.get("op2").retryable, undefined);
 });
 
 test("another account does not get the tracked operations", () => {
@@ -250,8 +264,9 @@ test("a 404 means the outcome is unknown: unconfirmed, explained, not polled, di
 
 test("Retry is offered only when the producer said repeating the request is safe", async () => {
   const { timers, api, view, ops } = setup();
-  let repeated = 0;
-  ops.track("safe", "Update show", { retry: () => repeated++ });
+  const again = { method: "POST", path: "/api/feeds/show/update" };
+  const posts = [];
+  ops.track("safe", "Update show", { retry: again });
   ops.track("unsafe", "Apply signature rule");
   api.answer(read({ state: "failed", error: "boom" }), read({ state: "failed", error: "boom" }));
   await timers.fire();
@@ -259,11 +274,30 @@ test("Retry is offered only when the producer said repeating the request is safe
   assert.equal(view.drawn.get("safe").retryable, true);
   assert.equal(view.drawn.get("unsafe").retryable, undefined);
 
+  const request = api.request;
+  api.request = async (path, options) => {
+    posts.push(`${options?.method} ${path}`);
+    return request(path, options);
+  };
   view.act("unsafe", "retry");
   assert.ok(view.drawn.has("unsafe"), "Retry does nothing without a safe repeat");
+  api.answer({ status: 202, method: "POST", ok: true, body: { queued: true, operation_id: "again" }, retryAfter: null });
   view.act("safe", "retry");
-  assert.equal(repeated, 1);
-  assert.equal(view.drawn.has("safe"), false, "the failed row makes way for the new request");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(posts, ["POST /api/feeds/show/update"]);
+  assert.equal(view.drawn.has("safe"), false, "the failed row makes way for the new operation");
+  assert.equal(status(view, "again"), "queued");
+});
+
+test("a refused retry keeps the failed row and says why", async () => {
+  const { timers, api, view, ops } = setup();
+  ops.track("op1", "Update show", { retry: { method: "POST", path: "/api/feeds/show/update" } });
+  api.answer(read({ state: "failed" }), { status: 404, method: "POST", ok: false, body: { error: { kind: "not_found", message: "feed not found" } }, retryAfter: null });
+  await timers.fire();
+  view.act("op1", "retry");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(status(view, "op1"), "failed");
+  assert.equal(view.drawn.get("op1").error, "Retry failed: feed not found");
 });
 
 test("tracking an operation twice follows it once", () => {
@@ -290,6 +324,7 @@ test("stop forgets everything and drops polls still in flight", async () => {
 
 test("stateFor never turns an unconfirmed or offline operation into success", () => {
   const base = { id: "op1", label: "Update show", progress: 0.5, error: "", offline: false, polling: true, retry: null };
+  assert.equal(stateFor({ ...base, state: "failed", retry: { method: "POST", path: "/api/x" } }).retryable, true);
   assert.equal(stateFor({ ...base, state: "unconfirmed" }).status, "unconfirmed");
   assert.equal(stateFor({ ...base, state: "running", offline: true }).kind, "offlinejob");
   assert.equal(stateFor({ ...base, state: "running" }).progress, 50);
