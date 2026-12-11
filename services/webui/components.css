@@ -90,15 +90,10 @@ ps-app-shell {
 }
 .ps-stage { flex: 1; min-width: 0; overflow: auto; background: var(--bg); }
 .ps-stage:focus { outline: none; }
-.ps-player {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-6);
-  border-top: 1px solid var(--line);
-  background: var(--walnut);
-}
-.ps-player:empty { display: none; }
+/* The player region is a row of the shell's column, so the stage gives up the room and nothing is
+   covered. With no player showing, the region and its landmark are gone. */
+.ps-player { flex: none; }
+.ps-player:not(:has(ps-player:not([hidden]))) { display: none; }
 
 /* Section navigation */
 .ps-nav-list { list-style: none; margin: 0; padding: 0; }
@@ -266,6 +261,22 @@ ps-progress { display: flex; align-items: center; gap: var(--space-2); }
 .ps-tablist [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
 .ps-tabpanel { padding: var(--space-4) 0; }
 
+/* Player */
+ps-player { display: block; padding: var(--space-2) var(--space-6); border-top: 1px solid var(--line); background: var(--walnut); }
+.ps-player-bar { display: flex; align-items: center; gap: var(--space-3); }
+.ps-player-toggle { flex: none; min-width: 5.5em; }
+.ps-player-close { flex: none; }
+.ps-player-info { display: grid; flex: 0 1 18rem; min-width: 0; }
+.ps-player-title, .ps-player-subtitle { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ps-player-title { font-weight: 600; }
+.ps-player-subtitle { color: var(--muted); font-size: 12px; }
+.ps-player-seek { flex: 1 1 8rem; min-width: 0; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.ps-player-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ps-player-problem { padding-top: var(--space-2); }
+.ps-player-problem:empty { display: none; }
+/* A toast rises above the player instead of covering its controls. */
+ps-app-shell:has(ps-player:not([hidden])) .ps-notice-toast { bottom: calc(var(--space-6) + 4rem); }
+
 /* Narrow screens: compact navigation, stacked tables, no fixed sidebar. */
 @media (max-width: 850px) {
   .ps-top { flex-wrap: wrap; gap: var(--space-3); padding: var(--space-2) var(--space-4); }
@@ -279,7 +290,14 @@ ps-progress { display: flex; align-items: center; gap: var(--space-2); }
   .ps-operation-center.is-expanded .ps-operation-list { max-height: 40vh; overflow: auto; }
   .ps-workspace { flex-direction: column; }
   .ps-sidebar { width: auto; overflow: visible; padding: var(--space-2) var(--space-4); border-right: 0; border-bottom: 1px solid var(--line); background: var(--panel); }
-  .ps-player { padding: var(--space-2) var(--space-3); gap: var(--space-2); }
+  /* Compact player: title and Close on the first row, the seek bar across the second. */
+  ps-player { padding: var(--space-2) var(--space-3); }
+  .ps-player-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "toggle info close" "seek seek time"; gap: var(--space-1) var(--space-2); }
+  .ps-player-toggle { grid-area: toggle; }
+  .ps-player-info { grid-area: info; }
+  .ps-player-close { grid-area: close; }
+  .ps-player-seek { grid-area: seek; width: 100%; }
+  .ps-player-time { grid-area: time; font-size: 12px; }
   .ps-nav-links { display: none; }
   .ps-nav-mobile { display: block; }
   .ps-nav-mobile select { max-width: 100%; }
@@ -290,6 +308,7 @@ ps-progress { display: flex; align-items: center; gap: var(--space-2); }
   .ps-episode-table tbody [data-label]::before { content: attr(data-label); flex: 0 0 9ch; color: var(--muted); font-size: 12px; }
 
   .ps-notice-toast { left: var(--space-3); right: var(--space-3); bottom: var(--space-3); }
+  ps-app-shell:has(ps-player:not([hidden])) .ps-notice-toast { bottom: calc(var(--space-3) + 6rem); }
   .ps-inspector { border-left: 0; border-top: 1px solid var(--line); }
   .ps-tablist { gap: var(--space-3); }
 }
