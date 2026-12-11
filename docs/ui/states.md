@@ -10,6 +10,7 @@ The new interface draws its 16 shared states from one contract and one renderer,
 | `services/webui/state-view.js` | The renderer: `createStateView({shell})` returns `render`, `clear` and `announce`. |
 | `services/webui/api.js` | `createApi({onUnauthorized}).request(path, options)`, which returns an outcome and never throws for an HTTP error. |
 | `services/webui/drafts.js` | The draft policy: `createDrafts()`. |
+| `services/webui/operations.js` | Operation progress: `createOperations({api, view})` polls accepted operations until they end. |
 | `services/webui/states-page.js` | The `/app/states` page and its example values. |
 
 ## How a screen shows a state
@@ -23,7 +24,7 @@ if (state) states.render(state, { host: content, onAction: (action) => action ==
 else draw(outcome.body);
 ```
 
-`fromOutcome` returns `null` when the outcome is data to show. `render` draws inline states into `host`, which is the stage by default. It puts banners, toasts and operations in the shell's notice area, and it asks dialog states with `ps-confirm`. For a dialog state, `render` returns `{answer}`, a promise of the user's choice.
+`fromOutcome` returns `null` when the outcome is data to show. `render` draws inline states into `host`, which is the stage by default. It puts banners, toasts and operations in the shell's notice area, and it asks dialog states with `ps-confirm`. For a dialog state, `render` returns `{answer}`, a promise of the user's choice. An operation keeps its place in the one operation center when it is drawn again. Its Retry and Dismiss buttons call the `onAction` of the state that drew it, with `"retry"` or `"dismiss"`, and `removeOperation(id)` takes it away.
 
 ## State values
 
@@ -41,7 +42,7 @@ A state value is a frozen object `{kind, ...fields}`. `stateOf(kind, fields)` bu
 | `maintenance` | | `retryAfter` (seconds), `message` | banner (`ps-notice`) | `retry` |
 | `dirty` | | `message` | dialog (`ps-confirm`) | `answer`: `true` to discard |
 | `conflict` | `serverRevision` | `baseRevision` | inline (`ps-notice`) | `review` |
-| `progress` | `operationId` (string or `null`) | `label`, `status`, `progress` | operation center | `retry` from a failed row |
+| `progress` | `operationId` (string or `null`) | `label`, `status`, `progress`, `error`, `retryable` | operation center | `retry` from a failed row, only when `retryable`; `dismiss` from a row that is not queued or running |
 | `destructive` | `action`, `impact` | | dialog (`ps-confirm`) | `answer`: `true` to go ahead |
 | `success` | `message` | | toast (`ps-notice`) | |
 | `failure` | `message` | `correlationId`, `retryable`, `intact` | inline (`ps-error-panel`) | `retry`, only when `retryable` |
@@ -68,7 +69,7 @@ Each `STATES` entry also holds the handoff's `title`, `headline`, `purpose`, `ru
 | `403` | `permission` |
 | `503` with `error.maintenance` | `maintenance`, with `retryAfter` from the `Retry-After` header when sent |
 | `409` or `412` | `conflict`, with `serverRevision` from `error.current_revision` and `baseRevision` from the context |
-| `202` | `progress`, with `operationId` from `body.id`, or `null` |
+| `202` | `progress`, with `operationId` from `body.operation_id`, or `null` |
 | `2xx` with an empty collection | `search` when `context.query` is set, else `empty` |
 | Other `2xx` | `null` |
 | Any other status | `failure`, with the `pkg/apierror` message and correlation ID |
@@ -85,6 +86,30 @@ A `503` without `error.maintenance` is a failure, because `pkg/apierror` uses it
 4. It dispatches `ps-session-expired` on `document`. Anything else that holds protected presentation, such as the player (P4-5), listens for it to pause and clear.
 
 Signing in in the same tab reloads the page, so a held draft would be lost. For that reason the `combined` sign-in link opens a new tab. **Continue after signing in** checks `/api/me` and rebuilds the shell. The same account gets its drafts back. A different account starts with none.
+
+## Operations
+
+A `202` response means the server accepted the work, not that it is done. The screen that sent the request gives the operation to the tracker, and the tracker shows it as queued at once:
+
+```js
+const outcome = await api.request(`/api/feeds/${id}/update`, { method: "POST" });
+const state = fromOutcome(outcome);
+if (state?.kind === "progress" && state.operationId) operations.track(state.operationId, "Update show", { retry: again });
+else if (state) states.render(state, { host: result });
+```
+
+Pass `retry` only when repeating the original request is safe. Asking for a feed update twice is safe, because the server follows the update already under way. Without `retry`, a failed row has no Retry button.
+
+The tracker (`operations.js`) reads `GET /api/v1/operations/{id}` through `fromOutcome`, and draws each operation through `render`:
+
+- It reads after 1 second, then backs off: 2, 4, 8, then every 10 seconds (`nextDelay`). It stops at `succeeded`, `failed` or `cancelled`.
+- It stops while the tab is hidden. When the tab is shown again, every unfinished operation reads "Not confirmed yet" (`unconfirmed`) and is read at once.
+- A lost connection shows the operation as `offlinejob`: unconfirmed, with the lost-connection banner and its last acknowledged progress. A `429` or `5xx` answer shows it as unconfirmed. Polling goes on in both cases.
+- The IDs and labels of unfinished operations are kept in `sessionStorage`, per account. After a reload they come back as unconfirmed and are read at once.
+- A `404` means the server no longer knows the operation, usually because it restarted. The row stays unconfirmed, says that the outcome is unknown, and stops polling. The user dismisses it.
+- When the session ends, the tracker forgets everything in memory. Signing in again as the same account restores the stored IDs.
+
+Nothing in this path turns an unconfirmed operation into success. Only a read that says `succeeded` does that.
 
 ## The draft policy
 
