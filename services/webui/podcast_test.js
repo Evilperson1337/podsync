@@ -443,6 +443,19 @@ test("a failed copy says so and selects the address to copy by hand", async () =
   assert.equal(document.activeElement, rss.querySelector("input"));
 });
 
+test("an Audiobookshelf export and episodes waiting for Premium are shown when the feed has them", async () => {
+  const { page } = setup({ answers: { "/api/v1/library": [library([{ ...NEWS, audiobookshelf: { directory: "Morning News", linked: 2 }, premium_skipped: 4 }])] } });
+  await settle();
+  assert.equal(fact(page, "Audiobookshelf").textContent, "Morning News · 2 episodes linked");
+  assert.match(page.querySelector(".ps-podcast-counts").textContent, /· 4 waiting for a Premium session$/);
+  reset();
+
+  const plain = setup();
+  await settle();
+  assert.equal(fact(plain.page, "Audiobookshelf"), undefined);
+  assert.doesNotMatch(plain.page.querySelector(".ps-podcast-counts").textContent, /Premium/);
+});
+
 test("without a known public address there is no RSS row", async () => {
   const { page } = setup({ answers: { "/api/v1/library": [library([{ ...NEWS, rss_url: undefined }])] } });
   await settle();

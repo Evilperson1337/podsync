@@ -33,7 +33,8 @@ export const PAGE_SIZE = 50;
 
 /**
  * @typedef {{q: string, statuses: string[], sort: string}} Filters
- * @typedef {import("./feeds.js").LibraryFeed & {rss_url?: string, next_run?: string}} Feed
+ * @typedef {import("./feeds.js").LibraryFeed & {rss_url?: string, next_run?: string,
+ *   audiobookshelf?: {directory: string, linked: number}, premium_skipped?: number}} Feed
  * @typedef {{id: string, title: string, pub_date: string, duration: number, size: number, status: string, downloaded: boolean}} Episode
  *   as GET /api/feeds/{id}/episodes returns it (docs/admin.md)
  * @typedef {{id: string, kind: string, feed_id?: string, state: string, progress: number | null}} Operation
@@ -349,6 +350,7 @@ export function mountPodcast(ctx) {
     counts.replaceChildren(
       plural(episodes.length, "episode"),
       ...countByStatus(episodes).flatMap(([s, n]) => [" · ", h("ps-status-label", { status: s }), ` ${n}`]),
+      feed.premium_skipped ? ` · ${feed.premium_skipped} waiting for a Premium session` : "",
     );
     result.replaceChildren(...lastUpdate(feed));
     drawUpdate();
@@ -396,6 +398,7 @@ export function mountPodcast(ctx) {
       feed.rss_url && ["RSS address", rssField(feed.rss_url)],
       ["Schedule", describeSchedule(feed.schedule)],
       feed.next_run && ["Next scheduled update", time(feed.next_run)],
+      feed.audiobookshelf && ["Audiobookshelf", `${feed.audiobookshelf.directory} · ${plural(feed.audiobookshelf.linked, "episode")} linked`],
     ].filter(Boolean);
     sideList.replaceChildren(...rows.flatMap(([term, value]) => [h("dt", {}, term), h("dd", {}, value)]));
   }
