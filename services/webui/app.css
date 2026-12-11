@@ -1,0 +1,14 @@
+/* Page layout for the shell page, index.html. Components style themselves in components.css. */
+
+body { margin: 0; background: var(--bg); color: var(--ink); }
+
+.ps-page { display: grid; gap: var(--space-4); max-width: 72rem; padding: var(--space-6); }
+.ps-page h1 { margin: 0; font: 32px var(--font-display); overflow-wrap: anywhere; }
+.ps-page-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: 0; }
+.ps-page-facts dt { color: var(--muted); }
+.ps-page-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 850px) {
+  .ps-page { padding: var(--space-4); }
+  .ps-page h1 { font-size: 26px; }
+}
