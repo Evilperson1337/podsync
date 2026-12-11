@@ -227,7 +227,7 @@ ps-progress { display: flex; align-items: center; gap: var(--space-2); }
 .ps-notice-toast { position: fixed; right: var(--space-6); bottom: var(--space-6); max-width: min(420px, calc(100vw - 2 * var(--space-4))); z-index: 20; border-radius: var(--radius); }
 
 /* Confirmation dialog */
-.ps-confirm { width: min(540px, 94vw); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-6); }
+.ps-confirm { box-sizing: border-box; width: min(540px, 94vw); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-6); }
 .ps-confirm::backdrop { background: color-mix(in srgb, var(--bg) 70%, transparent); }
 .ps-confirm h2 { margin-top: 0; font: 24px var(--font-display); }
 .ps-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
