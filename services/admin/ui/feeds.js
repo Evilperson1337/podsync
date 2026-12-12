@@ -59,7 +59,7 @@ window.PodsyncViews = (() => {
     const edit = el("button", { class: "button primary", type: "button", text: "Edit settings" });
     edit.addEventListener("click", () => { showView("config"); if (window.PodsyncEditor) window.PodsyncEditor.focusFeed(feed.id); });
     const back = el("button", { class: "text-link", type: "button", text: "← All feeds" });
-    back.addEventListener("click", () => showView("feeds"));
+    back.addEventListener("click", () => showView("activity"));
 
     const total = Object.values(feed.episodes || {}).reduce((n, v) => n + v, 0);
     const episodesBox = el("div", {}, [el("p", { class: "muted", text: "Loading episodes…" })]);
@@ -92,7 +92,7 @@ window.PodsyncViews = (() => {
     }
     const episodes = data.episodes || [];
     const rows = episodes.slice(0, 25).map((e) => el("tr", {}, [
-      el("td", {}, [(() => { const open = el("button", { class: "text-link", type: "button", text: e.title || e.id }); open.addEventListener("click", () => showView("episode", "feeds", { feedId: id, episodeId: e.id })); return open; })()]),
+      el("td", {}, [(() => { const open = el("button", { class: "text-link", type: "button", text: e.title || e.id }); open.addEventListener("click", () => showView("episode", "activity", { feedId: id, episodeId: e.id })); return open; })()]),
       el("td", { text: e.pub_date ? new Date(e.pub_date).toLocaleDateString() : "" }),
       el("td", { text: duration(e.duration) }),
       el("td", { text: e.downloaded ? sizeLabel(e.size) : "" }),
@@ -110,7 +110,7 @@ window.PodsyncViews = (() => {
     const stamp = (f) => Math.max(f.last_success_at ? Date.parse(f.last_success_at) : 0, f.last_failure_at ? Date.parse(f.last_failure_at) : 0);
     const rows = [...feeds].sort((a, b) => stamp(b) - stamp(a)).map((f) => {
       const open = el("button", { class: "text-link", type: "button", text: f.title || f.id });
-      open.addEventListener("click", () => showView("feed", "feeds", f.id));
+      open.addEventListener("click", () => showView("feed", "activity", f.id));
       return el("tr", {}, [
         el("td", {}, [open, el("div", { class: "feed-id", text: providerOf(f.url).name })]),
         el("td", {}, [lastRun(f)]),

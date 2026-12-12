@@ -197,13 +197,15 @@ user_header = "X-Auth-Request-Preferred-Username"
 
 ## New interface preview
 
-The new interface is at `/app/` on the admin port, beside the current one. It has the sidebar, the account menu and an address for every workspace, such as `/app/feeds/<feed ID>`, so a link to a feed or an episode can be bookmarked and shared. Back and Forward work. The workspaces are placeholders for now: each one moves over from the current interface in a later release, and the current screen goes only when its replacement is ready.
+The new interface is at `/app/` on the admin port, beside the current one. It has the sidebar, the account menu and an address for every workspace, such as `/app/feeds/<feed ID>`, so a link to a feed or an episode can be bookmarked and shared. Back and Forward work. The Library, Podcast details, Episode details, Add feed, Feed configuration, First-run setup, Account and the Publishing Studio are built; the rest of the current interface stays until its own replacement is ready.
+
+The **Publishing Studio** (`/app/publishing`) lists the feeds. A feed's studio (`/app/publishing/<feed ID>`) shows how its last update went, its schedule and episode counts, the updates and jobs running for it, its newest episodes, and links to its configuration, its episodes and audio processing. **Update now** queues an update. The studio is for administrators; it reads the same data as the Library and Podcast details, so it needs no endpoint of its own.
 
 **Play** on an episode's page plays a downloaded episode in the player at the bottom of the window. The player keeps playing while you move between pages, and **Close** stops it. When your session ends, or you sign out, playback stops and the player clears. Signing in again does not resume it.
 
 ## Dashboard
 
-The **Feeds** tab lists every configured feed with its schedule, next run, last success or failure (with the error), episode counts by state and Audiobookshelf link count. It refreshes every 30 seconds.
+The **Activity** tab, which the current interface opens on, shows every configured feed with its last result and next run. It refreshes every 30 seconds. The old Overview and Feeds tabs are gone: the new interface's Library, Podcast details, Publishing Studio and Feed configuration replace them. Add, edit and open a feed there.
 
 **Update now** queues an immediate update of a feed, outside its schedule. If the feed is already queued or updating, nothing extra is queued and the button says so.
 
@@ -263,18 +265,17 @@ The log view holds the most recent 10,000 entries in memory, so it starts empty 
 
 ## Managing feeds
 
-The **Feeds** page in the sidebar manages the feeds themselves, without opening the full settings editor:
+Feeds are managed in the new interface at `/app/`, without opening the full settings editor:
 
-- **Add feed** takes a source URL (YouTube, Vimeo, SoundCloud, Twitch or Rumble) and checks it as you leave the field: it reports what it recognises (for example "YouTube channel") or why it cannot use the URL, without contacting the provider. The feed ID is suggested from the URL and can be edited before saving. You can also set the format, quality, how often to check, episodes checked per update, maximum video height, how many episodes to keep, and whether the feed is in the OPML file or hidden from directories.
-- **Edit** changes those same options for an existing feed. Anything it does not show (filters, SponsorBlock, signature rules, metadata and so on) is left exactly as it was, and **Advanced settings…** jumps to that feed in the settings editor. A feed that uses a custom format or a cron schedule keeps it; change those under Advanced settings.
-- **Remove** takes the feed out of the configuration after a confirmation. It stops updating and its podcast feed is no longer served; its downloaded episodes stay on disk, and the previous configuration is kept in **History**, so it can be restored.
-- **Update now** queues an update, and the feed's name opens its detail page.
+- **Add feed** (`/app/feeds/new`) takes a source URL (YouTube, Vimeo, SoundCloud, Twitch or Rumble) and checks it as you leave the field. The feed ID is suggested from the URL and can be edited before saving. You can also set the format, quality, how often to check, episodes checked per update, maximum video height, how many episodes to keep, and whether the feed is in the OPML file or hidden from directories.
+- **Feed configuration** (`/app/feeds/<feed ID>/settings`) changes every option of an existing feed. Anything you do not change is left exactly as it was.
+- **Update now** queues an update, on a feed's page and in its studio.
 
-Changes are validated and applied like any save in the settings editor (an invalid configuration is never written), and a new feed starts its first update straight away. If the Settings tab has unsaved edits, the Feeds page asks you to save or discard them first so nothing is lost. When the configuration cannot be edited from the admin interface, the page lists the feeds read-only.
+Changes are validated and applied like any save in the settings editor (an invalid configuration is never written), and a new feed starts its first update straight away. Removing a feed is done in the settings editor, where the previous configuration is kept in **History**, so it can be restored.
 
 ## Feeds, activity and storage
 
-The **Overview** lists every feed; click a feed's name for its detail page with the last run, episode counts and its newest episodes, or **Edit settings** to jump to that feed in the configuration editor. **Activity** shows the latest result and next scheduled run of every feed, and **Storage** totals the downloaded episode files per feed. Boolean options in the editor are toggle switches; **Reset to default** removes the stored value.
+**Activity** shows the latest result and next scheduled run of every feed; click a feed's name for its detail page with the last run, episode counts and its newest episodes, or **Edit settings** to jump to that feed in the configuration editor. **Storage** totals the downloaded episode files per feed. Boolean options in the editor are toggle switches; **Reset to default** removes the stored value.
 
 ### Finding a repeated intro or outro
 

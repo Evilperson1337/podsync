@@ -319,7 +319,7 @@ window.PodsyncEpisode = (() => {
       return button;
     };
     const back = el("button", { type: "button", class: "text-link", text: "← " + state.feedId });
-    back.addEventListener("click", () => showView("feed", "feeds", state.feedId));
+    back.addEventListener("click", () => showView("feed", "activity", state.feedId));
     const wave = state.waveform;
     const mismatch = wave && preview.duration && Math.abs(wave.duration - preview.duration) / preview.duration > 0.03;
     root.replaceChildren(

@@ -61,7 +61,7 @@ services:
 
 Instead of placing the file on the server yourself, upload it in the [admin interface](admin.md):
 
-- On the **Overview**, the **Rumble session** notice has an **Upload cookies.txt…** button (**Replace cookies.txt…** once a file is configured). The file is validated, stored, and `providers.rumble.cookies_file` is pointed at it. The notice then reports how many rumble.com cookies it holds and when the earliest expires.
+- On the **Activity** tab, the **Rumble session** notice has an **Upload cookies.txt…** button (**Replace cookies.txt…** once a file is configured). The file is validated, stored, and `providers.rumble.cookies_file` is pointed at it. The notice then reports how many rumble.com cookies it holds and when the earliest expires.
 - Under **Settings → Providers**, the `cookies_file` option has the same button. It fills the option in the editor, and it takes effect when you Save.
 - The first-run **Setup** tab has an optional file field too.
 

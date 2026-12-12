@@ -33,6 +33,8 @@ func TestShellOnlyForAppPaths(t *testing.T) {
 		{"/app/", http.StatusOK, true},
 		{"/app/feeds/abc", http.StatusOK, true},
 		{"/app/feeds/abc/episodes/e1", http.StatusOK, true},
+		{"/app/publishing", http.StatusOK, true},
+		{"/app/publishing/abc", http.StatusOK, true},
 		{"/app/components/base.js", http.StatusOK, false},
 		{"/app/components/base_test.js", http.StatusNotFound, false},
 		{"/app/components/testing/dom.js", http.StatusNotFound, false},

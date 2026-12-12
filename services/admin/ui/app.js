@@ -120,35 +120,6 @@ function episodeChips(counts) {
   return chips;
 }
 
-function feedRow(feed) {
-  const abs = feed.audiobookshelf
-    ? el("div", {}, [el("div", { text: feed.audiobookshelf.directory }), el("div", { class: "muted small", text: `${feed.audiobookshelf.linked} linked` })])
-    : el("span", { class: "muted", text: "Off" });
-
-  return el("tr", {}, [
-    el("td", {}, [
-      el("div", { class: "feed-title", text: feed.title || feed.id }),
-      feed.title ? el("div", { class: "feed-id", text: feed.id }) : null,
-      el("div", { class: "feed-url", text: feed.url }),
-    ]),
-    el("td", {}, [
-      el("div", {}, [el("code", { text: feed.schedule })]),
-      feed.next_run ? el("div", { class: "muted small", text: "Next " + relative(feed.next_run), title: exact(feed.next_run) }) : null,
-    ]),
-    el("td", {}, [lastRun(feed)]),
-    el("td", {}, [
-      episodeChips(feed.episodes || {}),
-      feed.premium_skipped ? el("div", { class: "chips" }, [el("span", {
-        class: "chip warn",
-        text: `${feed.premium_skipped} need Premium`,
-        title: "Premium episodes are skipped until a Rumble session with Premium access is configured",
-      })]) : null,
-    ]),
-    el("td", {}, [abs]),
-    el("td", {}, [updateNowButton(feed.id)]),
-  ]);
-}
-
 function updateNowButton(feedID) {
   const button = el("button", { class: "button small-button", type: "button", text: "Update now" });
   button.addEventListener("click", async () => {
@@ -310,51 +281,7 @@ function renderStatus(status) {
   lastStatus = status;
   const feeds = status.feeds || [];
   const failing = feeds.filter((f) => f.last_failure_at && (!f.last_success_at || new Date(f.last_failure_at) > new Date(f.last_success_at))).length;
-  const published = feeds.reduce((sum, f) => sum + ((f.episodes || {}).published || 0), 0);
-  const errored = feeds.reduce((sum, f) => sum + ((f.episodes || {}).error || 0), 0);
-
-  document.getElementById("stats").replaceChildren(
-    stat(feeds.length, "Feeds"),
-    stat(failing, "Failing feeds"),
-    stat(published, "Published episodes"),
-    stat(errored, "Episodes with errors"),
-  );
-
-  const table = document.getElementById("feeds");
-  table.tBodies[0].replaceChildren(...feeds.map(feedRow));
-  table.hidden = true;
-  const cards = document.getElementById("feed-cards");
-  const search = (document.getElementById("shell-search")?.value || "").trim().toLowerCase();
-  if (cards) {
-    const visibleFeeds = feeds.filter((feed) => !search || [feed.id, feed.title, feed.url, feed.schedule].some((value) => String(value || "").toLowerCase().includes(search)));
-    cards.replaceChildren(...visibleFeeds.map((feed) => {
-      const title = feed.title || feed.id;
-      const provider = providerOf(feed.url);
-      const state = feed.last_failure_at && (!feed.last_success_at || new Date(feed.last_failure_at) > new Date(feed.last_success_at))
-        ? el("span", { class: "chip bad", text: "Needs attention" })
-        : el("span", { class: "chip ok", text: "Active" });
-      return el("article", { class: "feed-card" }, [
-        el("div", { class: "feed-card-head" }, [el("div", {}, [
-          (() => { const open = el("button", { class: "card-title", type: "button" }, [el("h2", { text: title })]); open.addEventListener("click", () => showView("feed", "feeds", feed.id)); return open; })(),
-          el("div", { class: "feed-card-provider" }, [el("span", { class: "provider-dot provider-" + provider.key }), provider.name, feed.title ? " · " + feed.id : ""]),
-        ]), state]),
-        el("div", { class: "feed-card-url", text: feed.url }),
-        el("div", { class: "feed-card-meta" }, [
-          el("span", {}, ["◷ ", humanSchedule(feed.schedule)]),
-          el("span", {}, ["▤ ", String(Object.values(feed.episodes || {}).reduce((n, value) => n + value, 0)), " episodes"]),
-          feed.format ? el("span", {}, ["♪ ", feed.format === "audio" ? "Audio" : feed.format === "video" ? "Video" : feed.format]) : null,
-        ]),
-        el("div", { class: "feed-card-run" }, [lastRun(feed)]),
-        el("div", { class: "feed-card-actions" }, [updateNowButton(feed.id), (() => { const edit = el("button", { class: "button small-button", text: "Edit settings", type: "button" }); edit.addEventListener("click", () => { showView("config"); if (window.PodsyncEditor) window.PodsyncEditor.focusFeed(feed.id); }); return edit; })()]),
-      ]);
-    }));
-  }
-  document.getElementById("feeds-empty").hidden = feeds.length !== 0;
-  const noMatch = document.getElementById("feeds-no-match");
-  if (noMatch) noMatch.hidden = !(feeds.length && cards && !cards.children.length);
   renderRumbleSession(status.rumble);
-  if (status.config_path) document.getElementById("config-path").textContent = status.config_path;
-  document.getElementById("updated").textContent = "Updated " + new Date(status.generated_at).toLocaleTimeString();
   const health = document.querySelector(".health");
   if (health) {
     health.replaceChildren(el("span", { class: "status-dot" }), feeds.length && failing === feeds.length ? "Needs attention" : "Podsync is healthy");
@@ -451,7 +378,6 @@ function showView(name, navKey, arg) {
   if (window.PodsyncViews) {
     if (name === "feed") window.PodsyncViews.showFeed(arg);
     if (name === "episode" && window.PodsyncEpisode) window.PodsyncEpisode.show(arg);
-    if (name === "manage" && window.PodsyncManage) window.PodsyncManage.show();
   }
   if (window.PodsyncLogs) {
     if (name === "logs") window.PodsyncLogs.show();
@@ -551,8 +477,9 @@ async function loadIdentity() {
     canUploadCookies = Boolean(me.files && me.editable);
     if (lastStatus) renderRumbleSession(lastStatus.rumble);
     if (window.PodsyncSignatures) window.PodsyncSignatures.setIdentity(me);
-    if (window.PodsyncManage) window.PodsyncManage.setIdentity(me);
     if (me.setup) showView("setup");
+    // The new interface's Publishing Studio links here for audio processing.
+    else if (window.location.hash === "#signatures" && me.signatures) showView("signatures");
     // With the editor available, it replaces the read-only settings reference.
     for (const tab of document.querySelectorAll("[data-requires-editor]")) tab.hidden = !me.editable;
     for (const tab of document.querySelectorAll("[data-read-only]")) tab.hidden = me.editable;
@@ -579,14 +506,6 @@ document.addEventListener("DOMContentLoaded", () => {
     await apiSend("DELETE", "api/v1/session");
     window.location.assign("login.html");
   });
-  document.getElementById("refresh-feeds").addEventListener("click", loadStatus);
-  document.getElementById("shell-search").addEventListener("input", () => { if (lastStatus) renderStatus(lastStatus); });
-  document.addEventListener("keydown", (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-      event.preventDefault();
-      document.getElementById("shell-search").focus();
-    }
-  });
   document.getElementById("setup-form").addEventListener("submit", saveSetup);
   const cookieInput = document.getElementById("rumble-cookie-input");
   cookieInput.addEventListener("change", () => {
@@ -601,5 +520,6 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   loadIdentity();
   loadStatus();
+  showView("activity");
   setInterval(() => { if (!document.hidden) loadStatus(); }, REFRESH_MS);
 });
