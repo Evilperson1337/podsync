@@ -319,3 +319,118 @@ test("replace keeps a view's query in the address without a new entry or a redra
   navigate("/app/?q=night&source=youtube");
   assert.equal(view.states.length, 5);
 });
+
+// stepper is a render function whose views keep steps in the query with push, and answer
+// canLeave with whatever the test puts in leave (a value, or a function returning one).
+function stepper(browser, leave = { answer: true }) {
+  const drawn = [];
+  const updates = [];
+  const render = (state) => {
+    drawn.push(state.path);
+    const heading = document.createElement("h1");
+    heading.setAttribute("tabindex", "-1");
+    document.body.replaceChildren(heading);
+    return { heading, canLeave: () => (typeof leave.answer === "function" ? leave.answer() : leave.answer), update: (search) => updates.push(search) };
+  };
+  const router = createRouter({ role: ADMINISTRATOR, render, window: browser.window });
+  router.start();
+  running.push(router);
+  return { router, drawn, updates };
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test("push keeps a view's steps as history entries, and Back and Forward hand them to the view", () => {
+  const browser = fakeBrowser("http://admin.example.com/app/feeds/new");
+  const { router, drawn, updates } = stepper(browser);
+  router.push("?step=metadata");
+  router.push("?step=settings");
+  router.push("?step=settings"); // the same address is not a new entry
+  assert.deepEqual(browser.entries, ["/app/feeds/new", "/app/feeds/new?step=metadata", "/app/feeds/new?step=settings"]);
+  assert.deepEqual(drawn, ["/app/feeds/new"], "pushing redraws nothing");
+
+  browser.window.history.back();
+  browser.window.history.back();
+  browser.window.history.forward();
+  assert.deepEqual(updates, ["?step=metadata", "", "?step=metadata"]);
+  assert.deepEqual(drawn, ["/app/feeds/new"], "the view handles its own steps");
+});
+
+test("a view without update is drawn again when Back changes only its query", () => {
+  const { browser, view, router } = setup({ url: "http://admin.example.com/app/feeds/new" });
+  router.push("?step=metadata");
+  browser.window.history.back();
+  assert.deepEqual(
+    view.states.map((s) => s.path),
+    ["/app/feeds/new", "/app/feeds/new"],
+  );
+});
+
+test("a view that refuses to be left stays, and one that agrees is left", async () => {
+  const browser = fakeBrowser("http://admin.example.com/app/feeds/new");
+  const leave = { answer: false };
+  const { drawn } = stepper(browser, leave);
+  navigate("/app/");
+  assert.deepEqual(browser.entries, ["/app/feeds/new"], "no new entry");
+  assert.deepEqual(drawn, ["/app/feeds/new"]);
+
+  // The view asks the user: nothing moves until the answer.
+  let answer;
+  leave.answer = () => new Promise((resolve) => (answer = resolve));
+  navigate("/app/");
+  navigate("/app/account"); // ignored while the question is open
+  assert.deepEqual(browser.entries, ["/app/feeds/new"]);
+  answer(true);
+  await tick();
+  assert.deepEqual(browser.entries, ["/app/feeds/new", "/app/"]);
+  assert.deepEqual(drawn, ["/app/feeds/new", "/app/"]);
+});
+
+test("a full load off the app also asks first", async () => {
+  const browser = fakeBrowser("http://admin.example.com/app/feeds/new");
+  const leave = { answer: false };
+  stepper(browser, leave);
+  navigate("/ui/");
+  assert.deepEqual(browser.loads, []);
+  leave.answer = true;
+  navigate("/ui/");
+  assert.deepEqual(browser.loads, ["http://admin.example.com/ui/"]);
+});
+
+test("Back to another page asks first; staying puts the view's address back", async () => {
+  const browser = fakeBrowser("http://admin.example.com/app/");
+  const leave = { answer: true };
+  const { router, drawn } = stepper(browser, leave);
+  navigate("/app/feeds/new");
+  router.push("?step=metadata");
+
+  let answer;
+  leave.answer = () => new Promise((resolve) => (answer = resolve));
+  browser.window.history.back(); // within the view: no question
+  assert.equal(answer, undefined);
+  browser.window.history.back(); // to the Library
+  answer(false);
+  await tick();
+  assert.deepEqual(browser.entries, ["/app/", "/app/feeds/new"], "the view's address is back, as a new entry");
+  assert.deepEqual(drawn, ["/app/", "/app/feeds/new"], "nothing redrawn");
+
+  browser.window.history.back();
+  answer(true);
+  await tick();
+  assert.deepEqual(drawn, ["/app/", "/app/feeds/new", "/app/"]);
+  assert.equal(document.activeElement, document.querySelector("h1"));
+});
+
+test("stopping never asks, so an ended session keeps the draft without a question", () => {
+  const browser = fakeBrowser("http://admin.example.com/app/feeds/new");
+  let asked = 0;
+  const { router } = stepper(browser, {
+    answer: () => {
+      asked += 1;
+      return false;
+    },
+  });
+  router.stop();
+  running.splice(running.indexOf(router), 1);
+  assert.equal(asked, 0);
+});
