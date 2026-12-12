@@ -29,6 +29,7 @@ Each row links a settled decision to the tests that check it. Existing test name
 |---|---|---|---|
 | Local accounts and OIDC at launch (`0009` Q1) | `TestSessionSignInLetsAnAdministratorIn`, `TestOIDCSignInGivesAnAdministratorASession`, `TestKeycloakSignInWithAValidToken` | exists (admin only; listener sign-in comes with the listener UI) | P3-3 (done) |
 | Recovery administrator works while the identity provider is down (`0009` Q4) | `TestEnsureRecoveryAdminFromPasswordHash`, `TestRecoveryAdminCanSignIn` | exists | P3-2 (done) |
+| The recovery administrator follows `admin.password_hash` until its first password change, so setup's password works on the sign-in page after a restart (ADR 0001) | `TestSetupPasswordWorksOnTheSignInPageAfterRestart`, `TestAccountPagePasswordSurvivesRestart`, `TestEnsureRecoveryAdminFollowsTheConfiguredHash`, `TestEnsureRecoveryAdminKeepsAPasswordChangedInTheStore`, `TestMigrationKeepsChangedRecoveryPasswords` | exists | P4-9 (done) |
 | Installation-wide roles; no matching group means no role (`0009` Q7, Q5) | `TestAuthorize`, `TestRoleForGroups` | exists | P2-5 (done); P3-3 uses them |
 | Group mapping in deployment config, read-only in the UI (`0009` Q5) | `TestLoadConfigReadsGroupMapping`, `TestGroupMappingIsDeploymentOwned`, `TestGroupMappingIsReadOnly` | exists | P3-6 (done) |
 | Cookies `Secure`, `HttpOnly`, `SameSite=Strict`; 30-minute idle, 12-hour absolute (`0009` Q3) | `TestStartSetsAStrictSecureCookie`, `TestIdleSessionExpiresAndCannotWrite`, `TestActiveSessionStillEndsAfterTwelveHours` | exists | P3-1 (done) |
