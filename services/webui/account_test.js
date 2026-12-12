@@ -181,7 +181,7 @@ test("a lockout is a failure with the server's reason and its reference, without
   const result = page.querySelector(".ps-account-result");
   assert.ok(result.textContent.includes("too many failed sign-ins"));
   assert.ok(result.textContent.includes("corr-1"));
-  assert.ok(result.textContent.includes("Your password was not changed."));
+  assert.ok(result.textContent.includes("try again later. Your password was not changed."), "a full stop joins the reason and what is intact");
   assert.equal(button(result, "Try again"), undefined);
 });
 

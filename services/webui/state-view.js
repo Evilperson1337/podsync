@@ -269,7 +269,8 @@ const VIEWS = {
   success: (s) => ({ node: make("ps-notice", { kind: "toast", tone: "success", message: s.message }), announcement: s.message }),
 
   failure: (s, spec, { onAction }) => {
-    const message = s.intact ? `${s.message} ${s.intact}` : s.message;
+    // The reason may end without a full stop, as a server message does; the sentence after it needs one.
+    const message = s.intact ? `${/[.!?]$/.test(s.message.trimEnd()) ? s.message : `${s.message.trimEnd()}.`} ${s.intact}` : s.message;
     const node = make("ps-error-panel", { message, correlationId: s.correlationId ?? "", retryable: s.retryable === true });
     node.addEventListener("ps-retry", () => onAction("retry"));
     return { node };
