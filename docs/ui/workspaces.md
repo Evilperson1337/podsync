@@ -70,12 +70,15 @@ Add feed (`add-feed.js`) is the worked example of a task in steps that saves to 
 
 - **Step in the address.** The step is in the query string (`?step=settings`), so Back, Forward and reload work. Moving to a step calls `push`; Back and Forward reach `update`. A step that is not reachable yet, for example from a link or a reload, is moved back to the first one that is, and the address is corrected with `replace`. The rules are pure functions in `add-feed-steps.js` (`readStep`, `stepSearch`, `reachable`, `next`, `previous`).
 - **Moving between steps.** Next checks the step's own fields first. If one is wrong, focus goes to the first field in error and the count is announced. Otherwise focus goes to the new step's `h2` (`tabindex="-1"`), and "Step N of M: Label." is announced. `ps-steps` shows every step, with the current one marked and the steps already done as buttons back.
-- **Fields from the schema.** `feed-form.js` lists the fields of a feed, with their step, kind, options and the checks the browser can make. `fieldsFor(schema)` keeps only the options that `GET /api/schema` has, takes each field's help from the schema's description, and marks `x-secret` fields secret. `feedDocument` turns the values into the feed's TOML table and leaves out empty and default values. P4-6e can reuse the same list to edit a feed.
+- **Fields from the schema.** `feed-form.js` lists the fields of a feed, with their step, kind, options and the checks the browser can make. `fieldsFor(schema)` keeps only the options that `GET /api/schema` has, takes each field's help from the schema's description, and marks `x-secret` fields secret. `feedDocument` turns the values into the feed's TOML table and leaves out empty and default values. `feed-fields.js` draws one field (`drawField`) and its error (`showError`) for both Add feed and Feed configuration.
 - **Errors in place.** Each field error is drawn under its field with `aria-invalid` and `aria-describedby`. A closed `details` that holds the field is opened. `placeIssues` puts the server's issues (`path` such as `feeds.<id>.cron_schedule`) on the nearest field it knows; an issue with no field is drawn as a `failure` above the form.
 - **Draft.** `draft()` returns the step and the values when the user has typed something, and `null` once saved. `draftValue` leaves out secret fields and any name that looks like a secret, so a draft never holds one. The draft is never put in the address.
 - **Leave confirm.** `canLeave()` asks with the `dirty` dialog only while there are unsaved values. After a save it returns `true`.
+- **Editing a feed that exists.** Feed configuration (`feed-config.js`) is the worked example. `feed-settings.js` lists every feed option by section; `feed-settings_test.js` fails when the schema gains a feed option that no field covers. When a Go change adds one, run `go test ./cmd/podsync -run TestFeedSchemaFixtureIsCurrent -update-feed-schema` to refresh `services/webui/testdata/feed-schema.json`, then add the field. Read the feed through `canonicalFeed`, which folds older key names the way the server's importer does, and write back with `applyChanges`, which changes only the options the user changed and keeps every other key as written. A section with errors is marked through `ps-tabs`' `invalid` prop.
 
 Saving to the configuration file:
+
+The shared steps are in `config-file.js` (`loadConfiguration`, `latestConfiguration`, `saveFailure`, `conflictState`, `comparison`); use them rather than writing them again.
 
 1. Load `GET /api/config` and keep its `version`. Put it in `ps-revision-form`'s `baseRevision`.
 2. Check with `POST /api/config/validate` on the review step. Its `preview` is the whole file with real secrets, so show only the feed's own table (`feedSection`), never the whole preview.
@@ -103,6 +106,7 @@ Each item comes from `docs/tickets/P4-6-phase4-workspaces.md`. Record the eviden
 - A request to a new route without sign-in, or by a role that may not use it, gets `401` or `403` from the server.
 - Compare the screenshots with the approved design. Record each difference, and why, in the ticket.
 - Every outcome goes through `fromOutcome` or `stateOf` and `states.render`.
+- The fake DOM's `querySelectorAll` returns an array, but a browser returns a `NodeList` with no `some`, `map` or `filter`. Spread it (`[...node.querySelectorAll("option")]`) before using array methods; only the browser run catches the mistake.
 - Every feature of the old screen it replaces is built, or is listed in the ticket as not built, with its owning ticket.
 - Remove the old screen only after the replacement passes these checks.
 - There are no console errors or CSP violations in a real browser.
