@@ -504,9 +504,8 @@ func (u *Manager) applySignature(ctx context.Context, feedConfig *feed.Config, e
 		if rule.File == "" {
 			reason, message = "reprocessed", "episode re-downloaded and reprocessed with the feed's current settings from the admin interface"
 		}
-		setEpisodeDecision(existing, reason, message, model.DecisionSourceConfiguration,
+		return u.recordEpisodeDecision(ctx, feedConfig.ID, existing, reason, message, model.DecisionSourceConfiguration,
 			map[string]string{"signature": rule.File, "action": rule.Action, "removed_seconds": fmt.Sprintf("%.1f", result.RemoveSeconds)})
-		return nil
 	}); err != nil {
 		return fail(errors.Wrap(err, "media was replaced but the episode record could not be updated"))
 	}

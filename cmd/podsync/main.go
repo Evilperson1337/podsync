@@ -255,6 +255,10 @@ func main() {
 	manager.SetRumbleCookiesFile(cfg.Providers.Rumble.CookiesFile)
 	manager.SetOverrides(management)
 	manager.SetReviewStore(management)
+	manager.SetHistoryStore(management)
+	if err := management.PruneHistory(ctx); err != nil {
+		log.WithError(err).Error("history retention failed at startup")
+	}
 	opmlPublisher := update.NewOPMLPublisher(func(buildCtx context.Context) error {
 		return manager.BuildOPMLNow(buildCtx)
 	}, time.Second)
@@ -285,6 +289,20 @@ func main() {
 	}
 
 	group, ctx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-ticker.C:
+				if err := management.PruneHistory(ctx); err != nil {
+					log.WithError(err).Error("history retention failed")
+				}
+			}
+		}
+	})
 	defer func() {
 		if err := manager.FlushOPML(context.Background()); err != nil {
 			log.WithError(err).Error("failed to flush opml publisher")
@@ -377,6 +395,7 @@ func main() {
 			DebugEndpoints:    cfg.Server.DebugEndpoints,
 			Operations:        operations,
 			Reviews:           management,
+			HistoryRetention:  management,
 			MetadataPublisher: manager,
 		})
 		if err != nil {

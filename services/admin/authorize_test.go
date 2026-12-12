@@ -43,8 +43,9 @@ func fullServer(t *testing.T, signatures SignatureJobs) (*Server, func(authz.Rol
 		Config: cfg, Runtime: fakeRuntime{}, DB: database, Version: "test", Schema: &configschema.Schema{Type: "object"},
 		Store: sampleStore(), Files: &fakeFiles{}, Logs: logbuf.New(0), Signatures: signatures,
 		Sessions: sessions, Users: StoreUsers{Store: store},
-		Reviews:        store,
-		DebugEndpoints: true,
+		Reviews:          store,
+		HistoryRetention: store,
+		DebugEndpoints:   true,
 	})
 	require.NoError(t, err)
 	signIn := func(role authz.Role) *http.Cookie {

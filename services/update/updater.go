@@ -76,6 +76,7 @@ type Manager struct {
 	opml             *OPMLPublisher
 	publication      *PublicationService
 	reviews          ReviewStore
+	history          HistoryStore
 	abs              *audiobookshelf.Exporter
 }
 
@@ -310,7 +311,24 @@ func (u *Manager) Update(ctx context.Context, feedConfig *feed.Config) error {
 // UpdateWithSummary is Update, additionally returning a FeedSyncSummary describing what happened.
 // The summary is best-effort: it is populated incrementally as each stage completes, so a summary
 // returned alongside an error may be partially filled in rather than zero-valued.
-func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config) (*FeedSyncSummary, error) {
+func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config) (summary *FeedSyncSummary, runErr error) {
+	if executionIDFromContext(ctx) == "" {
+		ctx, _ = withExecutionID(ctx, feedConfig.ID)
+	}
+	if u.history != nil {
+		if err := u.history.AppendExecutionEvent(ctx, mgmtstore.ExecutionEvent{ExecutionID: executionIDFromContext(ctx), FeedID: feedConfig.ID, Event: "started"}); err != nil {
+			return nil, errors.Wrap(err, "record feed run start")
+		}
+		defer func() {
+			event := mgmtstore.ExecutionEvent{ExecutionID: executionIDFromContext(ctx), FeedID: feedConfig.ID, Event: "succeeded"}
+			if runErr != nil {
+				event.Event, event.Detail = "failed", "feed update failed"
+			}
+			if err := u.history.AppendExecutionEvent(context.WithoutCancel(ctx), event); err != nil {
+				runErr = errors.Wrap(err, "record feed run outcome")
+			}
+		}()
+	}
 	logger := loggerWithExecution(ctx, log.Fields{
 		"feed_id": feedConfig.ID,
 		"format":  feedConfig.Format,
@@ -322,7 +340,7 @@ func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config
 	defer unlock()
 
 	started := time.Now()
-	summary := &FeedSyncSummary{FeedID: feedConfig.ID}
+	summary = &FeedSyncSummary{FeedID: feedConfig.ID}
 	if err := u.reconcileFeedState(ctx, feedConfig); err != nil {
 		u.recordFeedRunFailure(ctx, feedConfig.ID, err)
 		return summary, errors.Wrap(err, "reconcile failed")
@@ -661,29 +679,32 @@ func (u *Manager) fetchEpisodes(ctx context.Context, feedConfig *feed.Config, vi
 
 		filter := matchFiltersWithDecision(episode, &feedConfig.Filters)
 		if !filter.Matched {
-			_ = u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
-				setEpisodeDecision(existing, filter.ReasonCode, filter.Reason, filter.Source, filter.Diagnostics)
-				return nil
-			})
+			if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
+				return u.recordEpisodeDecision(ctx, feedID, existing, filter.ReasonCode, filter.Reason, filter.Source, filter.Diagnostics)
+			}); err != nil {
+				return err
+			}
 			logger.WithFields(itemLogFields(feedConfig, episode, filter.ReasonCode, filter.Reason, filter.Source)).Debug("Excluded item")
 			return nil
 		}
 
 		if strings.TrimSpace(episode.VideoURL) == "" {
-			_ = u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
-				setEpisodeDecision(existing, model.ReasonMissingMediaURL, "episode has no downloadable media URL", model.DecisionSourceAutomatic, nil)
-				return nil
-			})
+			if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
+				return u.recordEpisodeDecision(ctx, feedID, existing, model.ReasonMissingMediaURL, "episode has no downloadable media URL", model.DecisionSourceAutomatic, nil)
+			}); err != nil {
+				return err
+			}
 			logger.WithFields(itemLogFields(feedConfig, episode, model.ReasonMissingMediaURL, "episode has no downloadable media URL", model.DecisionSourceAutomatic)).Debug("Skipped item")
 			return nil
 		}
 
 		if requiresAccess {
 			if reasonCode, reason := accessDecision(episode.AccessLevel, viewerPremiumAccess); reasonCode != "" {
-				_ = u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
-					setEpisodeDecision(existing, reasonCode, reason, model.DecisionSourceAutomatic, map[string]string{"access_level": string(episode.AccessLevel)})
-					return nil
-				})
+				if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
+					return u.recordEpisodeDecision(ctx, feedID, existing, reasonCode, reason, model.DecisionSourceAutomatic, map[string]string{"access_level": string(episode.AccessLevel)})
+				}); err != nil {
+					return err
+				}
 				logger.WithFields(itemLogFields(feedConfig, episode, reasonCode, reason, model.DecisionSourceAutomatic)).Infof("Video Name: %q was not queued: %s", episode.Title, reason)
 				return nil
 			}
@@ -692,6 +713,11 @@ func (u *Manager) fetchEpisodes(ctx context.Context, feedConfig *feed.Config, vi
 		// Limit the number of episodes downloaded at once
 		pageSize--
 		if pageSize < 0 {
+			if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
+				return u.recordEpisodeDecision(ctx, feedID, existing, "page_size_limit", "episode was not queued because the per-run page size was reached", model.DecisionSourceConfiguration, nil)
+			}); err != nil {
+				return err
+			}
 			logger.WithFields(log.Fields{"title": episode.Title, "page_size": feedConfig.PageSize}).Infof("Video Name: %q was not queued because this sync already reached the configured page_size limit of %d", episode.Title, feedConfig.PageSize)
 			return nil
 		}
@@ -782,8 +808,7 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 				episode.LastError = ""
 				episode.LastErrorAt = time.Time{}
 				episode.FailureCategory = ""
-				setEpisodeDecision(episode, model.ReasonAlreadyDownloaded, "matching media file already exists", model.DecisionSourceCache, map[string]string{"media_path": fmt.Sprintf("%s/%s", feedID, episodeName), "size_bytes": fmt.Sprint(size)})
-				return nil
+				return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonAlreadyDownloaded, "matching media file already exists", model.DecisionSourceCache, map[string]string{"media_path": fmt.Sprintf("%s/%s", feedID, episodeName), "size_bytes": fmt.Sprint(size)})
 			}); err != nil {
 				logger.WithError(err).Error("failed to update file info")
 				return summary, err
@@ -805,8 +830,7 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 		logger.Infof("Downloading Video Name: %q from %s", episode.Title, episode.VideoURL)
 		if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
 			existing.Status = model.EpisodeDownloading
-			setEpisodeDecision(existing, "downloading", "episode selected for download", model.DecisionSourceAutomatic, nil)
-			return nil
+			return u.recordEpisodeDecision(ctx, feedID, existing, "downloading", "episode selected for download", model.DecisionSourceAutomatic, nil)
 		}); err != nil {
 			return summary, err
 		}
@@ -823,8 +847,7 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 					episode.LastErrorAt = time.Now().UTC()
 					episode.RetryCount++
 					episode.FailureCategory = classifyFailure(err)
-					setEpisodeDecision(episode, model.ReasonDownloadFailed, "provider rate limit returned too many requests", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
-					return nil
+					return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonDownloadFailed, "provider rate limit returned too many requests", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
 				})
 				summary.Failed++
 				hadFailures = true
@@ -854,8 +877,7 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 				episode.LastErrorAt = time.Now().UTC()
 				episode.RetryCount++
 				episode.FailureCategory = classifyFailure(err)
-				setEpisodeDecision(episode, model.ReasonDownloadFailed, "episode download failed", model.DecisionSourceError, map[string]string{"last_error": err.Error(), "attempts": fmt.Sprint(episode.RetryCount)})
-				return nil
+				return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonDownloadFailed, "episode download failed", model.DecisionSourceError, map[string]string{"last_error": err.Error(), "attempts": fmt.Sprint(episode.RetryCount)})
 			}); err != nil {
 				return summary, err
 			}
@@ -884,8 +906,7 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 				episode.LastErrorAt = time.Now().UTC()
 				episode.RetryCount++
 				episode.FailureCategory = model.FailureCategoryProcessing
-				setEpisodeDecision(episode, model.ReasonMediaProbeFailed, "signature trim or media processing failed", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
-				return nil
+				return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonMediaProbeFailed, "signature trim or media processing failed", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
 			}); err != nil {
 				return summary, err
 			}
@@ -915,8 +936,7 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 				existing.LastErrorAt = time.Now().UTC()
 				existing.RetryCount++
 				existing.FailureCategory = model.FailureCategoryStorage
-				setEpisodeDecision(existing, model.ReasonStorageWriteFailed, "failed to write media to storage", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
-				return nil
+				return u.recordEpisodeDecision(ctx, feedID, existing, model.ReasonStorageWriteFailed, "failed to write media to storage", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
 			})
 			return summary, err
 		}
@@ -942,8 +962,7 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 			episode.LastError = ""
 			episode.LastErrorAt = time.Time{}
 			episode.FailureCategory = ""
-			setEpisodeDecision(episode, "downloaded", "episode media downloaded successfully", model.DecisionSourceAutomatic, map[string]string{"media_path": fmt.Sprintf("%s/%s", feedID, episodeName), "size_bytes": fmt.Sprint(publishResult.Size)})
-			return nil
+			return u.recordEpisodeDecision(ctx, feedID, episode, "downloaded", "episode media downloaded successfully", model.DecisionSourceAutomatic, map[string]string{"media_path": fmt.Sprintf("%s/%s", feedID, episodeName), "size_bytes": fmt.Sprint(publishResult.Size)})
 		}); err != nil {
 			return summary, err
 		}
@@ -1300,8 +1319,7 @@ func (u *Manager) reconcileFeedState(ctx context.Context, feedConfig *feed.Confi
 				existing.LastErrorAt = time.Now().UTC()
 				existing.RetryCount++
 				existing.FailureCategory = model.FailureCategoryUnknown
-				setEpisodeDecision(existing, model.ReasonRecoveredInterruptedRun, "recovered from interrupted update", model.DecisionSourceError, nil)
-				return nil
+				return u.recordEpisodeDecision(ctx, feedConfig.ID, existing, model.ReasonRecoveredInterruptedRun, "recovered from interrupted update", model.DecisionSourceError, nil)
 			})
 		default:
 			return nil

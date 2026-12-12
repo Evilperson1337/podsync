@@ -65,6 +65,7 @@ type Options struct {
 	Operations *operation.Registry
 	// Reviews enables per-field RSS metadata decisions.
 	Reviews           MetadataReviews
+	HistoryRetention  HistoryRetention
 	MetadataPublisher interface {
 		RepublishMetadata(context.Context, string) error
 	}
@@ -118,6 +119,9 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("GET /api/v1/feeds/{id}/artwork", srv.handleArtwork)
 	if opts.Reviews != nil {
 		srv.registerMetadataReviewRoutes(mux)
+	}
+	if opts.HistoryRetention != nil {
+		srv.registerHistoryRoutes(mux)
 	}
 	mux.HandleFunc("GET /api/v1/operations", operation.ListHandler(srv.ops, PrincipalFromContext))
 	mux.HandleFunc("GET /api/v1/operations/{id}", operation.GetHandler(srv.ops, PrincipalFromContext))
