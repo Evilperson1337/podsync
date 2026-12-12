@@ -500,8 +500,7 @@ export function mountSetup(ctx) {
         h("p", {}, "Global settings saved and live."),
         h("p", {}, "No feed was created; add feeds later with Add feed."),
         h("p", { class: "ps-add-feed-warning" }, "The new admin password takes effect after restart."),
-        // The recovery administrator keeps the temporary password (P4-9); say so, and where to change it.
-        h("p", {}, "It is the password for HTTP Basic sign-in. The sign-in page keeps the temporary password until you change it on ", h("a", { href: href("account") }, "your Account page"), "."),
+        h("p", {}, "After the restart, sign in with it. The temporary password stops working, and anyone signed in with it is signed out. If you already changed the password on ", h("a", { href: href("account") }, "your Account page"), ", the sign-in page keeps that one."),
         cookies && h("p", {}, `Rumble cookies stored: ${plural(cookies.cookies ?? 0, "rumble.com cookie")}${cookies.expired ? `, ${cookies.expired} already expired` : ""}.`),
         result.reload_error && h("p", { class: "ps-add-feed-warning" }, `The file was saved, but Podsync could not apply all of it yet: ${result.reload_error}`),
       ].filter(Boolean),

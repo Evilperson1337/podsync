@@ -215,7 +215,8 @@ test("saving sends the hash request, the cookies file and the configuration, the
   assert.ok(done.includes("Global settings saved and live."));
   assert.ok(done.includes("No feed was created"));
   assert.ok(done.includes("The new admin password takes effect after restart."));
-  assert.ok(done.includes("The sign-in page keeps the temporary password until you change it on your Account page."));
+  assert.ok(done.includes("After the restart, sign in with it. The temporary password stops working"));
+  assert.ok(!done.includes("keeps the temporary password"), "the sign-in page takes the new password too (P4-9)");
   assert.ok(done.includes("Rumble cookies stored: 3 rumble.com cookies, 1 already expired."));
   assert.equal(control(page, "password").value, "", "the password leaves the page");
   assert.ok(shell.notices.textContent.includes("Global settings saved."));
