@@ -52,7 +52,7 @@ func canMove(from, to State) bool {
 type Kind string
 
 const (
-	// KindFeedUpdate is an update of one feed, started with POST /api/feeds/{id}/update.
+	// KindFeedUpdate is an update of one feed, started with POST /api/feeds/{id}/update or by the schedule.
 	KindFeedUpdate Kind = "feed-update"
 	// KindSignatureJob is a signature check, scan, apply or reprocess job.
 	KindSignatureJob Kind = "signature-job"
@@ -65,7 +65,7 @@ type Operation struct {
 	Label string `json:"label"`
 	// FeedID is the feed the operation works on, when it works on one.
 	FeedID string `json:"feed_id,omitempty"`
-	// Owner is the user who started the operation. Listeners see only their own (Visible).
+	// Owner is the user who started the operation, or OwnerSystem. Listeners see only their own (Visible).
 	Owner string `json:"owner"`
 	State State  `json:"state"`
 	// Progress is the share done, from 0 to 1, or nil when it is not known.
@@ -83,13 +83,20 @@ type Spec struct {
 	Owner  string
 }
 
+// OwnerSystem owns the operations Podsync starts itself, such as scheduled feed updates. The
+// parentheses keep it out of the usernames the admin interface accepts.
+const OwnerSystem = "(system)"
+
 // Visible reports whether p may read op. It is the only visibility rule: administrators see every
 // operation, listeners only their own, and anyone else none. Every read goes through it.
 func Visible(p authz.Principal, op Operation) bool {
 	if authz.Authorize(p, authz.ActionAdminister) == nil {
 		return true
 	}
-	return authz.Authorize(p, authz.ActionReadOwn) == nil && op.Owner != "" && op.Owner == p.User
+	if op.Owner == "" || op.Owner == OwnerSystem {
+		return false
+	}
+	return authz.Authorize(p, authz.ActionReadOwn) == nil && op.Owner == p.User
 }
 
 var (

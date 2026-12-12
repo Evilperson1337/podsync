@@ -235,6 +235,12 @@ func TestVisible(t *testing.T) {
 	assert.False(t, Visible(noRole, Operation{Owner: "nora"}), "no role, no operations")
 	assert.False(t, Visible(authz.Anonymous, unowned))
 	assert.False(t, Visible(authz.Principal{User: "lin", Role: authz.RoleListener}, own), "signed in is required")
+
+	system := Operation{Owner: OwnerSystem}
+	assert.True(t, Visible(admin, system), "administrators see what the system started")
+	assert.False(t, Visible(listener, system))
+	namedLikeIt := authz.Principal{User: OwnerSystem, Role: authz.RoleListener, Authenticated: true}
+	assert.False(t, Visible(namedLikeIt, system), "no listener owns what the system started, whatever their name")
 }
 
 func TestListIsNewestFirstAndFiltered(t *testing.T) {
