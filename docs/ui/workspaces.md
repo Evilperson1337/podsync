@@ -48,7 +48,7 @@ Follow `docs/ui/states.md` exactly. The workspace never draws a state itself.
 5. To fit a state to the workspace, build it with `stateOf`, for example `empty` with a heading, a message and an action that only an administrator gets. A page for one feed or episode that the server does not know (`404`, or an ID missing from the list) is `empty` with a "not found" heading and a way back, never an empty page. Podcast details (`podcast.js`) does this. Episode details (`episode.js`) tells the two apart: a feed the Library does not list is "Podcast not found" with the way to the Library, and a `404` for an episode of a listed feed is "Episode not found" with the way to the podcast.
 6. Announce results that change without a navigation through `states.announce`. This is the shell's one polite live region. Never move focus to do it.
 
-Reload when an operation that the workspace cares about ends (`operations.onFinish`) and when the tab is shown again (`visibilitychange`). Do not start a polling loop.
+Reload when an operation that the workspace cares about ends (`operations.onFinish`) and when the tab is shown again (`visibilitychange`). Do not start a polling loop. `GET /api/v1/operations` lists scheduled feed updates too, owned by `(system)`, but `onFinish` fires only for operations this browser tracks, so a scheduled update appears and ends on the next load.
 
 ## Components
 
