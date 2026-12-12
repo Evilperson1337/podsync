@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/services/admin"
 )
 
@@ -27,7 +30,7 @@ youtube = "secret-key"
 `
 
 type storeFixture struct {
-	store   *fileConfigStore
+	store   *configEditorStore
 	path    string
 	updater *fakeFeedUpdater
 }
@@ -37,8 +40,10 @@ func newStoreFixture(t *testing.T, content string) *storeFixture {
 	t.Setenv("PODSYNC_SIGNATURES_DIR", "")
 	reloader, updater, _, path := newTestReloader(t, content)
 	reloader.startup = reloader.current
-	reloader.appliedHash = configContentHash([]byte(content))
-	store := newFileConfigStore(path, testSchema(), reloader, nil)
+	composed, err := reloader.source.compose(context.Background(), []byte(content))
+	require.NoError(t, err)
+	reloader.appliedHash = configContentHash(composed)
+	store := newConfigEditorStore(reloader.source, testSchema(), reloader, nil)
 	clock := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	store.now = func() time.Time {
 		clock = clock.Add(time.Second)
@@ -55,6 +60,24 @@ func (f *storeFixture) load(t *testing.T) admin.ConfigSnapshot {
 	return snapshot
 }
 
+func (f *storeFixture) storedFeeds(t *testing.T) map[string]string {
+	t.Helper()
+	records, err := f.store.source.store.Feeds(context.Background())
+	require.NoError(t, err)
+	out := map[string]string{}
+	for _, r := range records {
+		out[r.ID] = r.Settings
+	}
+	return out
+}
+
+func (f *storeFixture) fileContent(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(f.path)
+	require.NoError(t, err)
+	return string(data)
+}
+
 func TestConfigStoreLoad(t *testing.T) {
 	fx := newStoreFixture(t, storeBaseConfig)
 	fx.store.environ = func() []string {
@@ -63,14 +86,27 @@ func TestConfigStoreLoad(t *testing.T) {
 	snapshot := fx.load(t)
 
 	assert.Equal(t, "toml", snapshot.Format)
-	assert.Equal(t, configContentHash([]byte(storeBaseConfig)), snapshot.Version)
+	assert.NotEmpty(t, snapshot.Version)
 	assert.Equal(t, int64(8080), snapshot.Document["server"].(map[string]interface{})["port"])
 	assert.Equal(t, "secret-key", snapshot.Document["tokens"].(map[string]interface{})["youtube"], "the store returns raw values; the admin server masks them")
+	assert.Contains(t, snapshot.Document["feeds"], "show", "feeds come from the management store")
 	assert.Equal(t, []admin.EnvOverride{
 		{Path: []string{"tokens", "vimeo"}, Variable: "PODSYNC_VIMEO_API_KEY"},
 		{Path: []string{"server", "port"}, Variable: "PODSYNC__SERVER__PORT"},
 	}, snapshot.EnvOverrides, "sorted by variable; unknown override paths are left out")
 	assert.Empty(t, snapshot.PendingRestart)
+	assert.Contains(t, snapshot.Tiers, admin.SettingTier{Path: []string{"feeds"}, Tier: admin.TierManagement})
+	assert.Contains(t, snapshot.Tiers, admin.SettingTier{Path: []string{"server"}, Tier: admin.TierDeployment})
+	assert.Contains(t, snapshot.Tiers, admin.SettingTier{Path: []string{"tokens"}, Tier: admin.TierSecret})
+}
+
+// Once imported, the editor shows the store's feeds, not the file's.
+func TestConfigStoreLoadShowsTheStoresFeeds(t *testing.T) {
+	fx := newStoreFixture(t, storeBaseConfig)
+	require.NoError(t, os.WriteFile(fx.path, []byte(strings.Replace(storeBaseConfig, "rumble.com/c/show", "rumble.com/c/edited", 1)), 0644))
+	snapshot := fx.load(t)
+	show := snapshot.Document["feeds"].(map[string]interface{})["show"].(map[string]interface{})
+	assert.Equal(t, "https://rumble.com/c/show", show["url"])
 }
 
 func TestConfigStoreRenderAndParse(t *testing.T) {
@@ -88,6 +124,28 @@ func TestConfigStoreRenderAndParse(t *testing.T) {
 	assert.Contains(t, err.Error(), "not valid TOML")
 }
 
+// An import in the editor adds and updates feeds and keeps the rest; it cannot change deployment
+// settings.
+func TestConfigStoreParseImportsOnlyAddAndUpdate(t *testing.T) {
+	fx := newStoreFixture(t, storeBaseConfig)
+	parsed, err := fx.store.Parse([]byte(`[server]
+port = 9999
+
+[cleanup]
+keep_last = 2
+
+[feeds.other]
+url = "https://rumble.com/c/other"
+`))
+	require.NoError(t, err)
+	assert.Equal(t, int64(8080), parsed["server"].(map[string]interface{})["port"], "deployment settings keep their current values")
+	assert.Equal(t, int64(2), parsed["cleanup"].(map[string]interface{})["keep_last"])
+	feeds := parsed["feeds"].(map[string]interface{})
+	assert.Contains(t, feeds, "other")
+	assert.Contains(t, feeds, "show", "a feed missing from the imported file is kept")
+	assert.Equal(t, "secret-key", parsed["tokens"].(map[string]interface{})["youtube"])
+}
+
 func TestConfigStoreValidate(t *testing.T) {
 	fx := newStoreFixture(t, storeBaseConfig)
 	document := fx.load(t).Document
@@ -98,10 +156,12 @@ func TestConfigStoreValidate(t *testing.T) {
 	assert.Contains(t, validation.Preview, "[feeds.show]")
 	assert.Empty(t, validation.RestartRequired)
 
-	document["server"].(map[string]interface{})["port"] = int64(9000)
+	document["downloader"] = map[string]interface{}{"timeout": int64(20)}
 	validation, err = fx.store.Validate(document)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"server"}, validation.RestartRequired)
+	assert.True(t, validation.Valid, validation.Errors)
+	assert.Equal(t, []string{"downloader"}, validation.RestartRequired)
+	delete(document, "downloader")
 
 	delete(document["feeds"].(map[string]interface{})["show"].(map[string]interface{}), "url")
 	document["feeds"].(map[string]interface{})["other"] = map[string]interface{}{"url": "u", "cron_schedule": "bad"}
@@ -112,34 +172,70 @@ func TestConfigStoreValidate(t *testing.T) {
 	paths := [][]string{validation.Errors[0].Path, validation.Errors[1].Path}
 	assert.ElementsMatch(t, [][]string{{"feeds", "show", "url"}, {"feeds", "other", "cron_schedule"}}, paths, "each problem points at its option")
 
-	validation, err = fx.store.Validate(map[string]interface{}{"sever": map[string]interface{}{}})
+	document = fx.load(t).Document
+	document["sever"] = map[string]interface{}{"port": int64(1)}
+	validation, err = fx.store.Validate(document)
 	require.NoError(t, err)
 	assert.False(t, validation.Valid)
 	require.Len(t, validation.Errors, 1)
 	assert.Contains(t, validation.Errors[0].Message, "sever")
-	assert.Equal(t, []string{"sever"}, validation.Errors[0].Path)
+	assert.Equal(t, []string{"sever"}, validation.Errors[0].Path, "an unknown key is reported by the loader, not as a deployment edit")
 }
 
-func TestConfigStoreSave(t *testing.T) {
+func TestConfigStoreRefusesDeploymentEdits(t *testing.T) {
+	fx := newStoreFixture(t, storeBaseConfig)
+	snapshot := fx.load(t)
+	snapshot.Document["server"].(map[string]interface{})["port"] = int64(9000)
+
+	result, err := fx.store.Save(snapshot.Document, snapshot.Version, "alice")
+	require.ErrorIs(t, err, admin.ErrInvalid)
+	require.Len(t, result.Validation.Errors, 1)
+	assert.Equal(t, []string{"server", "port"}, result.Validation.Errors[0].Path)
+	assert.Contains(t, result.Validation.Errors[0].Message, "deployment setting")
+	assert.Equal(t, storeBaseConfig, fx.fileContent(t), "nothing is written")
+}
+
+func TestConfigStoreSaveWritesFeedsToTheStore(t *testing.T) {
 	fx := newStoreFixture(t, storeBaseConfig)
 	snapshot := fx.load(t)
 	feeds := snapshot.Document["feeds"].(map[string]interface{})
 	feeds["second"] = map[string]interface{}{"url": "https://rumble.com/c/second", "page_size": int64(3)}
+	snapshot.Document["cleanup"] = map[string]interface{}{"keep_last": int64(6)}
 
 	result, err := fx.store.Save(snapshot.Document, snapshot.Version, "alice")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"second"}, result.FeedsAdded, "the saved file is applied immediately")
+	assert.Equal(t, []string{"second"}, result.FeedsAdded, "the saved feed is applied immediately")
 	assert.Len(t, fx.updater.feeds, 2)
+	assert.Equal(t, 6, fx.updater.feeds["second"].Clean.KeepLast, "the global cleanup default is applied too")
+	assert.Empty(t, result.Backup, "the file is not written")
+	assert.Equal(t, storeBaseConfig, fx.fileContent(t))
+	assert.Contains(t, fx.storedFeeds(t), "second")
 
-	written, err := os.ReadFile(fx.path)
-	require.NoError(t, err)
-	assert.Equal(t, result.Version, configContentHash(written))
-	assert.Contains(t, string(written), "Managed by the Podsync admin interface")
-	assert.Contains(t, string(written), `youtube = "secret-key"`)
+	reloaded := fx.load(t)
+	assert.Equal(t, result.Version, reloaded.Version)
+	assert.Contains(t, reloaded.Document["feeds"], "second")
+	assert.Equal(t, int64(6), reloaded.Document["cleanup"].(map[string]interface{})["keep_last"])
 
-	cfg, err := LoadConfig(fx.path)
+	// Removing a feed in the editor removes it from the store.
+	delete(reloaded.Document["feeds"].(map[string]interface{}), "show")
+	result, err = fx.store.Save(reloaded.Document, reloaded.Version, "alice")
 	require.NoError(t, err)
-	assert.Equal(t, 3, cfg.Feeds["second"].PageSize)
+	assert.Equal(t, []string{"show"}, result.FeedsRemoved)
+	assert.NotContains(t, fx.storedFeeds(t), "show")
+}
+
+func TestConfigStoreSaveWritesSecretsToTheFile(t *testing.T) {
+	fx := newStoreFixture(t, storeBaseConfig)
+	snapshot := fx.load(t)
+	snapshot.Document["tokens"] = map[string]interface{}{"youtube": "env:YOUTUBE_KEY"}
+	t.Setenv("YOUTUBE_KEY", "from-env")
+
+	result, err := fx.store.Save(snapshot.Document, snapshot.Version, "alice")
+	require.NoError(t, err)
+	written := fx.fileContent(t)
+	assert.Contains(t, written, "Managed by the Podsync admin interface")
+	assert.Contains(t, written, `youtube = "env:YOUTUBE_KEY"`)
+	assert.Contains(t, written, "[feeds.show]", "the file keeps its own feeds")
 
 	// The previous file, with its hand-written comment, is kept privately.
 	require.NotEmpty(t, result.Backup)
@@ -152,6 +248,7 @@ func TestConfigStoreSave(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(0600), info.Mode().Perm())
 	}
+	assert.Equal(t, "from-env", fx.updater.keys["youtube"].Get(), "the new token is applied")
 }
 
 func TestConfigStoreSaveConflict(t *testing.T) {
@@ -161,23 +258,29 @@ func TestConfigStoreSaveConflict(t *testing.T) {
 
 	_, err := fx.store.Save(snapshot.Document, snapshot.Version, "alice")
 	require.ErrorIs(t, err, admin.ErrConflict)
-	data, _ := os.ReadFile(fx.path)
-	assert.Contains(t, string(data), "# hand edit", "the hand edit is not overwritten")
+	assert.Contains(t, fx.fileContent(t), "# hand edit", "the hand edit is not overwritten")
 	backups, _ := fx.store.Backups()
 	assert.Empty(t, backups)
+
+	// A change in the store is a conflict too.
+	snapshot = fx.load(t)
+	require.NoError(t, fx.store.source.store.SaveManagement(context.Background(), mgmtstore.ManagementChanges{Remove: []string{"show"}}))
+	_, err = fx.store.Save(snapshot.Document, snapshot.Version, "alice")
+	require.ErrorIs(t, err, admin.ErrConflict)
 }
 
 func TestConfigStoreSaveInvalidWritesNothing(t *testing.T) {
 	fx := newStoreFixture(t, storeBaseConfig)
 	snapshot := fx.load(t)
-	snapshot.Document["server"].(map[string]interface{})["port"] = "eighty"
+	before := fx.storedFeeds(t)
+	snapshot.Document["feeds"].(map[string]interface{})["show"].(map[string]interface{})["cron_schedule"] = "bad"
 
 	result, err := fx.store.Save(snapshot.Document, snapshot.Version, "alice")
 	require.ErrorIs(t, err, admin.ErrInvalid)
 	assert.False(t, result.Validation.Valid)
 	assert.NotEmpty(t, result.Validation.Errors)
-	data, _ := os.ReadFile(fx.path)
-	assert.Equal(t, storeBaseConfig, string(data))
+	assert.Equal(t, storeBaseConfig, fx.fileContent(t))
+	assert.Equal(t, before, fx.storedFeeds(t))
 }
 
 func TestConfigStoreUnchangedSaveDoesNotWrite(t *testing.T) {
@@ -190,6 +293,7 @@ func TestConfigStoreUnchangedSaveDoesNotWrite(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, second.Backup, "saving identical content makes no backup")
 	assert.Equal(t, first.Version, second.Version)
+	assert.Equal(t, storeBaseConfig, fx.fileContent(t))
 }
 
 func TestConfigStoreBackupsArePruned(t *testing.T) {
@@ -197,7 +301,7 @@ func TestConfigStoreBackupsArePruned(t *testing.T) {
 	fx.store.maxBackups = 3
 	for i := 0; i < 5; i++ {
 		snapshot := fx.load(t)
-		snapshot.Document["server"].(map[string]interface{})["port"] = int64(9000 + i)
+		snapshot.Document["tokens"] = map[string]interface{}{"youtube": fmt.Sprintf("key-%d", i)}
 		_, err := fx.store.Save(snapshot.Document, snapshot.Version, "alice")
 		require.NoError(t, err)
 	}
@@ -207,54 +311,46 @@ func TestConfigStoreBackupsArePruned(t *testing.T) {
 	assert.True(t, backups[0].CreatedAt.After(backups[2].CreatedAt), "newest first")
 }
 
-func TestConfigStoreRestore(t *testing.T) {
+func TestConfigStoreRestoreIsRefused(t *testing.T) {
 	fx := newStoreFixture(t, storeBaseConfig)
 	snapshot := fx.load(t)
-	snapshot.Document["server"].(map[string]interface{})["port"] = int64(9000)
+	snapshot.Document["tokens"] = map[string]interface{}{"youtube": "other"}
 	saved, err := fx.store.Save(snapshot.Document, snapshot.Version, "alice")
 	require.NoError(t, err)
+	written := fx.fileContent(t)
 
-	restored, err := fx.store.Restore(saved.Backup, saved.Version, "bob")
-	require.NoError(t, err)
-	data, err := os.ReadFile(fx.path)
-	require.NoError(t, err)
-	assert.Equal(t, storeBaseConfig, string(data), "a restore writes the backup's exact bytes, comments included")
-	assert.Equal(t, configContentHash(data), restored.Version)
-	assert.NotEmpty(t, restored.Backup, "the replaced version is backed up too")
-
-	_, err = fx.store.Restore("../../etc/passwd", restored.Version, "bob")
-	require.ErrorIs(t, err, admin.ErrBackupNotFound)
-	_, err = fx.store.Restore(saved.Backup, "stale", "bob")
-	require.ErrorIs(t, err, admin.ErrConflict)
-}
-
-func TestConfigStoreRestoreRefusesInvalidBackup(t *testing.T) {
-	fx := newStoreFixture(t, storeBaseConfig)
-	name := filepath.Base(fx.path) + ".bak.20260101T000000Z"
-	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(fx.path), name), []byte("[sever]\n"), 0600))
-
-	_, err := fx.store.Restore(name, fx.load(t).Version, "bob")
+	result, err := fx.store.Restore(saved.Backup, saved.Version, "bob")
 	require.ErrorIs(t, err, admin.ErrInvalid)
-	data, _ := os.ReadFile(fx.path)
-	assert.Equal(t, storeBaseConfig, string(data))
+	require.Len(t, result.Validation.Errors, 1)
+	assert.Contains(t, result.Validation.Errors[0].Message, "copy a backup over it by hand")
+	assert.Equal(t, written, fx.fileContent(t))
 }
 
 func TestConfigStoreKeepsFormat(t *testing.T) {
 	t.Setenv("PODSYNC_SIGNATURES_DIR", "")
+	t.Setenv("YOUTUBE_KEY", "from-env")
 	path := writeConfigFile(t, "config.yaml", "server:\n  port: 8080\nfeeds:\n  show:\n    url: https://rumble.com/c/show\n")
-	store := newFileConfigStore(path, testSchema(), nil, nil)
+	source := newManagedConfig(path, openTestStore(t))
+	_, err := source.start(context.Background())
+	require.NoError(t, err)
+	store := newConfigEditorStore(source, testSchema(), nil, nil)
 	store.environ = func() []string { return nil }
 
 	snapshot, err := store.Load()
 	require.NoError(t, err)
 	assert.Equal(t, "yaml", snapshot.Format)
-	snapshot.Document["server"].(map[string]interface{})["port"] = int64(9000)
+	snapshot.Document["tokens"] = map[string]interface{}{"youtube": "env:YOUTUBE_KEY"}
+	snapshot.Document["feeds"].(map[string]interface{})["show"].(map[string]interface{})["page_size"] = int64(4)
 	_, err = store.Save(snapshot.Document, snapshot.Version, "alice")
 	require.NoError(t, err)
 
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-	assert.Contains(t, string(data), "port: 9000", "a YAML file stays YAML")
+	assert.Contains(t, string(data), "youtube: env:YOUTUBE_KEY", "a YAML file stays YAML")
+	assert.NotContains(t, string(data), "page_size", "the feed edit goes to the store")
+	snapshot, err = store.Load()
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), snapshot.Document["feeds"].(map[string]interface{})["show"].(map[string]interface{})["page_size"])
 }
 
 func TestWriteFileReplacingFallsBackToInPlace(t *testing.T) {

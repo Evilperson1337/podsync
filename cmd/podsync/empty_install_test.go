@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,14 +39,10 @@ func TestEmptyInstallStarts(t *testing.T) {
 	assert.NotEmpty(t, noFeedsWarning(reloader.Current(), "config.toml"))
 }
 
-// An installation that starts empty picks up a feed added later, and schedules it.
+// An installation that starts empty picks up a feed added later in the store, and schedules it.
 func TestEmptyInstallSchedulesFeedAddedLater(t *testing.T) {
-	reloader, updater, _, path := newTestReloader(t, emptyInstallConfig)
-	require.NoError(t, os.WriteFile(path, []byte(emptyInstallConfig+`
-[feeds.show]
-url = "https://www.youtube.com/channel/SYNTHETIC"
-update_period = "6h"
-`), 0o644))
+	reloader, updater, _, _ := newTestReloader(t, emptyInstallConfig)
+	saveFeed(t, reloader, "show", map[string]interface{}{"url": "https://www.youtube.com/channel/SYNTHETIC", "update_period": "6h"})
 
 	changes, err := reloader.Reload("test")
 	require.NoError(t, err)

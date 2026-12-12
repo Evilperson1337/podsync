@@ -1,5 +1,6 @@
 // Command podsync is Podsync's entry point: it loads the TOML configuration, then either runs one
-// round of feed updates and exits (--headless), validates the configuration (--check-config), or
+// round of feed updates and exits (--headless), validates the configuration (--check-config),
+// re-imports the configuration file into the management store (--reimport), or
 // starts the long-running service — the scheduler, cron, the public web server (services/web), and
 // optionally the authenticated admin interface (services/admin) — until it receives SIGINT/SIGTERM.
 package main
@@ -51,6 +52,8 @@ type Opts struct {
 	// NoConfigWatch disables reloading when the configuration file changes (SIGHUP still reloads).
 	NoConfigWatch bool `long:"no-config-watch" env:"PODSYNC_NO_CONFIG_WATCH" description:"Do not reload the configuration when the file changes (SIGHUP still reloads)"`
 	HashPassword  bool `long:"hash-password" description:"Print a bcrypt hash for admin.password_hash and exit (reads the password from the terminal or stdin)"`
+	Reimport      bool `long:"reimport" description:"Print what re-importing the configuration file's feeds and global cleanup and downloader settings into the management store would add or change, and exit"`
+	Apply         bool `long:"apply" description:"With --reimport, write those additions and changes (feeds are never removed)"`
 }
 
 const banner = `
@@ -124,6 +127,13 @@ func main() {
 		os.Exit(runCheckConfig(ctx, opts.ConfigPath))
 	}
 
+	if opts.Apply && !opts.Reimport {
+		exitWithError("--apply is used with --reimport")
+	}
+	if opts.Reimport {
+		os.Exit(runReimport(ctx, opts.ConfigPath, opts.Apply, os.Stdout))
+	}
+
 	if !opts.NoBanner {
 		log.Info(banner)
 	}
@@ -145,12 +155,6 @@ func main() {
 		log.Error("headless mode cannot complete first-run setup; run Podsync normally and sign in to the admin interface")
 		os.Exit(2)
 	}
-	if !created {
-		if warning := noFeedsWarning(cfg, opts.ConfigPath); warning != "" {
-			log.Warn(warning)
-		}
-	}
-
 	if cfg.Log.Filename != "" {
 		log.Infof("Using log file: %s", cfg.Log.Filename)
 
@@ -166,6 +170,31 @@ func main() {
 		if cfg.Log.Debug {
 			log.SetLevel(log.DebugLevel)
 		}
+	}
+
+	// Feeds, users and sessions live in the management database. It is opened on every start, so its
+	// migrations run here. The first start imports the configuration file's feeds and global
+	// settings into it; from then on the running configuration takes them from the store.
+	management, err := openManagementStore(ctx, cfg.Database.ManagementFile)
+	if err != nil {
+		log.WithError(err).Fatal("failed to open the management database")
+	}
+	defer func() {
+		if err := management.Close(); err != nil {
+			log.WithError(err).Error("failed to close the management database")
+		}
+	}()
+	source := newManagedConfig(opts.ConfigPath, management)
+	if cfg, err = source.start(ctx); err != nil {
+		log.WithError(err).Fatal("failed to load the configuration")
+	}
+	if !created {
+		if warning := noFeedsWarning(cfg, opts.ConfigPath); warning != "" {
+			log.Warn(warning)
+		}
+	}
+	if err := ensureRecoveryAdmin(ctx, management, cfg.Admin); err != nil {
+		log.WithError(err).Fatal("failed to create the recovery administrator")
 	}
 
 	if err := validateRuntimeDependencies(ctx, cfg); err != nil {
@@ -187,20 +216,6 @@ func main() {
 		}
 	}()
 
-	// Users and sessions live in the management database. It is opened on every start, so its
-	// migrations run here.
-	management, err := openManagementStore(ctx, cfg.Database.ManagementFile)
-	if err != nil {
-		log.WithError(err).Fatal("failed to open the management database")
-	}
-	defer func() {
-		if err := management.Close(); err != nil {
-			log.WithError(err).Error("failed to close the management database")
-		}
-	}()
-	if err := ensureRecoveryAdmin(ctx, management, cfg.Admin); err != nil {
-		log.WithError(err).Fatal("failed to create the recovery administrator")
-	}
 	// OIDC sign-in contacts the provider only when someone signs in, so a provider that is down does
 	// not stop startup. A broken secret reference does, since it would never work.
 	oidcClient, err := newOIDCClient(cfg.OIDC)
@@ -286,6 +301,7 @@ func main() {
 
 	reloader := &configReloader{
 		path:     opts.ConfigPath,
+		source:   source,
 		updater:  manager,
 		schedule: schedule,
 		current:  cfg,
@@ -310,7 +326,7 @@ func main() {
 		}
 	})
 	if !opts.NoConfigWatch {
-		log.WithField("config", absPath(opts.ConfigPath)).Info("watching configuration file for changes; feeds and tokens reload automatically")
+		log.WithField("config", absPath(opts.ConfigPath)).Info("watching configuration file for changes; tokens and the Rumble cookies file reload automatically, and feed changes there need podsync --reimport")
 		group.Go(func() error {
 			watchConfigFile(ctx, opts.ConfigPath, configWatchInterval, func() {
 				_, _ = reloader.Reload("file changed")
@@ -345,7 +361,7 @@ func main() {
 			Version:    version,
 			ConfigPath: absPath(opts.ConfigPath),
 			Schema:     schema,
-			Store:      newFileConfigStore(opts.ConfigPath, schema, reloader, validateRuntime),
+			Store:      newConfigEditorStore(source, schema, reloader, validateRuntime),
 			Files:      configFiles{reloader: reloader, probe: probeAudioFile},
 			Setup:      created,
 			Signatures: manager,

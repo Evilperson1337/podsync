@@ -187,12 +187,14 @@ type feedUpdater interface {
 	SetRumbleCookiesFile(path string)
 }
 
-// configReloader re-reads the configuration file and applies the parts that can change while
-// running: feeds (including per-feed settings) and API tokens. Other sections need a restart,
-// and a warning is logged when they change. An invalid configuration is rejected and the running
-// configuration is kept.
+// configReloader composes the configuration from the file and the management store
+// (managedConfig) and applies the parts that can change while running: feeds (including per-feed
+// settings) and the global cleanup default from the store, and API tokens and the Rumble cookies
+// file from the configuration file. Other sections need a restart, and a warning is logged when they
+// change. An invalid configuration is rejected and the running configuration is kept.
 type configReloader struct {
 	path        string
+	source      *managedConfig
 	updater     feedUpdater
 	schedule    *feedSchedule
 	validate    func(*Config) error
@@ -203,12 +205,12 @@ type configReloader struct {
 	// startup is the configuration Podsync started with. Restart-only sections are compared
 	// against it, so a pending restart stays visible across later reloads.
 	startup *Config
-	// appliedHash identifies the file content currently applied; unchanged content is not
+	// appliedHash identifies the composed content currently applied; unchanged content is not
 	// reloaded again (for example when the file watcher sees an admin save).
 	appliedHash string
 }
 
-// configContentHash identifies a version of the configuration file.
+// configContentHash identifies a version of configuration content.
 func configContentHash(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
@@ -242,8 +244,9 @@ func (r *configReloader) FeedCount() int {
 	return len(r.current.Feeds)
 }
 
-// Reload loads the configuration file and applies it. It returns the feed changes; content that
-// is already applied is skipped.
+// Reload composes the configuration and applies it. It returns the feed changes; content that is
+// already applied is skipped. File edits to management settings are not applied; they are logged
+// once per start.
 func (r *configReloader) Reload(reason string) (feedChanges, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -254,7 +257,13 @@ func (r *configReloader) Reload(reason string) (feedChanges, error) {
 		return feedChanges{}, err
 	}
 
-	data, err := os.ReadFile(r.path)
+	ctx := context.Background()
+	fileData, err := os.ReadFile(r.path)
+	if err != nil {
+		return fail(err)
+	}
+	r.source.warnFileDrift(ctx, fileData)
+	data, err := r.source.compose(ctx, fileData)
 	if err != nil {
 		return fail(err)
 	}
@@ -295,7 +304,7 @@ func (r *configReloader) Reload(reason string) (feedChanges, error) {
 		"removed": changes.Removed,
 	}).Info("configuration reloaded")
 	if len(cfg.Feeds) == 0 {
-		logger.Warn("No feeds are configured; add [feeds.<id>] sections to the configuration file.")
+		logger.Warn("No feeds are configured; add them in the admin interface, or add [feeds.<id>] sections to the configuration file and run podsync --reimport.")
 	}
 	if r.afterReload != nil && !changes.empty() {
 		r.afterReload(changes)

@@ -13,8 +13,8 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// ConfigStore reads, validates and writes the configuration file. The podsync command implements
-// it; it works on raw documents, and the admin server masks secrets on the way out.
+// ConfigStore reads, validates and saves the configuration. The podsync command implements it; it
+// works on raw documents, and the admin server masks secrets on the way out.
 type ConfigStore interface {
 	Load() (ConfigSnapshot, error)
 	Validate(document map[string]interface{}) (Validation, error)
@@ -36,17 +36,37 @@ var (
 	ErrBackupNotFound = errors.New("backup not found")
 )
 
-// ConfigSnapshot is the configuration file as the editor sees it.
+// ConfigSnapshot is the configuration as the editor sees it.
 type ConfigSnapshot struct {
 	Path    string `json:"path"`
 	Format  string `json:"format"`
 	Version string `json:"version"`
-	// Document is the file content as nested values (before environment overrides and defaults).
+	// Document is the configuration as nested values (before environment overrides and defaults):
+	// the configuration file's deployment settings and secret references, with the management
+	// settings from the management store.
 	Document map[string]interface{} `json:"document"`
+	// Tiers names the owner of each configuration path; the longest listed prefix wins.
+	Tiers []SettingTier `json:"tiers"`
 	// EnvOverrides lists options set by environment variables, which win over the file.
 	EnvOverrides []EnvOverride `json:"env_overrides"`
 	// PendingRestart lists sections whose saved changes take effect after a restart.
 	PendingRestart []string `json:"pending_restart"`
+}
+
+// Setting tiers (docs/wayfinder/tickets/0008-configuration-ownership.md).
+const (
+	// TierManagement settings are saved to the management store.
+	TierManagement = "management"
+	// TierSecret settings are references to credentials, saved to the configuration file.
+	TierSecret = "secret"
+	// TierDeployment settings come from the configuration file or environment and are read-only here.
+	TierDeployment = "deployment"
+)
+
+// SettingTier assigns a configuration path, and everything below it, to an owner.
+type SettingTier struct {
+	Path []string `json:"path"`
+	Tier string   `json:"tier"`
 }
 
 // EnvOverride is an option set from the environment.

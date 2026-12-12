@@ -1,17 +1,22 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/robfig/cron/v3"
+	log "github.com/sirupsen/logrus"
+	"github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mxpv/podsync/pkg/feed"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/services/update"
 )
@@ -175,10 +180,13 @@ youtube = "old-key"
   url = "https://rumble.com/c/show"
 `
 
+// newTestReloader starts the way main does: the file seeds a new management store, and the running
+// configuration is composed from both.
 func newTestReloader(t *testing.T, content string) (*configReloader, *fakeFeedUpdater, *fakeQueue, string) {
 	t.Helper()
 	path := writeConfigFile(t, "config.toml", content)
-	cfg, err := LoadConfig(path)
+	source := newManagedConfig(path, openTestStore(t))
+	cfg, err := source.start(context.Background())
 	require.NoError(t, err)
 
 	queue := &fakeQueue{}
@@ -186,15 +194,40 @@ func newTestReloader(t *testing.T, content string) (*configReloader, *fakeFeedUp
 	_, err = schedule.Apply(cfg.Feeds)
 	require.NoError(t, err)
 	updater := &fakeFeedUpdater{}
-	return &configReloader{path: path, updater: updater, schedule: schedule, current: cfg}, updater, queue, path
+	return &configReloader{path: path, source: source, updater: updater, schedule: schedule, current: cfg}, updater, queue, path
 }
 
-func TestConfigReloaderAppliesFeedsAndTokens(t *testing.T) {
+// saveFeed writes a feed to the management store, as the admin editor does.
+func saveFeed(t *testing.T, reloader *configReloader, id string, table map[string]interface{}) {
+	t.Helper()
+	text, err := renderFeedDocument(id, table)
+	require.NoError(t, err)
+	require.NoError(t, reloader.source.store.SaveManagement(context.Background(), mgmtstore.ManagementChanges{
+		Upsert: []mgmtstore.FeedSettings{{ID: id, Settings: text}},
+	}))
+}
+
+// driftWarnings lists the warnings about file edits to management settings.
+func driftWarnings(hook *test.Hook) []string {
+	var messages []string
+	for _, entry := range hook.AllEntries() {
+		if entry.Level == log.WarnLevel && strings.Contains(entry.Message, "after it was imported") {
+			messages = append(messages, entry.Message)
+		}
+	}
+	return messages
+}
+
+// After the first start, feeds come from the store: a feed saved there is scheduled on reload, and
+// a feed edited or added in the file is not, while tokens still reload from the file.
+func TestConfigReloaderAppliesStoreFeedsAndFileTokens(t *testing.T) {
 	reloader, updater, queue, path := newTestReloader(t, reloadBaseConfig)
 	var reloaded feedChanges
 	reloader.afterReload = func(changes feedChanges) { reloaded = changes }
 	assert.Equal(t, 1, reloader.FeedCount())
 
+	hook := test.NewGlobal()
+	t.Cleanup(hook.Reset)
 	require.NoError(t, os.WriteFile(path, []byte(`
 [server]
 port = 8080
@@ -205,29 +238,53 @@ youtube = "new-key"
 [feeds]
   [feeds.show]
   url = "https://rumble.com/c/show"
-  [feeds.second]
-  url = "https://rumble.com/c/second"
+  page_size = 7
+  [feeds.third]
+  url = "https://rumble.com/c/third"
 `), 0644))
+	saveFeed(t, reloader, "second", map[string]interface{}{"url": "https://rumble.com/c/second"})
 	_, err := reloader.Reload("test")
 	require.NoError(t, err)
 
 	assert.Equal(t, 2, reloader.FeedCount())
-	assert.Len(t, updater.feeds, 2)
+	require.Len(t, updater.feeds, 2)
+	assert.Contains(t, updater.feeds, "second", "a feed saved in the store is applied")
+	assert.NotContains(t, updater.feeds, "third", "a feed added to the file is not")
+	assert.NotEqual(t, 7, updater.feeds["show"].PageSize, "a file edit to a feed is not applied")
 	require.Contains(t, updater.keys, model.ProviderYoutube)
-	assert.Equal(t, "new-key", updater.keys[model.ProviderYoutube].Get())
+	assert.Equal(t, "new-key", updater.keys[model.ProviderYoutube].Get(), "tokens still reload from the file")
 	assert.Contains(t, updater.keys, model.ProviderRumble, "Rumble always has a key provider")
 	assert.Equal(t, []string{"second"}, reloaded.Added)
 	assert.Contains(t, queue.enqueued, "second", "a newly added feed gets an initial update")
+	_, scheduled := reloader.schedule.Lookup("second")
+	assert.True(t, scheduled, "the store's feed is scheduled without a restart")
+
+	logged := driftWarnings(hook)
+	require.Len(t, logged, 2, "one warning for each differing feed: %v", logged)
+	assert.Contains(t, logged[0], "feeds.show changed in the configuration file")
+	assert.Contains(t, logged[1], "feeds.third was added to the configuration file")
+	for _, message := range logged {
+		assert.Contains(t, message, "podsync --reimport")
+		assert.NotContains(t, message, "new-key", "no token in the log")
+	}
+
+	// A later reload with the same file does not repeat the warnings.
+	hook.Reset()
+	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(reloadBaseConfig, "old-key", "newer-key", 1)+"  page_size = 8\n"), 0644))
+	_, err = reloader.Reload("test")
+	require.NoError(t, err)
+	assert.Empty(t, driftWarnings(hook), "each differing feed is warned about once per start")
+	assert.Equal(t, "newer-key", updater.keys[model.ProviderYoutube].Get())
 }
 
 func TestConfigReloaderKeepsRunningConfigOnError(t *testing.T) {
 	reloader, updater, _, path := newTestReloader(t, reloadBaseConfig)
 	before := reloader.current
 
-	require.NoError(t, os.WriteFile(path, []byte(reloadBaseConfig+"\n  pagesiz = 3\n"), 0644))
+	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(reloadBaseConfig, "port = 8080", "port = 8080\nprt = 3", 1)), 0644))
 	_, err := reloader.Reload("test")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "pagesiz")
+	assert.Contains(t, err.Error(), "prt")
 	assert.Same(t, before, reloader.current)
 	assert.Zero(t, updater.calls, "nothing is applied from an invalid configuration")
 
@@ -240,11 +297,68 @@ func TestConfigReloaderKeepsRunningConfigOnError(t *testing.T) {
 
 func TestConfigReloaderRemovesAllFeeds(t *testing.T) {
 	reloader, updater, _, path := newTestReloader(t, reloadBaseConfig)
-	require.NoError(t, os.WriteFile(path, []byte("[server]\nport = 8080\n"), 0644))
+	require.NoError(t, reloader.source.store.SaveManagement(context.Background(), mgmtstore.ManagementChanges{Remove: []string{"show"}}))
 	_, err := reloader.Reload("test")
 	require.NoError(t, err)
 	assert.Equal(t, 0, reloader.FeedCount())
 	assert.Empty(t, updater.feeds)
+	_, scheduled := reloader.schedule.Lookup("show")
+	assert.False(t, scheduled)
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "[feeds.show]", "the file is not touched")
+}
+
+// An existing installation's feeds and global settings load the same after the first start that
+// moves them into the store.
+func TestFirstStartKeepsAnExistingInstallationsFeeds(t *testing.T) {
+	data := readFixture(t)
+	path := writeConfigFile(t, "config.toml", string(data))
+	before, err := loadConfigData(path, data)
+	require.NoError(t, err)
+
+	store := openTestStore(t)
+	source := newManagedConfig(path, store)
+	after, err := source.start(context.Background())
+	require.NoError(t, err)
+	imported, err := store.Imported(context.Background())
+	require.NoError(t, err)
+	require.True(t, imported, "the first start seeds the store")
+
+	require.Len(t, after.Feeds, len(before.Feeds))
+	for id, f := range before.Feeds {
+		require.Contains(t, after.Feeds, id)
+		assert.Equal(t, normalizedFeed(f), normalizedFeed(after.Feeds[id]), "feeds.%s changed", id)
+	}
+	assert.Equal(t, before.Cleanup, after.Cleanup)
+	assert.Equal(t, before.Downloader, after.Downloader)
+	assert.Equal(t, before.Tokens, after.Tokens)
+
+	// A second start does not import again and gives the same feeds.
+	again, err := newManagedConfig(path, store).start(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, after.Feeds, again.Feeds)
+}
+
+func TestFirstStartImportsTheGlobalManagementSettings(t *testing.T) {
+	path := writeConfigFile(t, "config.toml", settingsConfig)
+	store := openTestStore(t)
+	cfg, err := newManagedConfig(path, store).start(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 4, cfg.Cleanup.KeepLast)
+	assert.Equal(t, 15, cfg.Downloader.Timeout)
+
+	// Later file edits to them are ignored, with one warning.
+	hook := test.NewGlobal()
+	t.Cleanup(hook.Reset)
+	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(settingsConfig, "timeout = 15", "timeout = 30", 1)), 0644))
+	cfg, err = newManagedConfig(path, store).start(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 15, cfg.Downloader.Timeout)
+	logged := driftWarnings(hook)
+	require.Len(t, logged, 1)
+	assert.Contains(t, logged[0], "downloader.timeout")
 }
 
 func TestRestartOnlyChanges(t *testing.T) {
@@ -257,7 +371,31 @@ func TestRestartOnlyChanges(t *testing.T) {
 	assert.Empty(t, restartOnlyChanges(before, &Config{}))
 }
 
-func TestWatchConfigFile(t *testing.T) {
+// The file watcher still reloads the configuration: a token edit in the file is applied, and a feed
+// edit in the same file is not.
+func TestWatchConfigFileReloadsDeploymentSettings(t *testing.T) {
+	reloader, updater, _, path := newTestReloader(t, reloadBaseConfig)
+	ctx := t.Context()
+	reloaded := make(chan struct{}, 10)
+	go watchConfigFile(ctx, path, 20*time.Millisecond, func() {
+		_, _ = reloader.Reload("file changed")
+		reloaded <- struct{}{}
+	})
+	time.Sleep(100 * time.Millisecond) // let the watcher record the file as it is
+
+	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(reloadBaseConfig, "old-key", "watched-key", 1)+"  page_size = 9\n"), 0644))
+	select {
+	case <-reloaded:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected a reload")
+	}
+	updater.mu.Lock()
+	defer updater.mu.Unlock()
+	assert.Equal(t, "watched-key", updater.keys[model.ProviderYoutube].Get())
+	assert.NotEqual(t, 9, updater.feeds["show"].PageSize)
+}
+
+func TestWatchConfigFileSettles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, os.WriteFile(path, []byte("a"), 0644))
 
@@ -269,13 +407,6 @@ func TestWatchConfigFile(t *testing.T) {
 	case <-changed:
 		t.Fatal("no change should be reported for an unchanged file")
 	case <-time.After(100 * time.Millisecond):
-	}
-
-	require.NoError(t, os.WriteFile(path, []byte("bb"), 0644))
-	select {
-	case <-changed:
-	case <-time.After(2 * time.Second):
-		t.Fatal("expected a change notification")
 	}
 
 	// Several quick writes settle into a single notification.

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +17,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/mxpv/podsync/pkg/configschema"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/services/admin"
 )
 
@@ -26,9 +27,12 @@ const defaultConfigBackups = 10
 // backupTimeFormat is the timestamp in backup names: <config file>.bak.<UTC time>.
 const backupTimeFormat = "20060102T150405Z"
 
-// fileConfigStore lets the admin interface read, validate and write the configuration file.
-type fileConfigStore struct {
+// configEditorStore lets the admin interface read, validate and save the configuration. It works on
+// the composed document (managedConfig): management settings are saved to the management store,
+// secret references to the configuration file, and deployment settings are read-only.
+type configEditorStore struct {
 	path            string
+	source          *managedConfig
 	schema          *configschema.Schema
 	reloader        *configReloader
 	validateRuntime func(*Config) error
@@ -36,12 +40,13 @@ type fileConfigStore struct {
 	now             func() time.Time
 	environ         func() []string
 
-	mu sync.Mutex // serializes saves and restores
+	mu sync.Mutex // serializes saves
 }
 
-func newFileConfigStore(path string, schema *configschema.Schema, reloader *configReloader, validateRuntime func(*Config) error) *fileConfigStore {
-	return &fileConfigStore{
-		path:            path,
+func newConfigEditorStore(source *managedConfig, schema *configschema.Schema, reloader *configReloader, validateRuntime func(*Config) error) *configEditorStore {
+	return &configEditorStore{
+		path:            source.path,
+		source:          source,
 		schema:          schema,
 		reloader:        reloader,
 		validateRuntime: validateRuntime,
@@ -51,26 +56,72 @@ func newFileConfigStore(path string, schema *configschema.Schema, reloader *conf
 	}
 }
 
-func (s *fileConfigStore) format() configFormat {
+func (s *configEditorStore) format() configFormat {
 	return configFormatFor(s.path)
 }
 
-// Load returns the configuration file as an editable document.
-func (s *fileConfigStore) Load() (admin.ConfigSnapshot, error) {
+// editorState is the configuration as the editor sees it, read at one moment.
+type editorState struct {
+	fileData     []byte
+	fileDocument map[string]interface{}
+	management   managementState
+	document     map[string]interface{} // the file document with the store's management settings
+	version      string
+}
+
+func (s *configEditorStore) state() (editorState, error) {
 	data, err := os.ReadFile(s.path)
 	if err != nil {
-		return admin.ConfigSnapshot{}, errors.Wrap(err, "failed to read the configuration file")
+		return editorState{}, errors.Wrap(err, "failed to read the configuration file")
 	}
-	tree, err := parseConfigTree(s.format(), data)
+	fileDocument, err := parseConfigDocument(s.format(), data)
 	if err != nil {
-		return admin.ConfigSnapshot{}, errors.Wrap(err, "the configuration file cannot be parsed; fix it by hand or restore a backup")
+		return editorState{}, errors.Wrap(err, "the configuration file cannot be parsed; fix it by hand or restore a backup")
+	}
+	management, err := s.source.load(context.Background())
+	if err != nil {
+		return editorState{}, err
+	}
+	return editorState{
+		fileData:     data,
+		fileDocument: fileDocument,
+		management:   management,
+		document:     composeDocument(fileDocument, management.feeds, management.settings),
+		version:      configContentHash(append(append([]byte{}, data...), "\x00"+management.fingerprint...)),
+	}, nil
+}
+
+// settingTierList lists settingTiers for the editor, sorted by path.
+func settingTierList() []admin.SettingTier {
+	names := make([]string, 0, len(settingTiers))
+	for name := range settingTiers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	tiers := make([]admin.SettingTier, 0, len(names))
+	for _, name := range names {
+		tiers = append(tiers, admin.SettingTier{Path: strings.Split(name, "."), Tier: string(settingTiers[name])})
+	}
+	return tiers
+}
+
+// Load returns the configuration as an editable document.
+func (s *configEditorStore) Load() (admin.ConfigSnapshot, error) {
+	state, err := s.state()
+	if err != nil {
+		return admin.ConfigSnapshot{}, err
+	}
+	tree, err := toml.TreeFromMap(state.document)
+	if err != nil {
+		return admin.ConfigSnapshot{}, errors.Wrap(err, "failed to read the configuration")
 	}
 	snapshot := admin.ConfigSnapshot{
 		Path:         absPath(s.path),
 		Format:       string(s.format()),
-		Version:      configContentHash(data),
-		Document:     tree.ToMap(),
+		Version:      state.version,
+		Document:     state.document,
 		EnvOverrides: configEnvOverrides(tree, s.environ()),
+		Tiers:        settingTierList(),
 	}
 	if s.reloader != nil {
 		snapshot.PendingRestart = s.reloader.PendingRestart()
@@ -78,23 +129,73 @@ func (s *fileConfigStore) Load() (admin.ConfigSnapshot, error) {
 	return snapshot, nil
 }
 
-// Validate checks a document as if it were written to the configuration file.
-func (s *fileConfigStore) Validate(document map[string]interface{}) (admin.Validation, error) {
-	_, validation := s.check(document)
+// Validate checks a document as if it were saved.
+func (s *configEditorStore) Validate(document map[string]interface{}) (admin.Validation, error) {
+	state, err := s.state()
+	if err != nil {
+		return admin.Validation{}, err
+	}
+	_, validation := s.check(state, document)
 	return validation, nil
 }
 
-// check renders a document and validates the result through the normal loader.
-func (s *fileConfigStore) check(document map[string]interface{}) ([]byte, admin.Validation) {
-	rendered, err := s.Render(document)
+// check refuses changes to deployment settings, then validates the document through the normal
+// loader. It returns the normalized document.
+func (s *configEditorStore) check(state editorState, document map[string]interface{}) (map[string]interface{}, admin.Validation) {
+	normalized, err := normalizeConfigValue(document, "")
 	if err != nil {
 		return nil, admin.Validation{Errors: []admin.ValidationIssue{admin.Issue(err.Error())}}
 	}
-	return rendered, s.checkContent(rendered)
+	values, _ := normalized.(map[string]interface{})
+	if values == nil {
+		values = map[string]interface{}{}
+	}
+	if issues := deploymentEdits(state.fileDocument, values); len(issues) > 0 {
+		return nil, admin.Validation{Errors: issues}
+	}
+	rendered, err := renderConfig(s.format(), values, s.schema)
+	if err != nil {
+		return nil, admin.Validation{Errors: []admin.ValidationIssue{admin.Issue(err.Error())}}
+	}
+	return values, s.checkContent(rendered)
+}
+
+// deploymentView is a document without its management settings and secret references.
+func deploymentView(document map[string]interface{}) map[string]interface{} {
+	out := deepCopyTable(document)
+	delete(out, "feeds")
+	for _, path := range settingsPaths {
+		deletePath(out, path)
+	}
+	for _, path := range secretPaths {
+		deletePath(out, path)
+	}
+	return out
+}
+
+// deploymentEdits reports each deployment setting that document changes from the file.
+func deploymentEdits(fileDocument, document map[string]interface{}) []admin.ValidationIssue {
+	comparable := func(document map[string]interface{}) map[string]interface{} {
+		normalized, err := normalizeConfigValue(deploymentView(document), "")
+		if err != nil {
+			return map[string]interface{}{}
+		}
+		table, _ := canonicalConfigValue(normalized).(map[string]interface{})
+		return table
+	}
+	var issues []admin.ValidationIssue
+	for _, key := range changedLeaves(comparable(fileDocument), comparable(document)) {
+		if _, known := tierOf(key); !known {
+			continue // an unknown key; the loader reports it
+		}
+		issues = append(issues, admin.Issue(key+" is a deployment setting, so it is read-only here; change it in the configuration file or with an environment variable",
+			strings.Split(key, ".")...))
+	}
+	return issues
 }
 
 // Render serializes a document in the configuration file's format without writing anything.
-func (s *fileConfigStore) Render(document map[string]interface{}) ([]byte, error) {
+func (s *configEditorStore) Render(document map[string]interface{}) ([]byte, error) {
 	normalized, err := normalizeConfigValue(document, "")
 	if err != nil {
 		return nil, err
@@ -106,17 +207,41 @@ func (s *fileConfigStore) Render(document map[string]interface{}) ([]byte, error
 	return renderConfig(s.format(), values, s.schema)
 }
 
-// Parse reads configuration content in the configuration file's format into an editable document.
-func (s *fileConfigStore) Parse(content []byte) (map[string]interface{}, error) {
+// Parse reads configuration content for review in the editor, as an import. Deployment settings
+// keep their current values, since the editor cannot change them. Feeds, global settings and secret
+// references the content sets replace the current ones, and the ones it lacks are kept: an import
+// adds and updates, and never removes a feed.
+func (s *configEditorStore) Parse(content []byte) (map[string]interface{}, error) {
 	tree, err := parseConfigTree(s.format(), content)
 	if err != nil {
 		return nil, errors.Wrapf(err, "the file is not valid %s", strings.ToUpper(string(s.format())))
 	}
-	return tree.ToMap(), nil
+	state, err := s.state()
+	if err != nil {
+		return nil, err
+	}
+	return importIntoDocument(state.document, tree.ToMap()), nil
+}
+
+func importIntoDocument(current, imported map[string]interface{}) map[string]interface{} {
+	out := deepCopyTable(current)
+	if feeds, ok := imported["feeds"].(map[string]interface{}); ok {
+		for id, table := range feeds {
+			setPath(out, []string{"feeds", id}, deepCopyValue(table))
+		}
+	}
+	for _, paths := range [][][]string{settingsPaths, secretPaths} {
+		for _, path := range paths {
+			if value, ok := getPath(imported, path); ok {
+				setPath(out, path, deepCopyValue(value))
+			}
+		}
+	}
+	return out
 }
 
 // checkContent validates configuration content with the loader and runtime checks.
-func (s *fileConfigStore) checkContent(data []byte) admin.Validation {
+func (s *configEditorStore) checkContent(data []byte) admin.Validation {
 	validation := admin.Validation{Preview: string(data)}
 	cfg, err := loadConfigData(s.path, data)
 	if err != nil {
@@ -152,102 +277,151 @@ func splitConfigErrors(err error) []admin.ValidationIssue {
 	return []admin.ValidationIssue{admin.Issue(err.Error(), configschema.ErrorPath(err)...)}
 }
 
-// Save writes a document to the configuration file if the file is still at version.
-func (s *fileConfigStore) Save(document map[string]interface{}, version string, user string) (admin.SaveResult, error) {
+// Save saves a document if the configuration is still at version: management settings to the
+// store, and secret references to the configuration file. A change to a deployment setting is
+// refused.
+func (s *configEditorStore) Save(document map[string]interface{}, version string, user string) (admin.SaveResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	current, err := s.readCurrent(version)
+	state, err := s.state()
 	if err != nil {
 		return admin.SaveResult{}, err
 	}
-	rendered, validation := s.check(document)
+	if version == "" || version != state.version {
+		return admin.SaveResult{}, admin.ErrConflict
+	}
+	values, validation := s.check(state, document)
 	if !validation.Valid {
 		return admin.SaveResult{Validation: validation}, admin.ErrInvalid
 	}
-	return s.write(current, rendered, validation, user, "saved")
-}
 
-// Restore writes a backup's exact content back to the configuration file.
-func (s *fileConfigStore) Restore(name string, version string, user string) (admin.SaveResult, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	backups, err := s.listBackups()
+	changes, err := managementChanges(state.management, values)
 	if err != nil {
 		return admin.SaveResult{}, err
 	}
-	found := false
-	for _, backup := range backups {
-		if backup.Name == name {
-			found = true
-			break
-		}
-	}
-	if !found {
-		return admin.SaveResult{}, errors.Wrapf(admin.ErrBackupNotFound, "%q", name)
-	}
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(s.path), name))
-	if err != nil {
-		return admin.SaveResult{}, errors.Wrap(err, "failed to read backup")
-	}
-
-	current, err := s.readCurrent(version)
+	nextFile, err := withSecretsOf(state.fileDocument, values)
 	if err != nil {
 		return admin.SaveResult{}, err
 	}
-	validation := s.checkContent(data)
-	if !validation.Valid {
-		return admin.SaveResult{Validation: validation}, admin.ErrInvalid
-	}
-	return s.write(current, data, validation, user, "restored "+name)
-}
-
-// readCurrent reads the file and checks that it has not changed since version was loaded.
-func (s *fileConfigStore) readCurrent(version string) ([]byte, error) {
-	current, err := os.ReadFile(s.path)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to read the configuration file")
-	}
-	if version == "" || configContentHash(current) != version {
-		return nil, admin.ErrConflict
-	}
-	return current, nil
-}
-
-func (s *fileConfigStore) write(previous, next []byte, validation admin.Validation, user, action string) (admin.SaveResult, error) {
-	result := admin.SaveResult{Version: configContentHash(next), SavedAt: s.now().UTC(), Validation: validation}
-	if bytes.Equal(previous, next) {
+	result := admin.SaveResult{Version: state.version, SavedAt: s.now().UTC(), Validation: validation}
+	fileChanged := nextFile != nil
+	if !fileChanged && changes.Empty() {
 		return result, nil
 	}
 
-	backup, err := s.backup(previous)
-	if err != nil {
-		return admin.SaveResult{}, err
+	logger := log.WithFields(log.Fields{"user": user, "config": s.path})
+	if fileChanged {
+		rendered, err := renderConfig(s.format(), nextFile, s.schema)
+		if err != nil {
+			return admin.SaveResult{}, err
+		}
+		if result.Backup, err = s.backup(state.fileData); err != nil {
+			return admin.SaveResult{}, err
+		}
+		if err := writeFileReplacing(s.path, rendered); err != nil {
+			return admin.SaveResult{}, err
+		}
+		logger = logger.WithField("backup", result.Backup)
 	}
-	result.Backup = backup
-	if err := writeFileReplacing(s.path, next); err != nil {
-		return admin.SaveResult{}, err
+	if !changes.Empty() {
+		if err := s.source.store.SaveManagement(context.Background(), changes); err != nil {
+			return admin.SaveResult{}, err
+		}
 	}
-
-	logger := log.WithFields(log.Fields{"user": user, "config": s.path, "backup": backup})
-	logger.Infof("configuration %s via the admin interface", action)
+	logger.Info("configuration saved via the admin interface")
 
 	if s.reloader != nil {
-		changes, reloadErr := s.reloader.Reload("admin: " + action + " by " + user)
-		result.FeedsAdded = changes.Added
-		result.FeedsUpdated = changes.Updated
-		result.FeedsRemoved = changes.Removed
+		applied, reloadErr := s.reloader.Reload("admin: saved by " + user)
+		result.FeedsAdded = applied.Added
+		result.FeedsUpdated = applied.Updated
+		result.FeedsRemoved = applied.Removed
 		result.PendingRestart = s.reloader.PendingRestart()
 		if reloadErr != nil {
 			result.ReloadError = reloadErr.Error()
 		}
 	}
+	if saved, err := s.state(); err == nil {
+		result.Version = saved.version
+	}
 	return result, nil
 }
 
+// managementChanges compares the management settings of a document with the store.
+func managementChanges(stored managementState, document map[string]interface{}) (mgmtstore.ManagementChanges, error) {
+	var changes mgmtstore.ManagementChanges
+	feeds, _ := document["feeds"].(map[string]interface{})
+	ids := make([]string, 0, len(feeds))
+	for id := range feeds {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		table, ok := feeds[id].(map[string]interface{})
+		if !ok {
+			return changes, errors.Errorf("feeds.%s is not a table", id)
+		}
+		canonical, err := canonicalFeedTable(table)
+		if err != nil {
+			return changes, errors.Wrapf(err, "feeds.%s", id)
+		}
+		text, err := renderFeedDocument(id, canonical)
+		if err != nil {
+			return changes, err
+		}
+		if text != stored.feedText[id] {
+			changes.Upsert = append(changes.Upsert, mgmtstore.FeedSettings{ID: id, Settings: text})
+		}
+	}
+	for id := range stored.feedText {
+		if _, ok := feeds[id]; !ok {
+			changes.Remove = append(changes.Remove, id)
+		}
+	}
+	sort.Strings(changes.Remove)
+	settings, err := renderSettingsDocument(settingsTable(document))
+	if err != nil {
+		return changes, err
+	}
+	if settings != stored.settingsText {
+		changes.Settings = &settings
+	}
+	return changes, nil
+}
+
+// withSecretsOf returns the file document with the secret references of document, or nil when they
+// are the same.
+func withSecretsOf(fileDocument, document map[string]interface{}) (map[string]interface{}, error) {
+	normalized, err := normalizeConfigValue(fileDocument, "")
+	if err != nil {
+		return nil, err
+	}
+	current, _ := normalized.(map[string]interface{})
+	next := deepCopyTable(current)
+	for _, path := range secretPaths {
+		if value, ok := getPath(document, path); ok {
+			setPath(next, path, deepCopyValue(value))
+		} else {
+			deletePath(next, path)
+		}
+	}
+	if reflect.DeepEqual(canonicalConfigValue(current), canonicalConfigValue(next)) {
+		return nil, nil
+	}
+	return next, nil
+}
+
+// Restore is refused: writing a previous file back would change deployment settings, which are
+// read-only here, and the feeds in it are no longer read from the file.
+func (s *configEditorStore) Restore(string, string, string) (admin.SaveResult, error) {
+	return admin.SaveResult{Validation: admin.Validation{Errors: []admin.ValidationIssue{admin.Issue(
+		"Restoring a previous configuration file is no longer available here. Feeds and the global cleanup and downloader settings " +
+			"are kept in the management store, and the rest of the file holds deployment settings, which are read-only in the admin " +
+			"interface. To roll the file back, copy a backup over it by hand.")}}}, admin.ErrInvalid
+}
+
 // backup copies the current content next to the configuration file and prunes old backups.
-func (s *fileConfigStore) backup(content []byte) (string, error) {
+func (s *configEditorStore) backup(content []byte) (string, error) {
 	dir, base := filepath.Dir(s.path), filepath.Base(s.path)
 	stamp := s.now().UTC().Format(backupTimeFormat)
 	name := base + ".bak." + stamp
@@ -274,11 +448,11 @@ func (s *fileConfigStore) backup(content []byte) (string, error) {
 }
 
 // Backups lists previous configuration versions, newest first.
-func (s *fileConfigStore) Backups() ([]admin.Backup, error) {
+func (s *configEditorStore) Backups() ([]admin.Backup, error) {
 	return s.listBackups()
 }
 
-func (s *fileConfigStore) listBackups() ([]admin.Backup, error) {
+func (s *configEditorStore) listBackups() ([]admin.Backup, error) {
 	dir, base := filepath.Dir(s.path), filepath.Base(s.path)
 	entries, err := os.ReadDir(dir)
 	if err != nil {

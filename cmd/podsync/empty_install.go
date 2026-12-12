@@ -11,5 +11,5 @@ func noFeedsWarning(cfg *Config, configPath string) string {
 	if cfg.Admin.Enabled {
 		return fmt.Sprintf("No feeds are configured yet. Add them in the admin interface at %s.", adminURL(cfg.Admin))
 	}
-	return fmt.Sprintf("No feeds are configured in %s. Add [feeds.<id>] sections to it (changes are picked up automatically), or enable the admin interface with [admin] enabled = true to configure Podsync from a browser; see docs/admin.md.", absPath(configPath))
+	return fmt.Sprintf("No feeds are configured. Podsync reads feeds from %s only on its first start; to add them now, add [feeds.<id>] sections to it and run podsync --reimport --apply, or enable the admin interface with [admin] enabled = true to configure Podsync from a browser; see docs/admin.md.", absPath(configPath))
 }
