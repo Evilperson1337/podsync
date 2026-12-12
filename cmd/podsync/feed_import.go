@@ -1,13 +1,14 @@
 package main
 
 // Importing feeds from the configuration file into the management store, and exporting them back.
-// Decisions: docs/wayfinder/tickets/0008-configuration-ownership.md. Until P4-7 switches ownership,
-// the configuration file stays authoritative and nothing here runs at startup.
+// Decisions: docs/wayfinder/tickets/0008-configuration-ownership.md. The first start imports the
+// file (managed_config.go); podsync --reimport previews and applies later file changes.
 
 import (
 	"context"
 	"reflect"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/pelletier/go-toml"
@@ -287,27 +288,126 @@ func toStoreImports(imports []feedImport) ([]mgmtstore.ImportedFeed, error) {
 	return out, nil
 }
 
-// importConfigFile is the first import of a configuration file into the store.
-func importConfigFile(ctx context.Context, store *mgmtstore.Store, path string, data []byte) error {
+// pathsOfTier lists the configuration paths assigned to tier in settingTiers, sorted.
+func pathsOfTier(tier settingTier) [][]string {
+	var names []string
+	for name, t := range settingTiers {
+		if t == tier {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	paths := make([][]string, 0, len(names))
+	for _, name := range names {
+		paths = append(paths, strings.Split(name, "."))
+	}
+	return paths
+}
+
+var (
+	// settingsPaths are the global management settings: every management path except feeds.
+	settingsPaths = func() [][]string {
+		var paths [][]string
+		for _, path := range pathsOfTier(tierManagement) {
+			if path[0] != "feeds" {
+				paths = append(paths, path)
+			}
+		}
+		return paths
+	}()
+)
+
+func getPath(document map[string]interface{}, path []string) (interface{}, bool) {
+	var current interface{} = document
+	for _, key := range path {
+		table, ok := current.(map[string]interface{})
+		if !ok {
+			return nil, false
+		}
+		if current, ok = table[key]; !ok {
+			return nil, false
+		}
+	}
+	return current, true
+}
+
+func setPath(document map[string]interface{}, path []string, value interface{}) {
+	table := document
+	for _, key := range path[:len(path)-1] {
+		next, ok := table[key].(map[string]interface{})
+		if !ok {
+			next = map[string]interface{}{}
+			table[key] = next
+		}
+		table = next
+	}
+	table[path[len(path)-1]] = value
+}
+
+// settingsTable copies the global management settings set in a document.
+func settingsTable(document map[string]interface{}) map[string]interface{} {
+	out := map[string]interface{}{}
+	for _, path := range settingsPaths {
+		if value, ok := getPath(document, path); ok {
+			setPath(out, path, deepCopyValue(value))
+		}
+	}
+	return out
+}
+
+// renderSettingsDocument renders the global management settings as a TOML document.
+func renderSettingsDocument(table map[string]interface{}) (string, error) {
+	data, err := renderConfig(configFormatTOML, table, configSchema())
+	if err != nil {
+		return "", errors.Wrap(err, "render the global management settings")
+	}
+	return string(data), nil
+}
+
+// fileSettingsDocument renders the global management settings a configuration file sets.
+func fileSettingsDocument(path string, data []byte) (string, error) {
+	document, err := parseConfigDocument(configFormatFor(path), data)
+	if err != nil {
+		return "", err
+	}
+	return renderSettingsDocument(settingsTable(document))
+}
+
+// importConfigFile is the first import of a configuration file into the store: its feeds and its
+// global management settings. It returns the number of feeds imported.
+func importConfigFile(ctx context.Context, store *mgmtstore.Store, path string, data []byte) (int, error) {
 	imports, err := importFeeds(path, data)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	records, err := toStoreImports(imports)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	return store.ImportFeeds(ctx, path, records)
+	settings, err := fileSettingsDocument(path, data)
+	if err != nil {
+		return 0, err
+	}
+	return len(records), store.Import(ctx, path, records, settings)
 }
 
 // reimportPlan is a preview of what a re-import would change. Nothing is written until
-// applyReimport is called with it.
+// applyReimport is called with it. A re-import adds and updates; it never removes a feed.
 type reimportPlan struct {
 	Added     []string
-	Removed   []string
 	Changed   map[string][]string // feed ID to the canonical key paths whose values differ
 	Unchanged []string
-	changes   mgmtstore.ReimportChanges
+	// NotInFile lists stored feeds the file does not have. They are kept: removing feeds by
+	// re-import waits for a typed confirmation (P6-7).
+	NotInFile []string
+	// SettingsChanged lists the global management settings whose values differ.
+	SettingsChanged []string
+	changes         mgmtstore.ReimportChanges
+}
+
+// empty reports whether applying the plan would change nothing.
+func (p *reimportPlan) empty() bool {
+	return len(p.Added) == 0 && len(p.Changed) == 0 && len(p.SettingsChanged) == 0
 }
 
 // previewReimport compares a configuration file with the store and reports the differences.
@@ -321,6 +421,14 @@ func previewReimport(ctx context.Context, store *mgmtstore.Store, path string, d
 		return nil, err
 	}
 	stored, err := store.Feeds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	settings, _, err := store.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	fileSettings, err := fileSettingsDocument(path, data)
 	if err != nil {
 		return nil, err
 	}
@@ -353,10 +461,21 @@ func previewReimport(ctx context.Context, store *mgmtstore.Store, path string, d
 	}
 	for _, f := range stored {
 		if !seen[f.ID] {
-			plan.Removed = append(plan.Removed, f.ID)
-			plan.changes.Remove = append(plan.changes.Remove, f.ID)
-			plan.changes.Expected[f.ID] = f.Revision
+			plan.NotInFile = append(plan.NotInFile, f.ID)
 		}
+	}
+	if fileSettings != settings.Settings {
+		before, err := parseConfigDocument(configFormatTOML, []byte(settings.Settings))
+		if err != nil {
+			return nil, err
+		}
+		after, err := parseConfigDocument(configFormatTOML, []byte(fileSettings))
+		if err != nil {
+			return nil, err
+		}
+		plan.SettingsChanged = changedLeaves(before, after)
+		plan.changes.Settings = &fileSettings
+		plan.changes.ExpectedSettings = settings.Revision
 	}
 	return plan, nil
 }
@@ -376,6 +495,11 @@ func changedKeys(id, before, after string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return changedLeaves(old, updated), nil
+}
+
+// changedLeaves lists the dotted key paths whose values differ between two tables.
+func changedLeaves(old, updated map[string]interface{}) []string {
 	oldLeaves, newLeaves := leafValues(old, ""), leafValues(updated, "")
 	var keys []string
 	for path, value := range newLeaves {
@@ -389,7 +513,7 @@ func changedKeys(id, before, after string) ([]string, error) {
 		}
 	}
 	sort.Strings(keys)
-	return keys, nil
+	return keys
 }
 
 func leafValues(table map[string]interface{}, prefix string) map[string]interface{} {

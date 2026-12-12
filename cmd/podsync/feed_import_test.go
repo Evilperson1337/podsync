@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -130,7 +131,8 @@ func TestImportExportRoundTripKeepsEffectiveSettings(t *testing.T) {
 	require.NoError(t, err)
 
 	store := openTestStore(t)
-	require.NoError(t, importConfigFile(ctx, store, parityFixture, data))
+	_, err = importConfigFile(ctx, store, parityFixture, data)
+	require.NoError(t, err)
 
 	exported, err := exportFeeds(ctx, store, false)
 	require.NoError(t, err)
@@ -185,9 +187,10 @@ func TestImportKeepsPresence(t *testing.T) {
 func TestImportRunsOnce(t *testing.T) {
 	ctx := context.Background()
 	store := openTestStore(t)
-	require.NoError(t, importConfigFile(ctx, store, parityFixture, readFixture(t)))
+	_, err := importConfigFile(ctx, store, parityFixture, readFixture(t))
+	require.NoError(t, err)
 
-	err := importConfigFile(ctx, store, parityFixture, readFixture(t))
+	_, err = importConfigFile(ctx, store, parityFixture, readFixture(t))
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, mgmtstore.ErrAlreadyImported))
 }
@@ -204,7 +207,8 @@ func TestReimportPreviewsThenApplies(t *testing.T) {
 	ctx := context.Background()
 	data := readFixture(t)
 	store := openTestStore(t)
-	require.NoError(t, importConfigFile(ctx, store, parityFixture, data))
+	_, err := importConfigFile(ctx, store, parityFixture, data)
+	require.NoError(t, err)
 
 	document, err := parseConfigDocument(configFormatTOML, data)
 	require.NoError(t, err)
@@ -217,7 +221,7 @@ func TestReimportPreviewsThenApplies(t *testing.T) {
 	plan, err := previewReimport(ctx, store, parityFixture, edited)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"feed16"}, plan.Added)
-	assert.Equal(t, []string{"feed01"}, plan.Removed)
+	assert.Equal(t, []string{"feed01"}, plan.NotInFile)
 	assert.Equal(t, map[string][]string{"feed04": {"cron_schedule"}}, plan.Changed)
 	assert.Len(t, plan.Unchanged, 13)
 
@@ -236,21 +240,23 @@ func TestReimportPreviewsThenApplies(t *testing.T) {
 			assert.Equal(t, int64(2), f.Revision)
 		}
 	}
-	assert.NotContains(t, ids, "feed01")
+	assert.Contains(t, ids, "feed01", "a re-import never removes a feed")
 	assert.Contains(t, ids, "feed16")
 
 	again, err := previewReimport(ctx, store, parityFixture, edited)
 	require.NoError(t, err)
 	assert.Empty(t, again.Added)
-	assert.Empty(t, again.Removed)
+	assert.Equal(t, []string{"feed01"}, again.NotInFile)
 	assert.Empty(t, again.Changed)
+	assert.True(t, again.empty())
 }
 
 func TestReimportRefusesAStalePreview(t *testing.T) {
 	ctx := context.Background()
 	data := readFixture(t)
 	store := openTestStore(t)
-	require.NoError(t, importConfigFile(ctx, store, parityFixture, data))
+	_, err := importConfigFile(ctx, store, parityFixture, data)
+	require.NoError(t, err)
 
 	document, err := parseConfigDocument(configFormatTOML, data)
 	require.NoError(t, err)
@@ -284,7 +290,8 @@ func TestReimportRefusesAStalePreview(t *testing.T) {
 func TestExportVerbatimKeepsAliasesOfUnchangedFeeds(t *testing.T) {
 	ctx := context.Background()
 	store := openTestStore(t)
-	require.NoError(t, importConfigFile(ctx, store, parityFixture, readFixture(t)))
+	_, err := importConfigFile(ctx, store, parityFixture, readFixture(t))
+	require.NoError(t, err)
 
 	verbatim, err := exportFeeds(ctx, store, true)
 	require.NoError(t, err)
@@ -297,4 +304,55 @@ func TestExportVerbatimKeepsAliasesOfUnchangedFeeds(t *testing.T) {
 	rendered, err := renderFeedsExport(canonical)
 	require.NoError(t, err)
 	assert.Contains(t, string(rendered), "[feeds.feed09")
+}
+
+const settingsConfig = `[downloader]
+self_update = false
+timeout = 15
+
+[cleanup]
+keep_last = 4
+
+[feeds.show]
+url = "https://www.youtube.com/channel/SYNTHETIC"
+`
+
+// The global management settings travel with the feeds, explicit false included.
+func TestImportCarriesTheGlobalManagementSettings(t *testing.T) {
+	ctx := context.Background()
+	path := writeConfigFile(t, "config.toml", settingsConfig)
+	store := openTestStore(t)
+	count, err := importConfigFile(ctx, store, path, []byte(settingsConfig))
+	require.NoError(t, err)
+	assert.Equal(t, 1, count)
+
+	settings, ok, err := store.Settings(ctx)
+	require.NoError(t, err)
+	require.True(t, ok)
+	document, err := parseConfigDocument(configFormatTOML, []byte(settings.Settings))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{
+		"cleanup":    map[string]interface{}{"keep_last": int64(4)},
+		"downloader": map[string]interface{}{"self_update": false, "timeout": int64(15)},
+	}, document)
+}
+
+func TestReimportPreviewsAndAppliesTheGlobalManagementSettings(t *testing.T) {
+	ctx := context.Background()
+	path := writeConfigFile(t, "config.toml", settingsConfig)
+	store := openTestStore(t)
+	_, err := importConfigFile(ctx, store, path, []byte(settingsConfig))
+	require.NoError(t, err)
+
+	edited := []byte(strings.Replace(settingsConfig, "keep_last = 4", "keep_last = 9", 1))
+	plan, err := previewReimport(ctx, store, path, edited)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"cleanup.keep_last"}, plan.SettingsChanged)
+	assert.Empty(t, plan.Changed)
+	assert.False(t, plan.empty())
+
+	require.NoError(t, applyReimport(ctx, store, path, plan))
+	again, err := previewReimport(ctx, store, path, edited)
+	require.NoError(t, err)
+	assert.True(t, again.empty())
 }

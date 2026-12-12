@@ -36,16 +36,30 @@ type ImportRecord struct {
 	Revision int64 // the feed revision this import produced
 }
 
-// ReimportChanges is a reviewed re-import: what to write, and the revisions the preview saw.
+// ReimportChanges is a reviewed re-import: what to write, and the revisions the preview saw. A
+// re-import only adds and updates; removing feeds waits for the typed confirmation of P6-7.
 type ReimportChanges struct {
 	Upsert []ImportedFeed
-	Remove []string
-	// Expected maps each existing feed in Upsert or Remove to the revision the preview saw.
+	// Expected maps each existing feed in Upsert to the revision the preview saw.
 	Expected map[string]int64
+	// Settings, when set, replaces the global management settings, which must still be at
+	// ExpectedSettings.
+	Settings         *string
+	ExpectedSettings int64
 }
 
-// ImportFeeds writes the first import. It is refused if any import has run before.
-func (s *Store) ImportFeeds(ctx context.Context, source string, feeds []ImportedFeed) error {
+// Imported reports whether the configuration file has been imported.
+func (s *Store) Imported(ctx context.Context) (bool, error) {
+	var runs int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM import_runs`).Scan(&runs); err != nil {
+		return false, errors.Wrap(err, "check earlier imports")
+	}
+	return runs > 0, nil
+}
+
+// Import writes the first import: the feeds and the global management settings, a TOML document.
+// It is refused if any import has run before.
+func (s *Store) Import(ctx context.Context, source string, feeds []ImportedFeed, settings string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return errors.Wrap(err, "begin import")
@@ -64,6 +78,11 @@ func (s *Store) ImportFeeds(ctx context.Context, source string, feeds []Imported
 		if err := insertFeed(ctx, tx, f, now); err != nil {
 			return err
 		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO management_settings (id, settings, imported, revision, updated_at) VALUES (1, ?, ?, 1, ?)`,
+		settings, settings, now); err != nil {
+		return errors.Wrap(err, "insert management settings")
 	}
 	if err := recordRun(ctx, tx, "import", source, len(feeds), now); err != nil {
 		return err
@@ -114,8 +133,9 @@ func (s *Store) ImportRecords(ctx context.Context) (map[string]ImportRecord, err
 	return records, errors.Wrap(rows.Err(), "list import records")
 }
 
-// ApplyReimport writes a reviewed re-import. Every existing feed it touches must still be at the
-// revision the preview saw; otherwise nothing is written and ErrRevisionConflict is returned.
+// ApplyReimport writes a reviewed re-import. Every existing feed it touches, and the settings, must
+// still be at the revision the preview saw; otherwise nothing is written and ErrRevisionConflict is
+// returned.
 func (s *Store) ApplyReimport(ctx context.Context, source string, changes ReimportChanges) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -169,18 +189,18 @@ func (s *Store) ApplyReimport(ctx context.Context, source string, changes Reimpo
 			return errors.Wrapf(err, "update import record of %s", f.ID)
 		}
 	}
-	for _, id := range changes.Remove {
-		exists, err := check(id)
+	if changes.Settings != nil {
+		result, err := tx.ExecContext(ctx,
+			`UPDATE management_settings SET settings = ?, imported = ?, revision = revision + 1, updated_at = ? WHERE id = 1 AND revision = ?`,
+			*changes.Settings, *changes.Settings, now, changes.ExpectedSettings)
 		if err != nil {
-			return err
+			return errors.Wrap(err, "update management settings")
 		}
-		if exists {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM feeds WHERE id = ?`, id); err != nil {
-				return errors.Wrapf(err, "remove feed %s", id)
-			}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return errors.Wrap(ErrRevisionConflict, "management settings")
 		}
 	}
-	if err := recordRun(ctx, tx, "reimport", source, len(changes.Upsert)+len(changes.Remove), now); err != nil {
+	if err := recordRun(ctx, tx, "reimport", source, len(changes.Upsert), now); err != nil {
 		return err
 	}
 	return errors.Wrap(tx.Commit(), "commit re-import")
