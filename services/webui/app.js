@@ -25,6 +25,7 @@ import { mountLibrary } from "./library.js";
 import { mountPodcast } from "./podcast.js";
 import { mountEpisode } from "./episode.js";
 import { mountAddFeed } from "./add-feed.js";
+import { mountFeedConfig } from "./feed-config.js";
 import { createBackLinks } from "./back-links.js";
 
 const SIGN_IN = "/login.html";
@@ -166,6 +167,10 @@ function viewFor({ status, route, params, path, draft }, router) {
   }
   if (route.name === "add-feed") {
     return mountAddFeed({ api, states, operations, feeds, role, search, draft, push: router.push, replace: router.replace, navigate: router.navigate });
+  }
+  if (route.name === "feed-settings") {
+    const back = backLinks.feed(params.feedId);
+    return mountFeedConfig({ api, states, feeds, role, params, search, draft, replace: router.replace, navigate: router.navigate, back });
   }
   const facts = Object.entries(params).map(([name, value]) => [h("dt", {}, PARAM_LABELS[name] ?? name), h("dd", {}, value)]);
   return page(route.title, facts.length > 0 && h("dl", { class: "ps-page-facts" }, facts), null, router);
