@@ -41,5 +41,5 @@ A user who can sign in to the player and manage their own subscriptions, with no
 _Avoid_: Subscriber, viewer
 
 **Recovery administrator**:
-The local administrator account created on first run. It is the only account that can sign in when the identity provider is down.
+The local administrator account created on first run from `admin.password_hash`. It is the only account that can sign in when the identity provider is down. It follows `admin.password_hash` at each start until its password is first changed in Podsync.
 _Avoid_: Break-glass account, root

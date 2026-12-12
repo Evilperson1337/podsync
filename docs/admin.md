@@ -28,8 +28,8 @@ Rumble `cookies.txt`, and choose your own admin password. In the new interface,
 the uploaded cookie export is validated and stored with owner-only permissions.
 Feeds, API tokens, storage, and podcast-server options are on the
 **Configuration** tab. Settings in `[admin]`, including the new password, take effect after a
-restart. The new password is the one HTTP Basic sign-in uses; the sign-in page keeps
-the temporary password until you change it on the **Account** page (P4-9).
+restart. After the restart, the new password works on the sign-in page and for HTTP Basic, the
+temporary password stops working, and sessions started with it end.
 
 The temporary password is intentionally printed only to the startup terminal.
 Do not put it in a shell history, paste it into a ticket, or expose port 8081
@@ -101,7 +101,7 @@ HTTP Basic sign-in is deprecated for the browser and stays for scripts. A browse
 
 Podsync keeps users and sign-in sessions in a management database. By default it is `management.db` in the directory that holds `[database] dir`, so a volume that holds the episode database holds this too. Set `[database] management_file` to put it elsewhere. Podsync opens it on every start, applies any schema migrations, and writes a backup next to it before each migration of an existing database. A brand-new database has nothing to back up, so its first start writes none.
 
-On first start, Podsync creates the **recovery administrator** from `admin.password_hash`. It is a local account, so it can sign in even when your identity provider is down. It is created once; changing `password_hash` later does not change it. Without a `password_hash`, Podsync logs a warning and creates no recovery account.
+On first start, Podsync creates the **recovery administrator** from `admin.password_hash`. It is a local account, so it can sign in even when your identity provider is down. Until its password is changed in Podsync, the account follows `password_hash`: when Podsync starts with a different hash (first-run setup saves one), the account takes it and its sessions end. The first change on the **Account** page or a reset on the **Users** screen makes the password the account's own, and later starts keep it whatever `password_hash` says. Without a `password_hash`, Podsync logs a warning, creates no recovery account, and leaves an existing one unchanged. See [ADR 0001](adr/0001-recovery-administrator-follows-password-hash.md).
 
 Browsers sign in on the sign-in page (`/login.html`), where every page opened without credentials leads. After signing in, the browser returns to the page you opened. **Sign out** in the sidebar ends the session. Scripts sign in at `POST /api/v1/session` and sign out at `DELETE /api/v1/session`. A session lasts 30 minutes without use and at most 12 hours. Its cookie is `Secure`, so browsers keep it only over HTTPS, or on `localhost` and `127.0.0.1`. Reach the admin interface over HTTPS from anywhere else.
 
@@ -117,7 +117,7 @@ The recovery administrator can't be disabled, so one way in always works. Its pa
 
 #### Your account
 
-The **Account** page of the new interface (`/app/account`) shows who you are signed in as, your role, how you signed in, and when your session ends. **Sign out** stops playback and ends the session. If you signed in with a local account's password, you can change it there: give the current password and a new one of at least 12 characters. The change signs the account out everywhere else and keeps you signed in. Wrong current passwords count like failed sign-ins, so five in 15 minutes lock the account. Changing the recovery administrator's password this way changes the local account only; HTTP Basic sign-in keeps using `admin.password_hash`.
+The **Account** page of the new interface (`/app/account`) shows who you are signed in as, your role, how you signed in, and when your session ends. **Sign out** stops playback and ends the session. If you signed in with a local account's password, you can change it there: give the current password and a new one of at least 12 characters. The change signs the account out everywhere else and keeps you signed in. Wrong current passwords count like failed sign-ins, so five in 15 minutes lock the account. Changing the recovery administrator's password this way changes the local account only, and for good: HTTP Basic sign-in keeps using `admin.password_hash`, and a later change to `admin.password_hash` no longer reaches the account.
 
 The screen also shows the group mapping from `[access]`, read-only. To change it, edit the deployment configuration.
 
