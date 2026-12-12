@@ -189,7 +189,7 @@ const entries = {
     accessibility: "Keep local draft and server values separately labeled.",
     api: "409 or 412 → retrieve latest revision; explicit field reconciliation.",
     required: { serverRevision: text },
-    optional: { baseRevision: text },
+    optional: { baseRevision: text, message: words, actionLabel: words },
     placement: "inline",
     politeness: "polite",
   },

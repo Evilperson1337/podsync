@@ -72,6 +72,27 @@ export const ROUTES = [
     parent: "publishing",
   },
   {
+    name: "metadata-review",
+    pattern: "/app/metadata-review",
+    title: "Metadata Review Studio",
+    roles: ADMINISTRATORS,
+    nav: { label: "Metadata Review", group: "Manage" },
+  },
+  {
+    name: "metadata-review-feed",
+    pattern: "/app/metadata-review/:feedId",
+    title: "Metadata Review Studio",
+    roles: ADMINISTRATORS,
+    parent: "metadata-review",
+  },
+  {
+    name: "metadata-review-episode",
+    pattern: "/app/metadata-review/:feedId/episodes/:episodeId",
+    title: "Metadata Review Studio",
+    roles: ADMINISTRATORS,
+    parent: "metadata-review",
+  },
+  {
     name: "account",
     pattern: "/app/account",
     title: "Account",

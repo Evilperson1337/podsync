@@ -329,6 +329,29 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 
 /* First-run setup (setup.js). It reuses Add feed's step layout, fields and review rows above;
    it has no preview column. */
+.ps-review { max-width: 90rem; gap: var(--space-5); }
+.ps-review a { color: var(--accent); }
+.ps-review h1 { font: 52px/1.05 var(--font-display); margin: 0; }
+.ps-review header p { margin: var(--space-2) 0; }
+.ps-review-layout { display: grid; grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.ps-review-layout > aside, .ps-review-layout > section { min-width: 0; }
+.ps-review-layout > aside { border: 1px solid var(--line); padding: var(--space-4); }
+.ps-review-layout h2 { font: 30px var(--font-display); margin: 0 0 var(--space-3); }
+.ps-review-queue ul, .ps-review-feeds { margin: 0; padding: 0; list-style: none; }
+.ps-review-queue li, .ps-review-feeds li { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.ps-review-queue a { display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
+.ps-review-section, .ps-review-fields { display: grid; gap: var(--space-4); }
+.ps-review-section { margin-bottom: var(--space-5); }
+.ps-review-section button { justify-self: start; }
+.ps-review-field { border: 1px solid var(--line); padding: var(--space-4); min-width: 0; }
+.ps-review-field-head, .ps-review-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); align-items: center; }
+.ps-review-field h3 { margin: 0; }
+.ps-review-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin: var(--space-3) 0; }
+.ps-review-compare > div { min-width: 0; background: var(--walnut); padding: var(--space-3); }
+.ps-review-compare p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ps-review-notice:empty { display: none; }
+@media (max-width: 768px) { .ps-review-layout { grid-template-columns: 1fr; } .ps-review h1 { font-size: 36px; } }
+@media (max-width: 520px) { .ps-review-compare { grid-template-columns: 1fr; } }
 .ps-setup .ps-add-feed-body { grid-template-columns: minmax(10rem, 13rem) minmax(0, 52rem); }
 .ps-setup .ps-add-feed-main { border-right: 0; padding-right: 0; }
 .ps-setup input[type="file"] { min-height: auto; padding: var(--space-2) 0; }

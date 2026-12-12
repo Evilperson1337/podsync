@@ -39,9 +39,9 @@ const OrderSource = "override"
 
 // Target is what an override applies to: a feed, or one episode of it.
 type Target struct {
-	FeedID string
+	FeedID string `json:"feed_id"`
 	// EpisodeID is empty for the feed itself.
-	EpisodeID string
+	EpisodeID string `json:"episode_id"`
 }
 
 // IsFeed reports whether the target is the feed rather than one of its episodes.

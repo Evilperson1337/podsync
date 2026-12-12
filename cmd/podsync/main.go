@@ -254,6 +254,7 @@ func main() {
 	}
 	manager.SetRumbleCookiesFile(cfg.Providers.Rumble.CookiesFile)
 	manager.SetOverrides(management)
+	manager.SetReviewStore(management)
 	opmlPublisher := update.NewOPMLPublisher(func(buildCtx context.Context) error {
 		return manager.BuildOPMLNow(buildCtx)
 	}, time.Second)
@@ -373,8 +374,10 @@ func main() {
 			OIDC:       oidcClient,
 			Groups:     cfg.Access.Mapping(),
 			// Runtime metrics are diagnostics, so they are served here, behind admin sign-in.
-			DebugEndpoints: cfg.Server.DebugEndpoints,
-			Operations:     operations,
+			DebugEndpoints:    cfg.Server.DebugEndpoints,
+			Operations:        operations,
+			Reviews:           management,
+			MetadataPublisher: manager,
 		})
 		if err != nil {
 			log.WithError(err).Fatal("failed to create admin interface")

@@ -8,6 +8,8 @@ test("paths match their workspace and decode their params", () => {
   assert.deepEqual(match("/app/"), { route: ROUTES.find((r) => r.name === "library"), params: {} });
   assert.equal(named("/app/publishing"), "publishing");
   assert.equal(named("/app/account"), "account");
+  assert.equal(named("/app/metadata-review"), "metadata-review");
+  assert.deepEqual(match("/app/metadata-review/abc/episodes/ep%201").params, { feedId: "abc", episodeId: "ep 1" });
   assert.deepEqual(match("/app/feeds/abc").params, { feedId: "abc" });
   assert.deepEqual(match("/app/feeds/abc/settings").params, { feedId: "abc" });
   assert.deepEqual(match("/app/feeds/a%2Fb/episodes/e%201").params, { feedId: "a/b", episodeId: "e 1" });
@@ -65,6 +67,7 @@ test("an administrator gets every section, grouped", () => {
     { id: "library", label: "Library", href: "/app/", group: "Listen" },
     { id: "add-feed", label: "Add feed", href: "/app/feeds/new", group: "Manage" },
     { id: "publishing", label: "Publishing Studio", href: "/app/publishing", group: "Manage" },
+    { id: "metadata-review", label: "Metadata Review", href: "/app/metadata-review", group: "Manage" },
     { id: "account", label: "Account", href: "/app/account", group: "You" },
   ]);
 });

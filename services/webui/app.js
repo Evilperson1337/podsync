@@ -28,6 +28,7 @@ import { mountAddFeed } from "./add-feed.js";
 import { mountFeedConfig } from "./feed-config.js";
 import { mountSetup } from "./setup.js";
 import { mountStudio } from "./studio.js";
+import { mountMetadataReview } from "./metadata-review.js";
 import { mountAccount, signOut as endSession } from "./account.js";
 import { createBackLinks } from "./back-links.js";
 
@@ -183,6 +184,9 @@ function viewFor({ status, route, params, path, draft }, router) {
   }
   if (route.name === "publishing" || route.name === "publishing-feed") {
     return mountStudio({ api, states, operations, feeds, playback, role, params, navigate: router.navigate });
+  }
+  if (route.name.startsWith("metadata-review")) {
+    return mountMetadataReview({ api, states, feeds, params, search });
   }
   if (route.name === "feed-settings") {
     const back = backLinks.feed(params.feedId);

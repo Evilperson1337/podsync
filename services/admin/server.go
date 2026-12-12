@@ -4,6 +4,7 @@
 package admin
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"expvar"
@@ -62,6 +63,11 @@ type Options struct {
 	// Operations is the registry the server reports operations from, shared with the schedule so
 	// scheduled updates show up too. Nil gives the server a registry of its own.
 	Operations *operation.Registry
+	// Reviews enables per-field RSS metadata decisions.
+	Reviews           MetadataReviews
+	MetadataPublisher interface {
+		RepublishMetadata(context.Context, string) error
+	}
 }
 
 // Server is the admin HTTP server.
@@ -110,6 +116,9 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("GET /api/v1/feeds/{id}/episodes/{episode}", srv.handleEpisode)
 	mux.HandleFunc("GET /api/v1/library", srv.handleLibrary)
 	mux.HandleFunc("GET /api/v1/feeds/{id}/artwork", srv.handleArtwork)
+	if opts.Reviews != nil {
+		srv.registerMetadataReviewRoutes(mux)
+	}
 	mux.HandleFunc("GET /api/v1/operations", operation.ListHandler(srv.ops, PrincipalFromContext))
 	mux.HandleFunc("GET /api/v1/operations/{id}", operation.GetHandler(srv.ops, PrincipalFromContext))
 	if opts.Signatures != nil {

@@ -21,6 +21,7 @@ import (
 	"github.com/mxpv/podsync/pkg/db"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/fs"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/pkg/overlay"
 	"github.com/mxpv/podsync/pkg/override"
@@ -74,6 +75,7 @@ type Manager struct {
 	buildFeed        func(ctx context.Context, cfg *feed.Config) (*model.Feed, error)
 	opml             *OPMLPublisher
 	publication      *PublicationService
+	reviews          ReviewStore
 	abs              *audiobookshelf.Exporter
 }
 
@@ -167,6 +169,32 @@ func (u *Manager) SetFeeds(feeds map[string]*feed.Config) {
 // SetOverrides makes publication use manual metadata without changing the synced layer.
 func (u *Manager) SetOverrides(reader override.Reader) {
 	u.publicationService().SetOverrides(reader)
+}
+
+// ReviewStore keeps proposed RSS values separate from synced episode metadata.
+type ReviewStore interface {
+	ReviewEnabled(context.Context, string) (bool, error)
+	SaveReviewCandidates(context.Context, string, []string, []mgmtstore.Review) error
+}
+
+// SetReviewStore enables opt-in, per-feed metadata review during sync.
+func (u *Manager) SetReviewStore(store ReviewStore) { u.reviews = store }
+
+// RepublishMetadata publishes an approved or cleared review without another source sync.
+func (u *Manager) RepublishMetadata(ctx context.Context, feedID string) error {
+	unlock := u.lockFeed(feedID)
+	defer unlock()
+	cfg := u.currentFeeds()[feedID]
+	if cfg == nil {
+		return model.ErrNotFound
+	}
+	if err := u.buildXML(ctx, cfg); err != nil {
+		return err
+	}
+	if cfg.OPML {
+		return u.buildOPML(ctx)
+	}
+	return nil
 }
 
 // SetKeys replaces the API key providers, e.g. after a configuration reload.
@@ -436,8 +464,24 @@ func (u *Manager) updateFeed(ctx context.Context, feedConfig *feed.Config) (feed
 
 	logger.WithFields(log.Fields{"episodes": len(result.Episodes), "title": result.Title}).Debug("received episodes from builder")
 
+	reviewEnabled := false
+	if u.reviews != nil {
+		reviewEnabled, err = u.reviews.ReviewEnabled(ctx, feedConfig.ID)
+		if err != nil {
+			return discovery, err
+		}
+	}
+	var source map[string]metadataFields
+	if reviewEnabled {
+		source = snapshotMetadata(result.Episodes)
+	}
 	if err := u.overlay.Apply(ctx, feedConfig, result); err != nil {
 		return discovery, err
+	}
+	var candidates []mgmtstore.Review
+	var matched []string
+	if reviewEnabled {
+		matched, candidates = reviewCandidates(feedConfig.ID, source, result.Episodes)
 	}
 
 	episodeSet := make(map[string]struct{})
@@ -477,6 +521,11 @@ func (u *Manager) updateFeed(ctx context.Context, feedConfig *feed.Config) (feed
 
 	if err := u.syncEpisodeMetadata(feedConfig.ID, result.Episodes); err != nil {
 		return discovery, err
+	}
+	if len(matched) > 0 {
+		if err := u.reviews.SaveReviewCandidates(ctx, feedConfig.ID, matched, candidates); err != nil {
+			return discovery, err
+		}
 	}
 
 	for _, episode := range result.Episodes {

@@ -247,8 +247,8 @@ const VIEWS = {
     const revisions = s.baseRevision
       ? `Your draft is based on revision ${s.baseRevision}; the server has revision ${s.serverRevision}.`
       : `The server has revision ${s.serverRevision}.`;
-    const message = `${spec.headline}. ${revisions} Your draft is kept. Compare it with the newer values before saving again.`;
-    return { node: banner("warning", message, button("Compare revisions", () => onAction("review"), true)), announcement: `${spec.headline}. Your draft is kept.` };
+    const message = s.message ?? `${spec.headline}. ${revisions} Your draft is kept. Compare it with the newer values before saving again.`;
+    return { node: banner("warning", message, button(s.actionLabel ?? "Compare revisions", () => onAction("review"), true)), announcement: message };
   },
 
   progress: (s, spec, { nextAccepted }) => ({

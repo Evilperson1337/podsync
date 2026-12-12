@@ -22,7 +22,7 @@ func (s *Store) SetOverride(ctx context.Context, target override.Target, field, 
 	o := override.Override{Target: target, Field: f, Value: v, Source: source, SetAt: s.now().UTC()}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO metadata_overrides (feed_id, episode_id, field, value, source, set_at)
 		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (feed_id, episode_id, field)
-		DO UPDATE SET value = excluded.value, source = excluded.source, set_at = excluded.set_at`,
+		DO UPDATE SET value = excluded.value, source = excluded.source, set_at = excluded.set_at, origin = 'manual'`,
 		target.FeedID, target.EpisodeID, f, v, source, o.SetAt.Format(time.RFC3339Nano))
 	return o, errors.Wrap(err, "save metadata override")
 }
