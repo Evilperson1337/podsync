@@ -10,8 +10,8 @@ const EVERYONE = [ADMINISTRATOR, LISTENER];
 const ADMINISTRATORS = [ADMINISTRATOR];
 
 // Each route: name (stable, used by href), pattern (":param" segments), title, roles that may use
-// it, nav (shown in the section navigation) and parent (the route it sits under, for the section
-// that stays highlighted).
+// it, nav (shown in the section navigation; with only: "setup", only while first-run setup is
+// pending) and parent (the route it sits under, for the section that stays highlighted).
 export const ROUTES = [
   {
     name: "library",
@@ -47,6 +47,15 @@ export const ROUTES = [
     title: "Feed configuration",
     roles: ADMINISTRATORS,
     parent: "feed",
+  },
+  {
+    // First-run setup. The address works at any time; while setup is pending it is in the
+    // navigation, and the shell opens it first (firstPath).
+    name: "setup",
+    pattern: "/app/setup",
+    title: "First-run setup",
+    roles: ADMINISTRATORS,
+    nav: { label: "First-run setup", group: "Manage", only: "setup" },
   },
   {
     name: "publishing",
@@ -149,9 +158,11 @@ export function allowed(route, role) {
   return route.roles.includes(role);
 }
 
-// navFor lists the sections a role may use, as ps-section-nav items.
-export function navFor(role) {
-  return ROUTES.filter((route) => route.nav && allowed(route, role)).map((route) => ({
+// navFor lists the sections a role may use, as ps-section-nav items. setup says first-run setup is
+// pending (/api/me "setup").
+export function navFor(role, { setup = false } = {}) {
+  const shown = (nav) => nav && (nav.only !== "setup" || setup);
+  return ROUTES.filter((route) => shown(route.nav) && allowed(route, role)).map((route) => ({
     id: route.name,
     label: route.nav.label,
     href: route.pattern,
@@ -174,4 +185,12 @@ export function resolve(path, role) {
   const found = match(path);
   if (!found) return { status: "not-found", route: null, params: {} };
   return { status: allowed(found.route, role) ? "ok" : "denied", ...found };
+}
+
+// firstPath is where the shell sends a page load before drawing it, or null to stay. While
+// first-run setup is pending, an administrator who opens the Library, the app's front door, starts
+// at setup instead, as the old interface did. Any other address is followed as it is, so a deep
+// link still works.
+export function firstPath({ setup, role }, pathname) {
+  return setup && role === ADMINISTRATOR && pathname === byName("library").pattern ? byName("setup").pattern : null;
 }

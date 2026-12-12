@@ -11,7 +11,7 @@ import "./components/section-nav.js";
 import "./components/account-menu.js";
 import "./components/empty-state.js";
 import "./components/player.js";
-import { href, navFor, section } from "./routes.js";
+import { firstPath, href, navFor, section } from "./routes.js";
 import { createRouter } from "./router.js";
 import { createDrafts } from "./drafts.js";
 import { createApi } from "./api.js";
@@ -26,6 +26,7 @@ import { mountPodcast } from "./podcast.js";
 import { mountEpisode } from "./episode.js";
 import { mountAddFeed } from "./add-feed.js";
 import { mountFeedConfig } from "./feed-config.js";
+import { mountSetup } from "./setup.js";
 import { createBackLinks } from "./back-links.js";
 
 const SIGN_IN = "/login.html";
@@ -77,8 +78,12 @@ function build(me) {
   shell.topBar.replaceChildren(menu);
 
   const nav = h("ps-section-nav", { label: "Sections" });
-  nav.items = navFor(me.role);
+  nav.items = navFor(me.role, { setup: me.setup });
   shell.sidebar.replaceChildren(nav);
+
+  // While first-run setup is pending, an administrator opening the Library starts at setup.
+  const first = firstPath(me, window.location.pathname);
+  if (first) window.history.replaceState(null, "", first);
 
   const router = createRouter({
     role: me.role,
@@ -167,6 +172,9 @@ function viewFor({ status, route, params, path, draft }, router) {
   }
   if (route.name === "add-feed") {
     return mountAddFeed({ api, states, operations, feeds, role, search, draft, push: router.push, replace: router.replace, navigate: router.navigate });
+  }
+  if (route.name === "setup") {
+    return mountSetup({ api, states, role, me: session.me, search, draft, push: router.push, replace: router.replace, navigate: router.navigate });
   }
   if (route.name === "feed-settings") {
     const back = backLinks.feed(params.feedId);

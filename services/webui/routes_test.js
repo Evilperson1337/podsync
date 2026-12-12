@@ -1,4 +1,4 @@
-import { ROUTES, ADMINISTRATOR, LISTENER, allowed, href, match, navFor, resolve, section } from "./routes.js";
+import { ROUTES, ADMINISTRATOR, LISTENER, allowed, firstPath, href, match, navFor, resolve, section } from "./routes.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -111,4 +111,23 @@ test("the Shared states page is for administrators and stays out of the navigati
   assert.equal(resolve("/app/states", ADMINISTRATOR).status, "ok");
   assert.equal(resolve("/app/states", LISTENER).status, "denied");
   assert.equal(navFor(ADMINISTRATOR).some((item) => item.id === "states"), false);
+});
+
+test("first-run setup is in the navigation only while it is pending, and only for administrators", () => {
+  const setupItem = { id: "setup", label: "First-run setup", href: "/app/setup", group: "Manage" };
+  assert.deepEqual(
+    navFor(ADMINISTRATOR, { setup: true }).find((item) => item.id === "setup"),
+    setupItem,
+  );
+  assert.equal(navFor(LISTENER, { setup: true }).some((item) => item.id === "setup"), false);
+  assert.equal(resolve("/app/setup", ADMINISTRATOR).status, "ok", "the address works after setup too");
+  assert.equal(resolve("/app/setup", LISTENER).status, "denied");
+});
+
+test("while setup is pending an administrator opening the Library starts at setup", () => {
+  assert.equal(firstPath({ setup: true, role: ADMINISTRATOR }, "/app/"), "/app/setup");
+  assert.equal(firstPath({ setup: true, role: ADMINISTRATOR }, "/app/feeds/abc"), null, "a deep link is followed");
+  assert.equal(firstPath({ setup: true, role: ADMINISTRATOR }, "/app/setup"), null);
+  assert.equal(firstPath({ setup: true, role: LISTENER }, "/app/"), null);
+  assert.equal(firstPath({ setup: false, role: ADMINISTRATOR }, "/app/"), null);
 });

@@ -302,3 +302,13 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
   .ps-episode-body { grid-template-columns: minmax(0, 1fr); }
   .ps-episode-side { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* First-run setup (setup.js). It reuses Add feed's step layout, fields and review rows above;
+   it has no preview column. */
+.ps-setup .ps-add-feed-body { grid-template-columns: minmax(10rem, 13rem) minmax(0, 52rem); }
+.ps-setup .ps-add-feed-main { border-right: 0; padding-right: 0; }
+.ps-setup input[type="file"] { min-height: auto; padding: var(--space-2) 0; }
+@media (max-width: 850px) {
+  .ps-setup .ps-add-feed-body { grid-template-columns: minmax(0, 1fr); }
+}
+
