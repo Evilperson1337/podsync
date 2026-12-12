@@ -312,6 +312,9 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-studio-section { display: grid; gap: var(--space-3); min-width: 0; }
 .ps-studio-section h2 { margin: 0; font: 30px var(--font-display); }
 .ps-studio-section p { margin: 0; }
+.ps-studio-counts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.ps-studio-count { display: inline-flex; align-items: center; gap: var(--space-2); }
+.ps-studio-section ps-episode-table caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ps-studio-art .ps-card-title { display: none; }
 .ps-studio-jobs, .ps-studio-rack, .ps-studio-entries { display: grid; margin: 0; padding: 0; list-style: none; }
 .ps-studio-jobs li, .ps-studio-rack li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); align-items: center; padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }

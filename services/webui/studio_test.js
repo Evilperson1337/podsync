@@ -146,7 +146,7 @@ test("loading shows a skeleton, then the feed's status, recent episodes and ways
   assert.match(fact(page, "Last update").textContent, /Succeeded/);
   assert.equal(fact(page, "Schedule").textContent, "Every 6 hours");
   assert.equal(fact(page, "Next scheduled update").querySelector("time").getAttribute("datetime"), "2026-12-12T06:00:00Z");
-  assert.match(fact(page, "Episodes").textContent, /7 episodes · Published 7/);
+  assert.match(fact(page, "Episodes").textContent, /7 episodes.*Published 7/);
 
   const jobs = page.querySelectorAll(".ps-studio-jobs li");
   assert.equal(jobs.length, 2, "an update and a processing job");

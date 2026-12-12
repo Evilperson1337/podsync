@@ -151,10 +151,10 @@ export function mountStudio(ctx) {
         : outcome === "succeeded"
           ? [h("ps-status-label", { status: "succeeded" }), " ", time(feed.last_success_at)]
           : ["Not updated yet."];
-    const counts = countByStatus(episodes).flatMap(([s, n]) => [h("ps-status-label", { status: s }), ` ${n} `]);
+    const counts = countByStatus(episodes).map(([s, n]) => h("span", { class: "ps-studio-count" }, h("ps-status-label", { status: s }), ` ${n}`));
     const rows = [
       ["Last update", last],
-      ["Episodes", episodes.length === 0 ? "None yet" : [`${plural(episodes.length, "episode")} · `, ...counts]],
+      ["Episodes", episodes.length === 0 ? "None yet" : [plural(episodes.length, "episode"), h("div", { class: "ps-studio-counts" }, counts)]],
       feed.premium_skipped ? ["Waiting for a Premium session", plural(feed.premium_skipped, "episode")] : null,
       ["Schedule", describeSchedule(feed.schedule)],
       feed.next_run ? ["Next scheduled update", time(feed.next_run)] : null,
