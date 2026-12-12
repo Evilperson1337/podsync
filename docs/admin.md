@@ -277,6 +277,18 @@ Feeds are managed in the new interface at `/app/`, without opening the full sett
 
 Changes are validated and applied like any save in the settings editor (an invalid configuration is never saved), and a new feed starts its first update straight away. Feeds are saved to the management database, not the configuration file (see [Where settings live](#where-settings-live)). Removing a feed is done in the settings editor.
 
+### Audio profiles
+
+An audio profile is a named copy of a feed's Processing settings: SponsorBlock (on or off, categories, fewest votes), silence shortening, and signature rules. Profiles are kept in the management database and are for administrators only. Work with them in the **Audio profile** panel at the top of the Processing section of Feed configuration:
+
+- **Save as new profile** stores the feed's saved Processing settings under a new name. **Replace with this feed's settings** overwrites the selected profile with them. **Delete profile** removes it.
+- **Preview copy** lists every setting that copying the selected profile would change, with the feed's current value beside the profile's. Nothing is saved yet. **Copy into this feed** then writes the profile's values into the feed. A setting the profile leaves unset is removed from the feed, so the feed uses the default.
+- The feed keeps its own copy. It remembers only which profile it copied, and the panel shows "Copied from …". Editing or deleting the profile later never changes the feed. When the profile has changed since the copy, the panel says so, and you update the feed by previewing and copying again.
+- The copy is refused when the profile or the feed's Processing settings changed after the preview, so review the new preview. A change to another setting of the feed does not affect it. A copy is validated like any save. For example, a signature rule whose file is not in this feed's signatures folder is refused, and nothing is written.
+- The copied settings apply to episodes downloaded from then on. Episodes already downloaded change only when they are reprocessed.
+
+Save or discard unsaved changes in the form before you use a profile.
+
 ## Feeds, activity and storage
 
 **Activity** shows the latest result and next scheduled run of every feed; click a feed's name for its detail page with the last run, episode counts and its newest episodes, or **Edit settings** to jump to that feed in the configuration editor. **Storage** totals the downloaded episode files per feed. Boolean options in the editor are toggle switches; **Reset to default** removes the stored value.
@@ -402,6 +414,13 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `POST /api/feeds/{id}/signatures` | Upload a signature file (multipart field `file`, optional `replace=true`). `409` if the name exists. |
 | `GET /api/feeds/{id}/episodes` | A feed's episodes, newest first, with status and whether they are downloaded. |
 | `GET /api/v1/feeds/{id}/episodes/{episode}` | One episode, for Episode details: the list's fields, `description` (the summary when there is none), `link` (the source's page), `media_available` (the media route can serve the file), `newer` and `older` (`id` and `title` of the next episode each way, newest first), and `diagnostics` for administrators: the media `file` name, `last_error` and `reason` (URLs in them lose their query, which can hold an API key), `last_error_at`, `retry_count`, `failure_category`, `decision_source`, `details`, `processed_at`, `metadata_source` and the `audiobookshelf` link. `404` names whether the feed or the episode is missing. |
+| `GET /api/v1/profiles` | Audio profiles by name: `id`, `name`, `revision`, `updated_at` and `settings`, which maps each Processing setting's path (such as `silence.min_seconds` or `signature_rules`) to its value. |
+| `POST /api/v1/profiles` | Create a profile: `{"name": ..., "settings": {...}}`. `201` with the profile. `422` for an unknown setting, a value a feed would not accept, or a name another profile has (names ignore case). |
+| `PUT /api/v1/profiles/{profile}` | Replace a profile's name and settings: `{"name", "settings", "revision"}`. `409` when `revision` is not the current one. Feeds that copied the profile are not changed. |
+| `DELETE /api/v1/profiles/{profile}` | Delete a profile. `204`. Feeds that copied it keep their settings and lose only the record of where they came from. |
+| `GET /api/v1/feeds/{id}/profile` | Which profile the feed last copied: `{"profile": {"profile_id", "profile_name", "copied_revision", "profile_revision", "copied_at"}}`, or `{"profile": null}`. |
+| `GET /api/v1/feeds/{id}/profile-preview?profile_id=` | What copying the profile into the feed would change: `changes` lists each differing setting as `{"field", "current", "profile"}` (`null` is unset), with a `token`. Nothing is written. `404` for an unknown feed or profile. |
+| `POST /api/v1/feeds/{id}/profile` | Copy a profile into the feed: `{"profile_id", "preview_token"}`. `409` when the profile or the feed's Processing settings changed since the preview, or the configuration changed during the save. `422` when the feed refuses the values, with each problem under `fields`. Saved like any configuration save, and the feed then records the profile it copied. |
 | `GET /api/feeds/{id}/reprocess-preview` | The plan for reprocessing a feed (every downloaded episode) or one episode (`?episode_id=`): the episodes to be replaced, a `token`, and a warning that exact cuts are known only after re-downloading. Nothing is written. `404` for an unknown feed or episode, `422` when the episode is not downloaded. |
 | `POST /api/feeds/{id}/signature-jobs` | Start a signature job: `{"kind": "check"\|"scan"\|"apply"\|"reprocess"\|"reprocess_feed", "episode_id": ..., "preview_token": ..., "rule": {...}}`. `reprocess` and `reprocess_feed` also need the `preview_token` from the reprocess preview; `apply` needs it too. `reprocess_feed` takes no `episode_id`. The token is refused with `409` when the feed settings or the selected episodes changed since the preview, so review it again. `202` with the job and the `operation_id` that follows it; `422` for an invalid request, `429` when too many jobs are queued. |
 | `GET /api/feeds/{id}/signature-jobs` | Recent signature jobs for a feed, newest first. |

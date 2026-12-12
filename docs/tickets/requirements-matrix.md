@@ -1,4 +1,4 @@
-# Requirements-to-tests matrix (phases 2 and 3)
+# Requirements-to-tests matrix (phases 2, 3 and 5)
 
 Each row links a settled decision to the tests that check it. Existing test names come from the repo as it stood at `4eccbc4`. A row marked **not written** names the ticket that will write its test. Statuses:
 
@@ -76,6 +76,14 @@ Each row links a settled decision to the tests that check it. Existing test name
 | OIDC verifier is `go-oidc/v3` with `x/oauth2` (`0014`) | `TestEveryWrongTokenIsRejected`, `TestKeycloakTokenFailsForTheWrongAudienceIssuerOrSignature` (opt-in, real Keycloak) | exists | P3-3 (done) |
 | Local login: 5 failures per account and 20 per address in 15 minutes (`0014`) | `TestFiveFailuresLockTheAccountForFifteenMinutes`, `TestTwentyAttemptsPerAddress`, `TestPasswordAuthLockout`, `TestPasswordAuthAddressLimit` | exists | P3-1 (done) |
 | Forwarded address only from `admin.trusted_proxies` (`0014`) | `TestClientAddressTrustsForwardedOnlyFromTrustedProxies`, `TestPasswordAuthTrustsForwardedAddressOnlyFromTrustedProxies` | exists | P3-1 (done) |
+
+## 0016: phase 5 decisions
+
+| Decision (source) | Tests | Status | Owner ticket |
+|---|---|---|---|
+| Profiles are copied into a feed on attach; a profile edit does not change a feed that copied it (`0016`) | `TestProfileCopyIsPreviewedAndLaterProfileEditsLeaveTheFeedAlone`, `TestFeedProfileIsProvenanceThatFollowsTheProfile` | exists | P5-5c (done) |
+| Updating a feed from its profile is explicit, with a preview, and a stale preview is refused (`0016`) | `TestProfileCopyRefusesAStalePreview`, `a stale preview is refused and says to preview again; nothing is reloaded` (`services/webui/feed-config_test.js`) | exists | P5-5c (done) |
+| Profiles are administrator-only (`0016`, `0013`) | `TestProfilesAreForAdministratorsOnly`, `TestEveryAdminRouteIsAuthorized` | exists | P5-5c (done) |
 
 ## Conflicts to resolve
 
