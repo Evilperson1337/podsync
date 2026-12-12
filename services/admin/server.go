@@ -69,6 +69,8 @@ type Options struct {
 	MetadataPublisher interface {
 		RepublishMetadata(context.Context, string) error
 	}
+	// Profiles, with Store, enables audio profiles that are copied into feeds.
+	Profiles AudioProfiles
 }
 
 // Server is the admin HTTP server.
@@ -142,6 +144,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Store != nil {
 		srv.registerConfigRoutes(mux)
+		if opts.Profiles != nil {
+			srv.registerProfileRoutes(mux)
+		}
 	}
 	if opts.Files != nil {
 		srv.registerFileRoutes(mux)

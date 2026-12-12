@@ -45,6 +45,7 @@ func fullServer(t *testing.T, signatures SignatureJobs) (*Server, func(authz.Rol
 		Sessions: sessions, Users: StoreUsers{Store: store},
 		Reviews:          store,
 		HistoryRetention: store,
+		Profiles:         store,
 		DebugEndpoints:   true,
 	})
 	require.NoError(t, err)

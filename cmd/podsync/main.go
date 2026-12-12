@@ -398,6 +398,7 @@ func main() {
 			Reviews:           management,
 			HistoryRetention:  management,
 			MetadataPublisher: manager,
+			Profiles:          management,
 		})
 		if err != nil {
 			log.WithError(err).Fatal("failed to create admin interface")
