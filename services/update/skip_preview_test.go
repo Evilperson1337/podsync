@@ -207,7 +207,10 @@ func TestReprocessUsesCurrentSettings(t *testing.T) {
 	f := newSignatureJobFixture(t, downloader)
 	f.feed.SignatureRules = []SignatureRule{removeClip}
 
-	job, err := f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobReprocess, FeedID: "show", EpisodeID: "with"})
+	preview, err := f.manager.PreviewReprocess(context.Background(), "show", "with")
+	require.NoError(t, err)
+	require.Len(t, preview.Episodes, 1)
+	job, err := f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobReprocess, FeedID: "show", EpisodeID: "with", PreviewToken: preview.Token})
 	require.NoError(t, err, "a reprocess needs no extra rule")
 	job = waitForJob(t, f.manager, job.ID)
 	require.Equal(t, SignatureJobDone, job.State, job.Error)
@@ -223,4 +226,28 @@ func TestReprocessUsesCurrentSettings(t *testing.T) {
 
 	_, err = f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobReprocess, FeedID: "show", EpisodeID: "pending"})
 	assert.Error(t, err, "an episode that was never downloaded cannot be reprocessed")
+}
+
+func TestFeedReprocessRunsOnlyThePreviewedDownloadedEpisodes(t *testing.T) {
+	original := filepath.Join(t.TempDir(), "original.mp3")
+	writeEpisodeAudio(t, original, 60, 20)
+	f := newSignatureJobFixture(t, &fileDownloader{source: original})
+	f.feed.SignatureRules = []SignatureRule{removeClip}
+	preview, err := f.manager.PreviewReprocess(context.Background(), "show", "")
+	require.NoError(t, err)
+	require.Len(t, preview.Episodes, 2)
+	job, err := f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobReprocessFeed, FeedID: "show", PreviewToken: preview.Token})
+	require.NoError(t, err)
+	job = waitForJob(t, f.manager, job.ID)
+	require.Equal(t, SignatureJobDone, job.State, job.Error)
+	assert.Equal(t, 2, job.Total)
+	assert.Equal(t, 2, job.Completed)
+	require.Len(t, job.Results, 2)
+	for _, result := range job.Results {
+		assert.True(t, result.Applied)
+		assert.NotEqual(t, "pending", result.EpisodeID)
+	}
+	uiEpisode, err := f.manager.db.GetEpisode(context.Background(), "show", "pending")
+	require.NoError(t, err)
+	assert.Equal(t, model.EpisodeNew, uiEpisode.Status)
 }

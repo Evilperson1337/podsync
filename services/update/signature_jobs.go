@@ -34,6 +34,8 @@ const (
 	// SignatureJobReprocess re-downloads one episode and processes it with the feed's current
 	// settings (SponsorBlock, signature rules and silence), without any extra rule.
 	SignatureJobReprocess = "reprocess"
+	// SignatureJobReprocessFeed replaces every downloaded episode named by a confirmed preview.
+	SignatureJobReprocessFeed = "reprocess_feed"
 )
 
 // Signature job states.
@@ -57,10 +59,11 @@ var ErrSignatureJobsBusy = errors.New("too many signature jobs are queued; wait 
 
 // SignatureJobRequest asks for a signature check, scan or apply on a feed.
 type SignatureJobRequest struct {
-	Kind      string        `json:"kind"`
-	FeedID    string        `json:"feed_id"`
-	EpisodeID string        `json:"episode_id,omitempty"`
-	Rule      SignatureRule `json:"rule"`
+	Kind         string        `json:"kind"`
+	FeedID       string        `json:"feed_id"`
+	EpisodeID    string        `json:"episode_id,omitempty"`
+	Rule         SignatureRule `json:"rule"`
+	PreviewToken string        `json:"preview_token,omitempty"`
 	// OnChange, when set, hears every change of the job's state or progress, in order. It is
 	// called while the job list is locked, so it must be quick and must not call the Manager.
 	OnChange func(SignatureJob) `json:"-"`
@@ -113,9 +116,10 @@ func (j SignatureJob) finished() bool {
 
 type signatureJob struct {
 	SignatureJob
-	ctx      context.Context
-	cancel   context.CancelFunc
-	onChange func(SignatureJob)
+	reprocessPreview ReprocessPreview
+	ctx              context.Context
+	cancel           context.CancelFunc
+	onChange         func(SignatureJob)
 }
 
 // signatureJobs runs signature jobs on a single lazily started worker, keeping recent history.
@@ -145,11 +149,11 @@ func (u *Manager) StartSignatureJob(req SignatureJobRequest) (SignatureJob, erro
 		return SignatureJob{}, errors.Wrapf(model.ErrNotFound, "feed %q", req.FeedID)
 	}
 	switch req.Kind {
-	case SignatureJobCheck, SignatureJobScan, SignatureJobApply, SignatureJobReprocess:
+	case SignatureJobCheck, SignatureJobScan, SignatureJobApply, SignatureJobReprocess, SignatureJobReprocessFeed:
 	default:
 		return SignatureJob{}, errors.Errorf("unknown job kind %q (want check, scan, apply or reprocess)", req.Kind)
 	}
-	if req.Kind != SignatureJobReprocess {
+	if req.Kind != SignatureJobReprocess && req.Kind != SignatureJobReprocessFeed {
 		if _, err := u.signaturePath(feedConfig, req.Rule); err != nil {
 			return SignatureJob{}, err
 		}
@@ -159,7 +163,7 @@ func (u *Manager) StartSignatureJob(req SignatureJobRequest) (SignatureJob, erro
 			return SignatureJob{}, errors.New("checking downloaded episodes for a clip needs local storage; apply (which re-downloads) still works")
 		}
 	}
-	if req.Kind != SignatureJobScan {
+	if req.Kind != SignatureJobScan && req.Kind != SignatureJobReprocessFeed {
 		episode, err := u.db.GetEpisode(context.Background(), req.FeedID, req.EpisodeID)
 		if err != nil {
 			return SignatureJob{}, errors.Wrapf(err, "episode %q", req.EpisodeID)
@@ -168,9 +172,35 @@ func (u *Manager) StartSignatureJob(req SignatureJobRequest) (SignatureJob, erro
 			return SignatureJob{}, errors.Errorf("episode %q has not been downloaded", req.EpisodeID)
 		}
 	}
+	var preview ReprocessPreview
+	if req.Kind == SignatureJobReprocess || req.Kind == SignatureJobReprocessFeed || req.Kind == SignatureJobApply {
+		if req.PreviewToken == "" {
+			return SignatureJob{}, &AudioRequestError{Message: "review the reprocess preview before starting"}
+		}
+		episodeID := req.EpisodeID
+		if req.Kind == SignatureJobReprocessFeed {
+			if episodeID != "" {
+				return SignatureJob{}, &AudioRequestError{Message: "a feed reprocess does not take an episode ID"}
+			}
+		} else if episodeID == "" {
+			return SignatureJob{}, &AudioRequestError{Message: "choose an episode to reprocess"}
+		}
+		var err error
+		preview, err = u.PreviewReprocess(context.Background(), req.FeedID, episodeID)
+		if err != nil {
+			return SignatureJob{}, err
+		}
+		if preview.Token != req.PreviewToken {
+			return SignatureJob{}, ErrReprocessPreviewStale
+		}
+		if len(preview.Episodes) == 0 {
+			return SignatureJob{}, &AudioRequestError{Message: "this feed has no downloaded episodes to reprocess"}
+		}
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &signatureJob{
+		reprocessPreview: preview,
 		SignatureJob: SignatureJob{
 			ID:        newSignatureJobID(),
 			Kind:      req.Kind,
@@ -368,13 +398,36 @@ func (u *Manager) runSignatureJob(job *signatureJob) error {
 	if !ok {
 		return errors.Errorf("feed %q is no longer configured", job.FeedID)
 	}
-	if job.Kind == SignatureJobApply || job.Kind == SignatureJobReprocess {
+	if job.Kind == SignatureJobReprocessFeed || job.Kind == SignatureJobReprocess || job.Kind == SignatureJobApply {
+		unlock := u.lockFeed(job.FeedID)
+		defer unlock()
+		current, err := u.PreviewReprocess(job.ctx, job.FeedID, job.EpisodeID)
+		if err != nil {
+			return err
+		}
+		if current.Token != job.reprocessPreview.Token {
+			return ErrReprocessPreviewStale
+		}
+		if job.Kind == SignatureJobReprocessFeed {
+			u.setJobTotal(job, len(current.Episodes))
+			var firstErr error
+			for _, planned := range current.Episodes {
+				if err := job.ctx.Err(); err != nil {
+					return err
+				}
+				result, err := u.applySignatureLocked(job.ctx, feedConfig, planned.ID, SignatureRule{}, logger)
+				u.addJobResult(job, result)
+				if err != nil && firstErr == nil {
+					firstErr = err
+				}
+			}
+			return firstErr
+		}
 		u.setJobTotal(job, 1)
-		result, err := u.applySignature(job.ctx, feedConfig, job.EpisodeID, job.Rule, logger)
+		result, err := u.applySignatureLocked(job.ctx, feedConfig, job.EpisodeID, job.Rule, logger)
 		u.addJobResult(job, result)
 		return err
 	}
-
 	var episodes []*model.Episode
 	if job.Kind == SignatureJobCheck {
 		episode, err := u.db.GetEpisode(job.ctx, job.FeedID, job.EpisodeID)
@@ -492,10 +545,8 @@ func (u *Manager) checkSignature(ctx context.Context, feedConfig *feed.Config, e
 // applySignature re-downloads an episode from its source and processes it like a new download with
 // the feed's signature rules plus rule, replacing the published media. On failure the existing
 // media is left as it was. It holds the feed lock so it never overlaps an update of the same feed.
-func (u *Manager) applySignature(ctx context.Context, feedConfig *feed.Config, episodeID string, rule SignatureRule, logger log.FieldLogger) (EpisodeSignatureResult, error) {
+func (u *Manager) applySignatureLocked(ctx context.Context, feedConfig *feed.Config, episodeID string, rule SignatureRule, logger log.FieldLogger) (EpisodeSignatureResult, error) {
 	result := EpisodeSignatureResult{EpisodeID: episodeID, Matches: []SignatureMatch{}}
-	unlock := u.lockFeed(feedConfig.ID)
-	defer unlock()
 
 	episode, err := u.db.GetEpisode(ctx, feedConfig.ID, episodeID)
 	if err != nil {

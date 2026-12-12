@@ -286,7 +286,9 @@ func TestSignatureJobApplyReplacesMedia(t *testing.T) {
 	downloader := &fileDownloader{source: original}
 	f := newSignatureJobFixture(t, downloader)
 
-	job, err := f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobApply, FeedID: "show", EpisodeID: "with", Rule: removeClip})
+	preview, err := f.manager.PreviewReprocess(context.Background(), "show", "with")
+	require.NoError(t, err)
+	job, err := f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobApply, FeedID: "show", EpisodeID: "with", Rule: removeClip, PreviewToken: preview.Token})
 	require.NoError(t, err)
 	job = waitForJob(t, f.manager, job.ID)
 
@@ -328,7 +330,9 @@ func TestSignatureJobsRunOneAtATime(t *testing.T) {
 	downloader := &fileDownloader{source: original, gate: make(chan struct{})}
 	f := newSignatureJobFixture(t, downloader)
 
-	first, err := f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobApply, FeedID: "show", EpisodeID: "without", Rule: removeClip})
+	preview, err := f.manager.PreviewReprocess(context.Background(), "show", "without")
+	require.NoError(t, err)
+	first, err := f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobApply, FeedID: "show", EpisodeID: "without", Rule: removeClip, PreviewToken: preview.Token})
 	require.NoError(t, err)
 	second, err := f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobScan, FeedID: "show", Rule: removeClip})
 	require.NoError(t, err)
@@ -373,7 +377,9 @@ func TestSignatureJobApplyRelinksAudiobookshelf(t *testing.T) {
 	linked := filepath.Join(absRoot, "Show", "with.mp3")
 	requireHardlinked(t, stored, linked)
 
-	job, err := f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobApply, FeedID: "show", EpisodeID: "with", Rule: removeClip})
+	preview, err := f.manager.PreviewReprocess(context.Background(), "show", "with")
+	require.NoError(t, err)
+	job, err := f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobApply, FeedID: "show", EpisodeID: "with", Rule: removeClip, PreviewToken: preview.Token})
 	require.NoError(t, err)
 	job = waitForJob(t, f.manager, job.ID)
 	require.Equal(t, SignatureJobDone, job.State, job.Error)
