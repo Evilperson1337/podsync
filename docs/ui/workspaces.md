@@ -7,13 +7,15 @@ A workspace is one screen of the new interface at `/app/`, such as the Library. 
 Each workspace is one module in `services/webui/`, named after the workspace, with a test beside it. It exports a mount function:
 
 ```js
-export function mountLibrary(ctx) → { title, heading, page, draft?, unmount? }
+export function mountLibrary(ctx) → { title, heading, page, draft?, canLeave?, update?, unmount? }
 ```
 
 - `title` is the route title. The shell puts it in the document title as `<title> · Podsync`.
 - `heading` is the page's `h1`, with `tabindex="-1"`. After a navigation the router moves focus to it.
 - `page` is the element the shell puts on the stage.
 - `draft()` is optional. It returns what the user typed but did not save, for the draft policy (`docs/ui/states.md`, "Draft policy"). Filters and search text are not drafts. They go in the address.
+- `canLeave()` is optional. The router calls it before it leaves the view: on an app link, on a full page load, and on Back or Forward to another page. Return `true` to let the user go, `false` to stay, or a promise of either. While the promise is open the router ignores other leave requests, and if the user stays after Back or Forward it puts the view's address back. Ask with the `dirty` dialog (`states.render(stateOf("dirty", …))`), which answers Keep editing or Discard. Signing out never asks.
+- `update(search)` is optional. With it, Back and Forward between two addresses of the same view call `update` with the new query string instead of mounting the view again. Without it, the view is mounted again.
 - `unmount()` is optional. The router calls it when the user leaves the view or the session ends. Use it to remove listeners, cancel timers and clear any banner the workspace raised. An answer that arrives after unmount must draw nothing.
 
 `ctx` holds what the workspace needs from the shell. `app.js` builds it in `viewFor`:
@@ -28,7 +30,9 @@ export function mountLibrary(ctx) → { title, heading, page, draft?, unmount? }
 | `role` | The signed-in role. Use it to offer actions. The server checks every request anyway. |
 | `params` | The route's decoded parameters, for example `feedId`. The Library has none. |
 | `search` | The query string the view was opened with. |
+| `draft` | The value of the view's last `draft()` that the draft policy kept, or `null`. A view that keeps drafts restores from it. |
 | `replace(search)` | Puts the view's own state in the address with `history.replaceState`. It adds no history entry and redraws nothing. |
+| `push(search)` | Puts the view's own state in the address as a new history entry, so Back returns to it. It redraws nothing; Back and Forward then reach the view's `update`. |
 | `navigate(path)` | Goes to another app path. |
 | `back` | The address of the list above the page, with the filters it was left with: the Library for Podcast details, the podcast's page for Episode details. `back-links.js` keeps each list's filters for the tab, so the way back works after a reload too. A list that keeps filters in the address gets them kept by calling `replace`. |
 | `library` | For a page two levels down, such as Episode details: the Library's address with its filters, for the way out when the parent is not found. |
@@ -59,6 +63,27 @@ Mark administrator-only elements in the module's header comment and build them o
 Links to other workspaces use `href(name, params)` from `routes.js`. It encodes every ID, so IDs such as `news.daily` or `new` round-trip. The router takes over plain clicks on app links.
 
 Styles for the workspace go in `services/webui/app.css` under a comment with its name. Use the token custom properties only.
+
+## Steps and forms
+
+Add feed (`add-feed.js`) is the worked example of a task in steps that saves to the configuration file. Until P4-7 the file owns feeds, so a form that changes a feed saves the same way.
+
+- **Step in the address.** The step is in the query string (`?step=settings`), so Back, Forward and reload work. Moving to a step calls `push`; Back and Forward reach `update`. A step that is not reachable yet, for example from a link or a reload, is moved back to the first one that is, and the address is corrected with `replace`. The rules are pure functions in `add-feed-steps.js` (`readStep`, `stepSearch`, `reachable`, `next`, `previous`).
+- **Moving between steps.** Next checks the step's own fields first. If one is wrong, focus goes to the first field in error and the count is announced. Otherwise focus goes to the new step's `h2` (`tabindex="-1"`), and "Step N of M: Label." is announced. `ps-steps` shows every step, with the current one marked and the steps already done as buttons back.
+- **Fields from the schema.** `feed-form.js` lists the fields of a feed, with their step, kind, options and the checks the browser can make. `fieldsFor(schema)` keeps only the options that `GET /api/schema` has, takes each field's help from the schema's description, and marks `x-secret` fields secret. `feedDocument` turns the values into the feed's TOML table and leaves out empty and default values. P4-6e can reuse the same list to edit a feed.
+- **Errors in place.** Each field error is drawn under its field with `aria-invalid` and `aria-describedby`. A closed `details` that holds the field is opened. `placeIssues` puts the server's issues (`path` such as `feeds.<id>.cron_schedule`) on the nearest field it knows; an issue with no field is drawn as a `failure` above the form.
+- **Draft.** `draft()` returns the step and the values when the user has typed something, and `null` once saved. `draftValue` leaves out secret fields and any name that looks like a secret, so a draft never holds one. The draft is never put in the address.
+- **Leave confirm.** `canLeave()` asks with the `dirty` dialog only while there are unsaved values. After a save it returns `true`.
+
+Saving to the configuration file:
+
+1. Load `GET /api/config` and keep its `version`. Put it in `ps-revision-form`'s `baseRevision`.
+2. Check with `POST /api/config/validate` on the review step. Its `preview` is the whole file with real secrets, so show only the feed's own table (`feedSection`), never the whole preview.
+3. Save with `PUT /api/config` and `{document, version}`. Masked secrets (`__podsync_secret_unchanged__`) go back as they came; the server keeps the stored values.
+4. On `422`, draw the issues in place, mark their steps as needing attention, go to the first one, and announce that nothing was saved.
+5. On `409`, render `conflict` from `fromOutcome` and block Save. "Compare revisions" reads the configuration again and shows the draft and the server side by side, each labelled. The user adds the change to the newer version on purpose; nothing is overwritten silently.
+6. On status `0`, keep every value and render a retryable `failure` that says nothing was saved.
+7. After a save, start the follow-up work through the API, track its `202` with `operations.track`, and show it with `ps-progress`. If that work fails, say plainly that the save still holds.
 
 ## Adding a route
 
