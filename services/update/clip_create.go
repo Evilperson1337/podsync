@@ -200,6 +200,9 @@ func (u *Manager) CreateClip(ctx context.Context, feedID string, req ClipRequest
 	if err != nil {
 		return CreatedClip{}, errors.Wrapf(err, "episode %q", req.EpisodeID)
 	}
+	if !model.IsEpisodePublishable(episode.Status) {
+		return CreatedClip{}, &AudioRequestError{Message: "download this episode before capturing a clip"}
+	}
 	path, ok := u.episodeMediaPath(feedConfig, episode)
 	if !ok {
 		return CreatedClip{}, errors.Wrap(model.ErrNotFound, "the episode's media is not available on local storage")

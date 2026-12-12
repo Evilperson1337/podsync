@@ -129,7 +129,8 @@ func TestCreateClipFromEpisode(t *testing.T) {
 }
 
 func TestCreateClipValidation(t *testing.T) {
-	f := newSignatureJobFixture(t, &fakeDownloader{})
+	downloader := &fakeDownloader{}
+	f := newSignatureJobFixture(t, downloader)
 	ctx := context.Background()
 	bad := func(req ClipRequest, contains string) {
 		t.Helper()
@@ -150,7 +151,10 @@ func TestCreateClipValidation(t *testing.T) {
 	bad(ClipRequest{EpisodeID: "with", Start: 500, End: 503, Name: "late"}, "past the end")
 
 	_, err := f.manager.CreateClip(ctx, "show", ClipRequest{EpisodeID: "pending", Start: 1, End: 3, Name: "x"})
-	assert.Error(t, err)
+	var request *AudioRequestError
+	require.ErrorAs(t, err, &request)
+	assert.Contains(t, request.Message, "download this episode")
+	assert.Empty(t, downloader.called, "capture must not start a download")
 	_, err = f.manager.CreateClip(ctx, "nope", ClipRequest{EpisodeID: "with", Start: 1, End: 3, Name: "x"})
 	assert.ErrorIs(t, err, model.ErrNotFound)
 }

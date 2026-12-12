@@ -127,7 +127,7 @@ func TestCreateClipEndpoint(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, post(`not json`, true).Code)
 	for err, want := range map[error]int{
 		errors.Wrap(update.ErrClipExists, "name"): http.StatusConflict,
-		&update.AudioRequestError{Message: "bad"}: http.StatusBadRequest,
+		&update.AudioRequestError{Message: "bad"}: http.StatusUnprocessableEntity,
 		errors.Wrap(model.ErrNotFound, "episode"): http.StatusNotFound,
 		errors.New("ffmpeg exploded"):             http.StatusInternalServerError,
 	} {

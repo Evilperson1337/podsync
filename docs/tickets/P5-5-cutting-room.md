@@ -12,6 +12,8 @@ source: docs/wayfinder/PLAN.md, Phase 5, work package 5.5
 
 Let an administrator shape audio without changing anything they did not ask to change, as decided in `0016`.
 
+This is an umbrella ticket. P5-5a covers capture, P5-5b covers reprocessing with preview, and P5-5c covers copied profiles. It closes when all three close.
+
 ## Acceptance criteria
 
 - Capture works only on downloaded media. A capture for a non-downloaded episode is refused with a typed error, and no download starts.

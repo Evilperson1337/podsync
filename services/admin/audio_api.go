@@ -12,6 +12,7 @@ import (
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
 
+	"github.com/mxpv/podsync/pkg/apierror"
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/services/update"
 )
@@ -44,6 +45,11 @@ func (s *Server) handleCreateClip(w http.ResponseWriter, r *http.Request) {
 	feedID := r.PathValue("id")
 	clip, err := s.audio.CreateClip(r.Context(), feedID, req)
 	if err != nil {
+		var request *update.AudioRequestError
+		if errors.As(err, &request) {
+			apierror.Write(w, r, apierror.Invalid(request.Message, map[string]string{"episode_id": request.Message}))
+			return
+		}
 		status := audioErrorStatus(err)
 		if errors.Is(err, update.ErrClipExists) {
 			status = http.StatusConflict
