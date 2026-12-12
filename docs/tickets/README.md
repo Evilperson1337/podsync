@@ -1,6 +1,6 @@
 # Implementation tickets
 
-Implementation tickets follow the work packages in `docs/wayfinder/PLAN.md`. P4-6 has seven workspace tickets, P4-6a to P4-6g, all closed. P5-5 has three focused tickets, P5-5a to P5-5c. Each ticket records its status in its front matter. P4-8 and P4-9, found while building P4-6, are closed too. P4-7 is closed: feeds run from the management store, and re-import only adds and updates until P6-7.
+Implementation tickets follow the work packages in `docs/wayfinder/PLAN.md`. P4-6 has seven workspace tickets, P4-6a to P4-6g, all closed. P5-5 has three focused tickets, P5-5a to P5-5c. P5-5a and P5-5b are closed. Each ticket records its status in its front matter. P4-8 and P4-9, found while building P4-6, are closed too. P4-7 is closed: feeds run from the management store, and re-import only adds and updates until P6-7.
 
 Each ticket lists its source section, the decisions it depends on, and its acceptance criteria. Decisions are in `docs/wayfinder/tickets/`.
 
