@@ -22,6 +22,9 @@ const SKIP_SECONDS = 10;
 export function createPlayback({ player, api, view, document = globalThis.document, mediaSession = globalThis.navigator?.mediaSession }) {
   /** @type {Readonly<Episode> | null} */
   let current = null;
+  let playing = false;
+  const listeners = new Set();
+  const changed = () => listeners.forEach((listener) => listener());
 
   const handlers = {
     play: () => player.play(),
@@ -41,8 +44,10 @@ export function createPlayback({ player, api, view, document = globalThis.docume
 
   function start(episode, at = 0) {
     current = episode;
+    playing = false;
     player.load({ title: episode.title, subtitle: episode.subtitle, src: mediaPath(episode), at });
     system(episode);
+    changed();
     return player.play();
   }
 
@@ -57,8 +62,10 @@ export function createPlayback({ player, api, view, document = globalThis.docume
   // stop ends playback and forgets the episode. It is safe to call with nothing playing.
   function stop() {
     current = null;
+    playing = false;
     player.clear();
     system(null);
+    changed();
   }
 
   // A failed episode either means the session has ended, which /api/me answers with a 401 that
@@ -75,22 +82,40 @@ export function createPlayback({ player, api, view, document = globalThis.docume
 
   player.addEventListener("ps-player-state", (event) => {
     if (!current) return;
-    if (mediaSession) mediaSession.playbackState = event.detail.playing ? "playing" : "paused";
+    playing = event.detail.playing;
+    if (mediaSession) mediaSession.playbackState = playing ? "playing" : "paused";
     if (event.detail.error) failed();
+    changed();
   });
   player.addEventListener("ps-close", stop);
   document.addEventListener("ps-session-expired", () => {
-    const playing = current !== null;
+    const wasPlaying = current !== null;
     stop();
-    if (playing) view.announce("Playback stopped because your session expired.");
+    if (wasPlaying) view.announce("Playback stopped because your session expired.");
   });
 
   return {
     play,
     stop,
+    /** pause and resume act on the episode in the player, where it is. */
+    pause: () => player.pause(),
+    resume: () => player.play(),
     /** The episode in the player, or null. */
     get current() {
       return current;
+    },
+    /** Whether the episode in the player is playing now, rather than paused or stopped. */
+    get playing() {
+      return playing;
+    },
+    /**
+     * onChange calls listener whenever the episode in the player or whether it plays changes, and
+     * returns the function that stops the calls.
+     * @param {() => void} listener
+     */
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
   };
 }

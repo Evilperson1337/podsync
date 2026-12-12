@@ -208,3 +208,46 @@ test("a failure that arrives after the episode was replaced is dropped", async (
   await settle();
   assert.equal(player.problem.children.length, 0);
 });
+
+test("playing reports the player's state, and onChange follows every change", async () => {
+  const { player, audio, playback } = setup();
+  const seen = [];
+  const stopWatching = playback.onChange(() => seen.push([playback.current?.episodeId ?? null, playback.playing]));
+  assert.equal(playback.playing, false);
+
+  await playback.play(NIGHT);
+  assert.equal(playback.playing, true);
+  assert.deepEqual(seen.at(-1), ["e#1?x", true]);
+
+  playback.pause();
+  assert.equal(audio.paused, true);
+  assert.equal(playback.playing, false);
+  assert.deepEqual(seen.at(-1), ["e#1?x", false]);
+
+  await playback.resume();
+  assert.equal(audio.paused, false, "resume carries on with the same episode");
+  assert.deepEqual(playback.current, NIGHT);
+  assert.deepEqual(seen.at(-1), ["e#1?x", true]);
+
+  player.querySelector(".ps-player-toggle").click();
+  assert.deepEqual(seen.at(-1), ["e#1?x", false], "the player's own button is followed too");
+
+  playback.stop();
+  assert.equal(playback.playing, false);
+  assert.deepEqual(seen.at(-1), [null, false]);
+
+  stopWatching();
+  const count = seen.length;
+  await playback.play(DAWN);
+  assert.equal(seen.length, count, "a listener that stopped watching hears nothing");
+});
+
+test("an expired session reports playback as stopped", async () => {
+  const { playback } = setup();
+  await playback.play(NIGHT);
+  const seen = [];
+  playback.onChange(() => seen.push(playback.current));
+  document.dispatchEvent(new CustomEvent("ps-session-expired"));
+  assert.equal(playback.playing, false);
+  assert.deepEqual(seen.at(-1), null);
+});
