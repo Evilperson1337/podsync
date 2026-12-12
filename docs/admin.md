@@ -113,6 +113,10 @@ The **Users** screen appears once sign-in sessions are on. On it, an administrat
 
 The recovery administrator can't be disabled, so one way in always works. Its password can be reset.
 
+#### Your account
+
+The **Account** page of the new interface (`/app/account`) shows who you are signed in as, your role, how you signed in, and when your session ends. **Sign out** stops playback and ends the session. If you signed in with a local account's password, you can change it there: give the current password and a new one of at least 12 characters. The change signs the account out everywhere else and keeps you signed in. Wrong current passwords count like failed sign-ins, so five in 15 minutes lock the account. Changing the recovery administrator's password this way changes the local account only; HTTP Basic sign-in keeps using `admin.password_hash`.
+
 The screen also shows the group mapping from `[access]`, read-only. To change it, edit the deployment configuration.
 
 ### OpenID Connect (Keycloak and others)
@@ -374,6 +378,7 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `POST /api/signature-jobs/{job}/cancel` | Cancel a queued or running job. |
 | `GET /api/v1/session/methods` | Which sign-in methods are on: `{"password": true, "oidc": ...}`. Needs no sign-in. |
 | `GET /api/v1/session` | The browser's session: `user`, `role`, `method` (`password` or `oidc`), `started_at`, `expires_at` (12 hours after sign-in) and `idle_timeout_seconds`. `401` without a session, including for Basic and proxy sign-in. |
+| `POST /api/v1/session/password` | Change your own password: `{"current_password", "new_password"}`. Only for a session started with a local account's password; the account is always the session's. `204`, with a new session cookie: every session of the account ends, this one included, and the browser that asked gets a fresh one. `403` for a wrong current password, which counts against the same sign-in limits (5 wrong passwords lock the account for 15 minutes, for sign-in too); `429` while locked; `422` with field errors (`new_password` shorter than 12 characters); `409` for an identity provider, Basic or proxy sign-in, whose password is managed elsewhere. |
 | `GET /api/v1/users` | Local accounts with role, whether disabled, and which is the recovery administrator. Never includes password hashes. |
 | `POST /api/v1/users` | Add `{"username", "password", "role": "administrator"\|"listener"}`. `201`; `422` with field errors; `409` if the name exists. |
 | `POST /api/v1/users/{name}/disable` | Disable an account and end its sessions. `422` for the recovery administrator. |

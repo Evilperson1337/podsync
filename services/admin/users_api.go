@@ -33,9 +33,11 @@ type accessView struct {
 
 var validUsername = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,64}$`)
 
-// registerUserRoutes adds account management. Like every admin route, it is behind the single
-// administrator check. The group mapping is deployment configuration, so it is read-only here.
+// registerUserRoutes adds account management, and changing your own password. Like every admin
+// route, they are behind the single administrator check. The group mapping is deployment
+// configuration, so it is read-only here.
 func (s *Server) registerUserRoutes(mux *routeMux) {
+	mux.HandleFunc("POST "+passwordPath, s.handleChangeOwnPassword)
 	mux.HandleFunc("GET /api/v1/users", s.handleListUsers)
 	mux.HandleFunc("POST /api/v1/users", s.handleCreateUser)
 	mux.HandleFunc("POST /api/v1/users/{name}/disable", s.handleSetDisabled(true))

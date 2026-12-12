@@ -53,6 +53,9 @@ var (
 const (
 	sessionPath = "/api/v1/session"
 	methodsPath = sessionPath + "/methods"
+	// passwordPath changes the signed-in user's own password. Unlike the paths above it is not
+	// public: it sits behind sign-in and the administrator check like every other admin route.
+	passwordPath = sessionPath + "/password"
 	// loginPage is the browser sign-in page. It and the files it needs are served without sign-in.
 	loginPage = "/login.html"
 )
@@ -171,6 +174,104 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt:          record.ExpiresAt(),
 		IdleTimeoutSeconds: int(session.IdleTimeout.Seconds()),
 	})
+}
+
+type changePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+}
+
+// handleChangeOwnPassword changes the signed-in user's own password. The account is always the
+// caller's: it comes from the session, never from the path or the body. Only a session started
+// with a local password qualifies; any other sign-in has its password managed elsewhere (409).
+//
+// The current password is checked like a sign-in: under the same limits in pkg/loginlimit, shared
+// with sign-in, so wrong guesses here lock the account for sign-in too. A wrong current password is
+// 403, not 401, because the session stays valid. On success every session of the user ends and
+// this browser gets a new one in the same response, so a session token from before the change,
+// this one included, no longer works anywhere.
+func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request) {
+	p := PrincipalFromContext(r.Context())
+	switch p.Method {
+	case authz.MethodPassword:
+	case authz.MethodUnknown:
+		apierror.Write(w, r, apierror.Conflict("this session does not record how you signed in; sign out, sign in with your password, and try again", ""))
+		return
+	default:
+		apierror.Write(w, r, apierror.Conflict("this account's password is managed elsewhere: "+managedBy(p.Method), ""))
+		return
+	}
+	var req changePasswordRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	client := r.RemoteAddr
+	if ip := loginlimit.ClientAddress(r, s.auth.trusted); ip != nil {
+		client = ip.String()
+	}
+	if err := s.auth.limiter.Allow(p.User, client); err != nil {
+		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindRateLimited, Message: err.Error()})
+		return
+	}
+	fields := map[string]string{}
+	if req.CurrentPassword == "" {
+		fields["current_password"] = "enter your current password"
+	}
+	hash, err := HashPassword(req.NewPassword)
+	if err != nil {
+		fields["new_password"] = err.Error()
+	}
+	if len(fields) > 0 {
+		apierror.Write(w, r, apierror.Invalid("the password was not changed", fields))
+		return
+	}
+	s.auth.limiter.RecordAttempt(client)
+
+	user, found, err := s.opts.Users.LocalUser(r.Context(), p.User)
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	// Always run bcrypt, as sign-in does, so the time taken reveals nothing about the account.
+	current := user.PasswordHash
+	if !found {
+		current = dummyHash()
+	}
+	match := bcrypt.CompareHashAndPassword([]byte(current), []byte(req.CurrentPassword)) == nil
+	if !found || user.Disabled || !match {
+		s.auth.limiter.RecordFailure(p.User)
+		log.WithFields(log.Fields{"user": p.User, "client": client}).Warn("password change refused: wrong current password")
+		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindForbidden, Message: "the current password is wrong"})
+		return
+	}
+	s.auth.limiter.RecordSuccess(p.User)
+
+	if err := s.opts.Users.SetPasswordHash(r.Context(), user.Username, hash); err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	if err := s.opts.Users.EndSessions(r.Context(), user.Username); err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	if err := s.opts.Sessions.Start(r.Context(), w, user.Username, user.Role, authz.MethodPassword); err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	log.WithField("user", user.Username).Info("password changed; every other session ended")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// managedBy says where the password of an account signed in by method is changed.
+func managedBy(method authz.Method) string {
+	switch method {
+	case authz.MethodOIDC:
+		return "change it with your identity provider"
+	case authz.MethodProxy:
+		return "change it where your reverse proxy signs you in"
+	default:
+		return "change admin.password_hash in the configuration file"
+	}
 }
 
 var (
