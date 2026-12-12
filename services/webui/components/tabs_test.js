@@ -58,3 +58,31 @@ test("without a valid selection the first tab is selected", () => {
   const el = mount("ps-tabs", { tabs, selected: "missing" });
   assert.equal(selected(el), "General");
 });
+
+test("a vertical set says so and takes Up and Down as well", () => {
+  const el = mount("ps-tabs", { tabs, selected: "general", orientation: "vertical" });
+  const list = el.querySelector("[role=tablist]");
+  assert.equal(list.getAttribute("aria-orientation"), "vertical");
+  press(el.querySelector("[aria-selected=true]"), "ArrowDown");
+  assert.equal(selected(el), "Filters");
+  press(el.querySelector("[aria-selected=true]"), "ArrowUp");
+  assert.equal(selected(el), "General");
+  press(el.querySelector("[aria-selected=true]"), "ArrowRight");
+  assert.equal(selected(el), "Filters");
+  el.orientation = "horizontal";
+  assert.equal(list.getAttribute("aria-orientation"), "horizontal");
+  press(el.querySelector("[aria-selected=true]"), "ArrowDown");
+  assert.equal(selected(el), "Filters", "a horizontal set leaves Up and Down to the page");
+});
+
+test("a tab that needs attention is marked and says so, and the mark goes when it is fixed", () => {
+  const el = mount("ps-tabs", { tabs, selected: "general", invalid: ["storage"] });
+  const tab = el.querySelectorAll("[role=tab]")[2];
+  assert.equal(tab.textContent, "Storage!, needs attention");
+  assert.equal(tab.querySelector(".ps-tab-mark [aria-hidden]").textContent, "!");
+  assert.equal(el.querySelectorAll("[role=tab]")[0].textContent, "General");
+  const panel = el.panel("storage");
+  el.invalid = [];
+  assert.equal(tab.textContent, "Storage");
+  assert.equal(el.panel("storage"), panel, "marking does not rebuild the panels");
+});
