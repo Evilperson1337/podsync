@@ -17,8 +17,8 @@ var _ session.Store = (*Store)(nil)
 // CreateSession stores a new session under the hash of its token.
 func (s *Store) CreateSession(ctx context.Context, tokenHash string, record session.Record) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO sessions (token_hash, username, role, audience, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		tokenHash, record.User, string(record.Role), string(record.Audience),
+		`INSERT INTO sessions (token_hash, username, role, audience, method, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		tokenHash, record.User, string(record.Role), string(record.Audience), string(record.Method),
 		record.CreatedAt.UTC().Format(time.RFC3339Nano), record.LastSeenAt.UTC().Format(time.RFC3339Nano))
 	return errors.Wrap(err, "create session")
 }
@@ -27,19 +27,19 @@ func (s *Store) CreateSession(ctx context.Context, tokenHash string, record sess
 func (s *Store) Session(ctx context.Context, tokenHash string) (session.Record, bool, error) {
 	var (
 		record                session.Record
-		role, audience        string
+		role, audience, how   string
 		createdAt, lastSeenAt string
 	)
 	err := s.db.QueryRowContext(ctx,
-		`SELECT username, role, audience, created_at, last_seen_at FROM sessions WHERE token_hash = ?`, tokenHash).
-		Scan(&record.User, &role, &audience, &createdAt, &lastSeenAt)
+		`SELECT username, role, audience, method, created_at, last_seen_at FROM sessions WHERE token_hash = ?`, tokenHash).
+		Scan(&record.User, &role, &audience, &how, &createdAt, &lastSeenAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return session.Record{}, false, nil
 	}
 	if err != nil {
 		return session.Record{}, false, errors.Wrap(err, "read session")
 	}
-	record.Role, record.Audience = authz.Role(role), session.Audience(audience)
+	record.Role, record.Audience, record.Method = authz.Role(role), session.Audience(audience), authz.Method(how)
 	if record.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt); err != nil {
 		return session.Record{}, false, errors.Wrap(err, "read session start")
 	}

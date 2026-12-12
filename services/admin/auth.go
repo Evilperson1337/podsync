@@ -83,14 +83,17 @@ func (a *authenticator) wrap(next http.Handler) http.Handler {
 			return
 		}
 		var (
-			user string
-			ok   bool
+			user   string
+			ok     bool
+			method authz.Method
 		)
 		switch a.mode {
 		case AuthProxy:
 			user, ok = a.proxyUser(w, r)
+			method = authz.MethodProxy
 		case AuthPassword:
 			user, ok = a.passwordUser(w, r)
+			method = authz.MethodBasic
 		default:
 			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindInternal, Message: "admin authentication is not configured"})
 			return
@@ -99,7 +102,7 @@ func (a *authenticator) wrap(next http.Handler) http.Handler {
 			return
 		}
 		// The reverse proxy and the Basic password both stand for the administrator.
-		next.ServeHTTP(w, withPrincipal(r, authz.Principal{User: user, Role: authz.RoleAdministrator, Authenticated: true}))
+		next.ServeHTTP(w, withPrincipal(r, authz.Principal{User: user, Role: authz.RoleAdministrator, Authenticated: true, Method: method}))
 	})
 }
 

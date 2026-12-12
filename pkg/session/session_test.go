@@ -58,7 +58,7 @@ func newTestManager(store Store, audience Audience) (*Manager, *clock) {
 func signIn(t *testing.T, m *Manager, role authz.Role) *http.Cookie {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	require.NoError(t, m.Start(context.Background(), rec, "ada", role))
+	require.NoError(t, m.Start(context.Background(), rec, "ada", role, authz.MethodPassword))
 	cookies := rec.Result().Cookies()
 	require.Len(t, cookies, 1)
 	return cookies[0]
@@ -104,7 +104,26 @@ func TestValidSessionIsThePrincipal(t *testing.T) {
 
 	p, err := m.Principal(context.Background(), requestWith(cookie))
 	require.NoError(t, err)
-	assert.Equal(t, authz.Principal{User: "ada", Role: authz.RoleListener, Authenticated: true}, p)
+	assert.Equal(t, authz.Principal{User: "ada", Role: authz.RoleListener, Authenticated: true, Method: authz.MethodPassword}, p)
+}
+
+func TestCurrentGivesTheSessionTimes(t *testing.T) {
+	m, c := newTestManager(newMemoryStore(), AudienceAdmin)
+	started := c.t
+	cookie := signIn(t, m, authz.RoleAdministrator)
+	c.t = c.t.Add(5 * time.Minute)
+
+	record, found, err := m.Current(context.Background(), requestWith(cookie))
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, authz.MethodPassword, record.Method)
+	assert.Equal(t, started, record.CreatedAt)
+	assert.Equal(t, c.t, record.LastSeenAt, "a use after the touch interval is recorded")
+	assert.Equal(t, started.Add(AbsoluteTimeout), record.ExpiresAt())
+
+	_, found, err = m.Current(context.Background(), requestWith(&http.Cookie{Name: m.CookieName(), Value: "forged"}))
+	require.NoError(t, err)
+	assert.False(t, found)
 }
 
 func TestIdleSessionExpiresAndCannotWrite(t *testing.T) {

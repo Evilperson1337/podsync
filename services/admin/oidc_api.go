@@ -67,7 +67,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindForbidden, Message: "this account is not in an administrator group"})
 		return
 	}
-	if err := s.opts.Sessions.Start(r.Context(), w, identity.Username, role); err != nil {
+	if err := s.opts.Sessions.Start(r.Context(), w, identity.Username, role, authz.MethodOIDC); err != nil {
 		apierror.Write(w, r, err)
 		return
 	}

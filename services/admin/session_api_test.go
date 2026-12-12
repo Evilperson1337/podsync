@@ -8,11 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/mxpv/podsync/pkg/authz"
 	"github.com/mxpv/podsync/pkg/configschema"
 	"github.com/mxpv/podsync/pkg/db"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
@@ -175,4 +177,58 @@ func TestNoSessionSignInWithoutAStore(t *testing.T) {
 	rec := serve(srv, req)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"session_login":false`)
+}
+
+// startSession signs username in directly, as the identity provider or an older Podsync would.
+func startSession(t *testing.T, srv *Server, username string, method authz.Method) *http.Cookie {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	require.NoError(t, srv.opts.Sessions.Start(context.Background(), rec, username, authz.RoleAdministrator, method))
+	return rec.Result().Cookies()[0]
+}
+
+func passwordSession(t *testing.T, srv *Server) *http.Cookie {
+	t.Helper()
+	_, cookie := signInAs(t, srv, "ada", "s3cret")
+	require.NotNil(t, cookie)
+	return cookie
+}
+
+func TestSessionReportsHowAndUntilWhen(t *testing.T) {
+	srv, _ := newSessionServer(t)
+	before := time.Now().UTC().Add(-time.Second)
+	cookie := passwordSession(t, srv)
+
+	req := httptest.NewRequest(http.MethodGet, "http://admin.example.com"+sessionPath, nil)
+	req.AddCookie(cookie)
+	rec := serve(srv, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var body currentSession
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.Equal(t, "ada", body.User)
+	assert.Equal(t, authz.RoleAdministrator, body.Role)
+	assert.Equal(t, authz.MethodPassword, body.Method)
+	assert.True(t, body.StartedAt.After(before))
+	assert.Equal(t, body.StartedAt.Add(session.AbsoluteTimeout), body.ExpiresAt)
+	assert.Equal(t, 1800, body.IdleTimeoutSeconds)
+}
+
+func TestMeReportsHowTheRequestSignedIn(t *testing.T) {
+	srv, _ := newSessionServer(t)
+	me := func(prepare func(*http.Request)) string {
+		req := httptest.NewRequest(http.MethodGet, "http://admin.example.com/api/me", nil)
+		prepare(req)
+		rec := serve(srv, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var body struct {
+			AuthMethod string `json:"auth_method"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		return body.AuthMethod
+	}
+	cookie := passwordSession(t, srv)
+	oidc := startSession(t, srv, "sso-user", authz.MethodOIDC)
+	assert.Equal(t, "password", me(func(r *http.Request) { r.AddCookie(cookie) }))
+	assert.Equal(t, "oidc", me(func(r *http.Request) { r.AddCookie(oidc) }))
+	assert.Equal(t, "basic", me(func(r *http.Request) { r.SetBasicAuth("admin", "basic-pw") }))
 }

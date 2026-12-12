@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
@@ -14,6 +15,7 @@ import (
 	"github.com/mxpv/podsync/pkg/apierror"
 	"github.com/mxpv/podsync/pkg/authz"
 	"github.com/mxpv/podsync/pkg/loginlimit"
+	"github.com/mxpv/podsync/pkg/session"
 )
 
 // LocalUser is a local account.
@@ -66,6 +68,16 @@ type loginRequest struct {
 type sessionResponse struct {
 	User string     `json:"user"`
 	Role authz.Role `json:"role"`
+}
+
+// currentSession is GET /api/v1/session: who, how they signed in, and when the session ends. It
+// ends IdleTimeoutSeconds after its last use, and at ExpiresAt however active it is.
+type currentSession struct {
+	sessionResponse
+	Method             authz.Method `json:"method"`
+	StartedAt          time.Time    `json:"started_at"`
+	ExpiresAt          time.Time    `json:"expires_at"`
+	IdleTimeoutSeconds int          `json:"idle_timeout_seconds"`
 }
 
 // sessionRoutes serves sign-in, sign-out, and the current session. They sit outside the Basic and
@@ -126,7 +138,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindForbidden, Message: "this account cannot use the admin interface"})
 		return
 	}
-	if err := s.opts.Sessions.Start(r.Context(), w, user.Username, user.Role); err != nil {
+	if err := s.opts.Sessions.Start(r.Context(), w, user.Username, user.Role, authz.MethodPassword); err != nil {
 		apierror.Write(w, r, err)
 		return
 	}
@@ -143,16 +155,22 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
-	p, err := s.opts.Sessions.Principal(r.Context(), r)
+	record, found, err := s.opts.Sessions.Current(r.Context(), r)
 	if err != nil {
 		apierror.Write(w, r, err)
 		return
 	}
-	if !p.Authenticated {
+	if !found {
 		apierror.Write(w, r, authz.ErrUnauthenticated)
 		return
 	}
-	writeJSON(w, sessionResponse{User: p.User, Role: p.Role})
+	writeJSON(w, currentSession{
+		sessionResponse:    sessionResponse{User: record.User, Role: record.Role},
+		Method:             record.Method,
+		StartedAt:          record.CreatedAt,
+		ExpiresAt:          record.ExpiresAt(),
+		IdleTimeoutSeconds: int(session.IdleTimeout.Seconds()),
+	})
 }
 
 var (

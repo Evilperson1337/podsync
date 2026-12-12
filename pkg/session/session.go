@@ -46,6 +46,7 @@ type Record struct {
 	User       string
 	Role       authz.Role
 	Audience   Audience
+	Method     authz.Method // how the user signed in: authz.MethodPassword or authz.MethodOIDC
 	CreatedAt  time.Time
 	LastSeenAt time.Time
 }
@@ -76,14 +77,15 @@ func (m *Manager) CookieName() string {
 	return "__Host-podsync-" + string(m.audience)
 }
 
-// Start signs user in with role: it stores a new session and sets its cookie.
-func (m *Manager) Start(ctx context.Context, w http.ResponseWriter, user string, role authz.Role) error {
+// Start signs user in with role: it stores a new session, remembering how they signed in, and sets
+// its cookie.
+func (m *Manager) Start(ctx context.Context, w http.ResponseWriter, user string, role authz.Role, method authz.Method) error {
 	token, err := newToken()
 	if err != nil {
 		return err
 	}
 	now := m.now().UTC()
-	record := Record{User: user, Role: role, Audience: m.audience, CreatedAt: now, LastSeenAt: now}
+	record := Record{User: user, Role: role, Audience: m.audience, Method: method, CreatedAt: now, LastSeenAt: now}
 	if err := m.store.CreateSession(ctx, hashToken(token), record); err != nil {
 		return errors.Wrap(err, "store session")
 	}
@@ -95,32 +97,46 @@ func (m *Manager) Start(ctx context.Context, w http.ResponseWriter, user string,
 // tampered token, a session for the other audience, or an expired session is anonymous. An expired
 // session is deleted. Anonymous callers cannot write: authz.Authorize refuses them with 401.
 func (m *Manager) Principal(ctx context.Context, r *http.Request) (authz.Principal, error) {
+	record, found, err := m.Current(ctx, r)
+	if err != nil || !found {
+		return authz.Anonymous, err
+	}
+	return authz.Principal{User: record.User, Role: record.Role, Authenticated: true, Method: record.Method}, nil
+}
+
+// Current returns the request's live session, and whether there is one, under the same rules as
+// Principal.
+func (m *Manager) Current(ctx context.Context, r *http.Request) (Record, bool, error) {
 	cookie, err := r.Cookie(m.CookieName())
 	if err != nil || cookie.Value == "" {
-		return authz.Anonymous, nil
+		return Record{}, false, nil
 	}
 	hash := hashToken(cookie.Value)
 	record, found, err := m.store.Session(ctx, hash)
 	if err != nil {
-		return authz.Anonymous, errors.Wrap(err, "read session")
+		return Record{}, false, errors.Wrap(err, "read session")
 	}
 	if !found || record.Audience != m.audience {
-		return authz.Anonymous, nil
+		return Record{}, false, nil
 	}
 	now := m.now().UTC()
 	if now.Sub(record.LastSeenAt) >= IdleTimeout || now.Sub(record.CreatedAt) >= AbsoluteTimeout {
 		if err := m.store.DeleteSession(ctx, hash); err != nil {
-			return authz.Anonymous, errors.Wrap(err, "delete expired session")
+			return Record{}, false, errors.Wrap(err, "delete expired session")
 		}
-		return authz.Anonymous, nil
+		return Record{}, false, nil
 	}
 	if now.Sub(record.LastSeenAt) >= touchInterval {
 		if err := m.store.TouchSession(ctx, hash, now); err != nil {
-			return authz.Anonymous, errors.Wrap(err, "record session use")
+			return Record{}, false, errors.Wrap(err, "record session use")
 		}
+		record.LastSeenAt = now
 	}
-	return authz.Principal{User: record.User, Role: record.Role, Authenticated: true}, nil
+	return record, true, nil
 }
+
+// ExpiresAt is when the session ends however active it is.
+func (r Record) ExpiresAt() time.Time { return r.CreatedAt.Add(AbsoluteTimeout) }
 
 // End signs the request out: it deletes the stored session and clears the cookie.
 func (m *Manager) End(ctx context.Context, w http.ResponseWriter, r *http.Request) error {

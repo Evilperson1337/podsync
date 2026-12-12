@@ -48,7 +48,7 @@ func fullServer(t *testing.T, signatures SignatureJobs) (*Server, func(authz.Rol
 	require.NoError(t, err)
 	signIn := func(role authz.Role) *http.Cookie {
 		rec := httptest.NewRecorder()
-		require.NoError(t, sessions.Start(ctx, rec, "someone-"+string(role), role))
+		require.NoError(t, sessions.Start(ctx, rec, "someone-"+string(role), role, authz.MethodPassword))
 		return rec.Result().Cookies()[0]
 	}
 	return srv, signIn

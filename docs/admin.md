@@ -349,7 +349,7 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 
 | Endpoint | Description |
 | --- | --- |
-| `GET /api/me` | The signed-in user, their role, the auth mode and the Podsync version. |
+| `GET /api/me` | The signed-in user, their role, the auth mode and the Podsync version. `auth_method` says how this request signed in: `password` or `oidc` (a session), `basic` or `proxy`, or empty for a session started before Podsync recorded it. |
 | `GET /api/status` | Every configured feed with schedule, next run, last success/failure, episode counts by state, Audiobookshelf link count and skipped Premium episodes, plus the Rumble session status. |
 | `GET /api/v1/library` | Every configured feed as the Library shows it: `id`, `title` (the configured title, else the source's, else the ID), `author`, `category`, `url`, `provider` (`youtube`, `vimeo`, `soundcloud`, `twitch` or `rumble`; absent when the URL is not recognised), `format`, `schedule`, `next_run`, `last_success_at`, `last_failure_at`, `last_failure` (URLs in it lose their query, which can hold an API key), `episodes` (counts by state), `artwork_url` when the feed has artwork, `rss_url`, the feed's public RSS address under `server.hostname`, `audiobookshelf` (`directory` and `linked`, the episodes hardlinked there) when the feed exports to Audiobookshelf, and `premium_skipped`, the episodes waiting on an entitled Rumble session. |
 | `GET /api/v1/feeds/{id}/artwork` | The feed's artwork: the configured `cover_art`, else the image the source reported at the last update. The admin server fetches it (JPEG, PNG, GIF or WebP, at most 5 MB, read from the bytes, never SVG) and keeps a copy in memory for a day, because the interface loads images only from its own origin. It never connects to link-local, multicast or unspecified addresses. `404` when the feed has no artwork, `503` when the source could not be fetched (asked again after 10 minutes). |
@@ -373,6 +373,7 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `GET /api/signature-jobs/{job}` | One job with its state, progress and per-episode results (matches in seconds). |
 | `POST /api/signature-jobs/{job}/cancel` | Cancel a queued or running job. |
 | `GET /api/v1/session/methods` | Which sign-in methods are on: `{"password": true, "oidc": ...}`. Needs no sign-in. |
+| `GET /api/v1/session` | The browser's session: `user`, `role`, `method` (`password` or `oidc`), `started_at`, `expires_at` (12 hours after sign-in) and `idle_timeout_seconds`. `401` without a session, including for Basic and proxy sign-in. |
 | `GET /api/v1/users` | Local accounts with role, whether disabled, and which is the recovery administrator. Never includes password hashes. |
 | `POST /api/v1/users` | Add `{"username", "password", "role": "administrator"\|"listener"}`. `201`; `422` with field errors; `409` if the name exists. |
 | `POST /api/v1/users/{name}/disable` | Disable an account and end its sessions. `422` for the recovery administrator. |

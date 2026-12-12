@@ -17,11 +17,29 @@ const (
 	RoleAdministrator Role = "administrator"
 )
 
+// Method is how a principal proved who they are. It decides nothing about access; the Account
+// page shows it, and only a session started with a local password can change that password.
+type Method string
+
+const (
+	// MethodUnknown is an anonymous caller, or a session stored before sessions recorded a method.
+	MethodUnknown Method = ""
+	// MethodPassword is a session started by signing in with a local account's password.
+	MethodPassword Method = "password"
+	// MethodOIDC is a session started through the identity provider.
+	MethodOIDC Method = "oidc"
+	// MethodBasic is HTTP Basic credentials sent with every request.
+	MethodBasic Method = "basic"
+	// MethodProxy is a user header set by a trusted reverse proxy.
+	MethodProxy Method = "proxy"
+)
+
 // Principal is who is making a request. The zero value is an anonymous caller.
 type Principal struct {
 	User          string
 	Role          Role
 	Authenticated bool
+	Method        Method
 }
 
 // Anonymous is a caller who has not signed in.
