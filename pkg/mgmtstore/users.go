@@ -21,38 +21,73 @@ type User struct {
 	Disabled     bool
 }
 
-// EnsureRecoveryAdmin creates the recovery administrator if there is none yet, and reports whether
-// it did. It never replaces an existing recovery account, so running it on every start is safe.
-// passwordHash must already be hashed; this store never sees plain passwords.
-func (s *Store) EnsureRecoveryAdmin(ctx context.Context, username, passwordHash string) (bool, error) {
+// RecoveryOutcome says what EnsureRecoveryAdmin did.
+type RecoveryOutcome int
+
+const (
+	// RecoveryUnchanged: the account already matched, or its password no longer comes from the
+	// configuration.
+	RecoveryUnchanged RecoveryOutcome = iota
+	// RecoveryCreated: there was no recovery administrator, and now there is.
+	RecoveryCreated
+	// RecoveryPasswordUpdated: the account took the new configured hash, and its sessions ended.
+	RecoveryPasswordUpdated
+)
+
+// EnsureRecoveryAdmin makes the recovery administrator match admin.password_hash, and runs on every
+// start. With no recovery account it creates one. While the account's password still comes from the
+// configuration, a different passwordHash replaces it and ends the account's sessions, so the old
+// password stops working everywhere. After the first SetPasswordHash on the account, the
+// configuration no longer changes it. It never renames the account. passwordHash must already be
+// hashed; this store never sees plain passwords.
+func (s *Store) EnsureRecoveryAdmin(ctx context.Context, username, passwordHash string) (RecoveryOutcome, error) {
 	username = strings.TrimSpace(username)
 	if username == "" {
-		return false, errors.New("the recovery administrator needs a username")
+		return RecoveryUnchanged, errors.New("the recovery administrator needs a username")
 	}
 	if passwordHash == "" {
-		return false, errors.New("the recovery administrator needs a password hash")
+		return RecoveryUnchanged, errors.New("the recovery administrator needs a password hash")
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, errors.Wrap(err, "begin recovery administrator")
+		return RecoveryUnchanged, errors.Wrap(err, "begin recovery administrator")
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var existing int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE recovery = 1`).Scan(&existing); err != nil {
-		return false, errors.Wrap(err, "look for a recovery administrator")
-	}
-	if existing > 0 {
-		return false, nil
-	}
+	var (
+		existing, currentHash string
+		fromConfig            int
+	)
+	err = tx.QueryRowContext(ctx, `SELECT username, password_hash, password_from_config FROM users WHERE recovery = 1`).
+		Scan(&existing, &currentHash, &fromConfig)
 	now := s.timestamp()
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO users (username, password_hash, role, recovery, created_at, updated_at) VALUES (?, ?, 'administrator', 1, ?, ?)`,
-		username, passwordHash, now, now); err != nil {
-		return false, errors.Wrap(err, "create the recovery administrator")
+	var outcome RecoveryOutcome
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO users (username, password_hash, role, recovery, password_from_config, created_at, updated_at) VALUES (?, ?, 'administrator', 1, 1, ?, ?)`,
+			username, passwordHash, now, now); err != nil {
+			return RecoveryUnchanged, errors.Wrap(err, "create the recovery administrator")
+		}
+		outcome = RecoveryCreated
+	case err != nil:
+		return RecoveryUnchanged, errors.Wrap(err, "look for a recovery administrator")
+	case fromConfig == 1 && currentHash != passwordHash:
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, updated_at = ? WHERE recovery = 1`, passwordHash, now); err != nil {
+			return RecoveryUnchanged, errors.Wrap(err, "update the recovery administrator's password")
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE username = ?`, existing); err != nil {
+			return RecoveryUnchanged, errors.Wrap(err, "end the recovery administrator's sessions")
+		}
+		outcome = RecoveryPasswordUpdated
+	default:
+		return RecoveryUnchanged, nil
 	}
-	return true, errors.Wrap(tx.Commit(), "commit recovery administrator")
+	if err := tx.Commit(); err != nil {
+		return RecoveryUnchanged, errors.Wrap(err, "commit recovery administrator")
+	}
+	return outcome, nil
 }
 
 // UserByName returns the local account with that username.
@@ -148,12 +183,13 @@ func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
 	return users, errors.Wrap(rows.Err(), "list users")
 }
 
-// SetPasswordHash replaces a local account's password. passwordHash must already be hashed.
+// SetPasswordHash replaces a local account's password. passwordHash must already be hashed. On the
+// recovery administrator it also ends following admin.password_hash, so a later start keeps it.
 func (s *Store) SetPasswordHash(ctx context.Context, username, passwordHash string) error {
 	if passwordHash == "" {
 		return errors.New("a password hash is required")
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, updated_at = ? WHERE username = ?`, passwordHash, s.timestamp(), username)
+	result, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, password_from_config = 0, updated_at = ? WHERE username = ?`, passwordHash, s.timestamp(), username)
 	if err != nil {
 		return errors.Wrapf(err, "update password of %s", username)
 	}
