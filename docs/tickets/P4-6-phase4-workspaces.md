@@ -2,8 +2,8 @@
 id: P4-6
 title: Build phase 4 workspaces against the real API
 phase: 4
-status: open
-assignee: unassigned
+status: closed
+assignee: josh
 depends_on: P4-3, P4-4, P4-5, P4-6a, P4-6b, P4-6c, P4-6d, P4-6e, P4-6f, P4-6g
 source: docs/wayfinder/PLAN.md, Phase 4, work package 4.6
 ---
@@ -44,3 +44,7 @@ Every workspace ticket meets all of these before its old screen is removed.
 ## Open item: listener variants
 
 The handoff shows a listener version of Library, Podcast details, Episode details and Onboarding. The listener server and listener sign-in come in phase 6, and the new interface is mounted on the admin server only. These tickets build the administrator version and keep role-based navigation. The listener versions, with their `/api/v1/me/...` data and a listener media route, are finished when the listener server mounts the interface.
+
+## Result
+
+All seven workspace tickets, P4-6a to P4-6g, are closed, and the old Overview and Feeds tabs are gone from the current interface (P4-6g). Shared states was built by P4-3. The listener variants wait for the listener server (see the open item above).
