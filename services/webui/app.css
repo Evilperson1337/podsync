@@ -184,10 +184,10 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-add-feed-file summary { color: var(--accent); cursor: pointer; }
 .ps-add-feed-file pre { overflow: auto; max-height: 24rem; margin: var(--space-2) 0 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font-size: 13px; }
 .ps-add-feed-issues:empty, .ps-add-feed-conflict:empty, .ps-add-feed-compare:empty, .ps-add-feed-save-result:empty { display: none; }
-.ps-add-feed-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-4); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); }
-.ps-add-feed-comparison > .ps-state-actions { grid-column: 1 / -1; }
-.ps-add-feed-side h3 { margin: 0 0 var(--space-2); font-size: 15px; }
-.ps-add-feed-side ul { margin: 0; padding-left: var(--space-4); overflow-wrap: anywhere; }
+.ps-config-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-4); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); }
+.ps-config-comparison > .ps-state-actions { grid-column: 1 / -1; }
+.ps-config-side h3 { margin: 0 0 var(--space-2); font-size: 15px; }
+.ps-config-side ul { margin: 0; padding-left: var(--space-4); overflow-wrap: anywhere; }
 .ps-add-feed-warning { color: var(--warning); }
 .ps-add-feed-done { color: var(--success); }
 .ps-add-feed-update { display: grid; gap: var(--space-2); }

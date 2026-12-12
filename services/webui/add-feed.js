@@ -20,6 +20,8 @@ import "./components/progress.js";
 import "./components/steps.js";
 import { formValues } from "./components/revision-form.js";
 import { fromOutcome, stateOf } from "./states.js";
+import { CONFIG_PATH, VALIDATE_PATH, comparison, conflictState, latestConfiguration, loadConfiguration, saveFailure, short } from "./config-file.js";
+import { drawField, showError } from "./feed-fields.js";
 import { ADMINISTRATOR, href } from "./routes.js";
 import { STEPS, next, previous, reachable, readStep, stepIndex, stepOf, stepSearch } from "./add-feed-steps.js";
 import {
@@ -40,10 +42,6 @@ import {
   withFeed,
 } from "./feed-form.js";
 import { providerLabel } from "./library.js";
-
-const CONFIG_PATH = "/api/config";
-const SCHEMA_PATH = "/api/schema";
-const VALIDATE_PATH = "/api/config/validate";
 
 // What each step's section says. Processing is outside the form: it follows the save.
 const COPY = {
@@ -68,8 +66,6 @@ const ROWS = [
   ["filters.min_age", "filters.max_age"],
 ];
 
-// A revision is a content hash; its first characters are enough to tell two apart.
-const short = (revision) => String(revision ?? "").slice(0, 12);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const stable = (values) => JSON.stringify(Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1)));
 
@@ -213,26 +209,18 @@ export function mountAddFeed(ctx) {
 
   async function load() {
     states.render(stateOf("loading"), { host: status });
-    const [schema, config] = await Promise.all([api.request(SCHEMA_PATH), api.request(CONFIG_PATH)]);
+    const loadedNow = await loadConfiguration(api, "feeds cannot be added here");
     if (!mounted) return;
-    for (const outcome of [schema, config]) {
-      if (outcome.status === 401) return; // the shell ends the session
-      let state;
-      if (outcome.status === 0) state = stateOf("failure", { message: "Podsync could not be reached.", retryable: true });
-      else if (outcome === config && outcome.status === 404) {
-        state = stateOf("failure", { message: "This server does not let the interface change its configuration, so feeds cannot be added here." });
-      } else state = fromOutcome(outcome);
-      if (state) {
-        states.render(state, { host: status, onAction: (action) => action === "retry" && load() });
-        return;
-      }
+    if ("state" in loadedNow) {
+      if (loadedNow.state) states.render(loadedNow.state, { host: status, onAction: (action) => action === "retry" && load() });
+      return;
     }
-    const built = fieldsFor(schema.body);
+    const built = fieldsFor(loadedNow.schema);
     if (built.length === 0) {
       states.render(stateOf("failure", { message: "This server does not describe its feed options, so feeds cannot be added here." }), { host: status });
       return;
     }
-    await build(built, config.body);
+    await build(built, loadedNow.snapshot);
   }
 
   async function build(built, snapshot) {
@@ -321,45 +309,9 @@ export function mountAddFeed(ctx) {
   }
 
   function fieldNode(field) {
-    const id = `af-${field.name.replace(/[^A-Za-z0-9]/g, "-")}`;
-    const help = field.help ? h("p", { class: "ps-field-help", id: `${id}-help` }, field.help) : null;
-    const error = h("p", { class: "ps-field-error", id: `${id}-error`, hidden: true });
-    let control;
-    if (field.control === "checkbox") {
-      control = h("input", { type: "checkbox", id, name: field.name });
-    } else if (field.control === "select") {
-      control = h(
-        "select",
-        { id, name: field.name },
-        field.options.map(([value, label]) => h("option", { value }, label)),
-      );
-      control.value = field.options[0][0];
-    } else if (field.control === "textarea") {
-      control = h("textarea", { id, name: field.name, rows: "3", placeholder: field.placeholder });
-    } else {
-      control = h("input", {
-        type: field.control === "url" ? "url" : "text",
-        id,
-        name: field.name,
-        inputmode: field.control === "integer" ? "numeric" : field.control === "url" ? "url" : null,
-        autocomplete: "off",
-        spellcheck: "false",
-        placeholder: field.placeholder,
-      });
-    }
-    describe(control, help, null);
-    const wrap =
-      field.control === "checkbox"
-        ? h("div", { class: "ps-field ps-field-check", "data-field": field.name }, h("label", { for: id }, control, h("span", {}, field.label)), help, error)
-        : h("div", { class: "ps-field", "data-field": field.name }, h("label", { for: id }, field.label), control, help, error);
-    controls.set(field.name, { wrap, control, error, help });
-    return wrap;
-  }
-
-  function describe(control, help, error) {
-    const ids = [help?.id, control.getAttribute("name") === "url" ? checkLine.id : null, error?.id].filter(Boolean);
-    if (ids.length) control.setAttribute("aria-describedby", ids.join(" "));
-    else control.removeAttribute("aria-describedby");
+    const entry = drawField(field, { id: `af-${field.name.replace(/[^A-Za-z0-9]/g, "-")}`, notes: field.name === "url" ? [checkLine.id] : [] });
+    controls.set(field.name, entry);
+    return entry.wrap;
   }
 
   // --- Reacting to input. ---
@@ -461,15 +413,7 @@ export function mountAddFeed(ctx) {
   }
 
   function drawErrors() {
-    for (const [name, { wrap, control, error, help }] of controls) {
-      const message = errors[name] ?? "";
-      error.textContent = message;
-      error.hidden = !message;
-      if (message) control.setAttribute("aria-invalid", "true");
-      else control.removeAttribute("aria-invalid");
-      describe(control, help, message ? error : null);
-      if (message) wrap.closest("details")?.setAttribute("open", "");
-    }
+    for (const [name, entry] of controls) showError(entry, errors[name] ?? "");
     drawStepList();
   }
 
@@ -678,14 +622,7 @@ export function mountAddFeed(ctx) {
       return;
     }
     if (outcome.status === 409) return conflicted(outcome);
-    const intact = "Nothing was saved, and the new feed is still here.";
-    let state;
-    if (outcome.status === 0) state = stateOf("failure", { message: "Podsync could not be reached.", intact, retryable: true });
-    else {
-      state = fromOutcome(outcome);
-      // A save names the revision it builds on, so sending it again cannot overwrite anything.
-      if (state?.kind === "failure") state = stateOf("failure", { message: state.message, correlationId: state.correlationId || undefined, intact, retryable: true });
-    }
+    const state = saveFailure(outcome, "Nothing was saved, and the new feed is still here.");
     if (state) states.render(state, { host: saveResult, onAction: (action) => action === "retry" && save() });
   }
 
@@ -707,21 +644,18 @@ export function mountAddFeed(ctx) {
   // new feed stays, and Compare offers to add it to the newer file.
   function conflicted(outcome) {
     conflict = true;
-    const state = fromOutcome(outcome, { baseRevision: revisions.baseRevision });
-    const drawn = state.kind === "conflict" ? stateOf("conflict", { serverRevision: short(state.serverRevision) || "unknown", baseRevision: short(state.baseRevision) }) : state;
-    states.render(drawn, { host: conflictHost, onAction: (action) => action === "review" && compare() });
+    states.render(conflictState(outcome, revisions.baseRevision), { host: conflictHost, onAction: (action) => action === "review" && compare() });
   }
 
   async function compare() {
     states.render(stateOf("loading"), { host: compareHost });
-    const outcome = await api.request(CONFIG_PATH);
-    if (!mounted || outcome.status === 401) return;
-    const state = outcome.status === 0 ? stateOf("failure", { message: "Podsync could not be reached.", retryable: true }) : fromOutcome(outcome);
-    if (state) {
-      states.render(state, { host: compareHost, onAction: (action) => action === "retry" && compare() });
+    const answer = await latestConfiguration(api);
+    if (!mounted) return;
+    if ("state" in answer) {
+      if (answer.state) states.render(answer.state, { host: compareHost, onAction: (action) => action === "retry" && compare() });
       return;
     }
-    const latest = outcome.body ?? {};
+    const latest = answer.snapshot;
     const before = new Set(loaded.existing.map((feed) => feed.id));
     const now = existingFeeds(latest.document);
     const added = now.filter((feed) => !before.has(feed.id)).map((feed) => feed.id);
@@ -730,21 +664,20 @@ export function mountAddFeed(ctx) {
     const current = values();
     const takenId = now.find((feed) => feed.id.toLowerCase() === id.toLowerCase())?.id;
     const takenSource = sourceUser(current, { existing: now });
-    const column = (title, ...lines) => h("div", { class: "ps-add-feed-side" }, h("h3", {}, title), h("ul", {}, lines.filter(Boolean).map((line) => h("li", {}, line))));
     compareHost.replaceChildren(
-      h(
-        "section",
-        { class: "ps-add-feed-comparison", "aria-label": "Your draft and the newer configuration" },
-        column(`Your draft, not saved (based on revision ${short(revisions.baseRevision)})`, `New feed ${id}`, `Source ${current.url.trim()}`),
-        column(
-          `On the server now (revision ${short(latest.version)})`,
-          plural(now.length, "feed"),
-          added.length ? `Added since: ${added.join(", ")}` : "No feeds added since",
-          removed.length ? `Removed since: ${removed.join(", ")}` : "No feeds removed since",
-          takenId ? `The feed ID ${id} is now taken by "${takenId}"` : `The feed ID ${id} is still free`,
-          takenSource ? `The feed "${takenSource}" now uses the same source` : "",
-        ),
-        h("div", { class: "ps-state-actions" }, h("button", { type: "button", class: "ps-primary", onclick: () => rebase(latest) }, "Add my feed to the newer version")),
+      comparison(
+        { title: `Your draft, not saved (based on revision ${short(revisions.baseRevision)})`, lines: [`New feed ${id}`, `Source ${current.url.trim()}`] },
+        {
+          title: `On the server now (revision ${short(latest.version)})`,
+          lines: [
+            plural(now.length, "feed"),
+            added.length ? `Added since: ${added.join(", ")}` : "No feeds added since",
+            removed.length ? `Removed since: ${removed.join(", ")}` : "No feeds removed since",
+            takenId ? `The feed ID ${id} is now taken by "${takenId}"` : `The feed ID ${id} is still free`,
+            takenSource ? `The feed "${takenSource}" now uses the same source` : "",
+          ],
+        },
+        { label: "Add my feed to the newer version", onClick: () => rebase(latest) },
       ),
     );
   }

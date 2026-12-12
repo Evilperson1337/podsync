@@ -508,7 +508,7 @@ test("a conflict (409) overwrites nothing; Compare labels both sides and the fee
 
   button(state, "Compare revisions").click();
   await settle();
-  const comparison = page.querySelector(".ps-add-feed-comparison");
+  const comparison = page.querySelector(".ps-config-comparison");
   const sides = comparison.querySelectorAll("h3").map((h) => h.textContent);
   assert.deepEqual(sides, ["Your draft, not saved (based on revision aaaaaaaaaaaa)", "On the server now (revision cccccccccccc)"]);
   assert.ok(comparison.textContent.includes("Added since: other"));
