@@ -1,0 +1,563 @@
+{
+  "properties": {
+    "feeds": {
+      "type": "object",
+      "description": "Podcast feeds, keyed by feed ID. Each feed is served at \u003chostname\u003e/\u003cID\u003e.xml.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "audiobookshelf": {
+            "type": "object",
+            "description": "Hardlink this feed's episodes into an Audiobookshelf podcast directory (also requires [audiobookshelf] enabled).",
+            "properties": {
+              "directory": {
+                "type": "string",
+                "description": "Podcast directory, relative to audiobookshelf.podcast_root."
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "Export this feed to Audiobookshelf."
+              }
+            },
+            "x-order": [
+              "enabled",
+              "directory"
+            ]
+          },
+          "clean": {
+            "type": "object",
+            "description": "Cleanup policy for this feed. Overrides the global [cleanup] policy.",
+            "properties": {
+              "keep_last": {
+                "type": "integer",
+                "description": "Number of most recent episodes to keep; older episodes are deleted."
+              }
+            },
+            "x-order": [
+              "keep_last"
+            ]
+          },
+          "cron_schedule": {
+            "type": "string",
+            "description": "Cron expression for updates, e.g. \"0 */6 * * *\" or \"@every 12h\". Overrides update_period."
+          },
+          "custom": {
+            "type": "object",
+            "description": "Podcast metadata overrides and per-feed extras such as SponsorBlock.",
+            "properties": {
+              "author": {
+                "type": "string",
+                "description": "Podcast author."
+              },
+              "category": {
+                "type": "string",
+                "description": "iTunes category, e.g. \"TV \u0026 Film\"."
+              },
+              "cover_art": {
+                "type": "string",
+                "description": "Podcast artwork URL, replacing the channel image."
+              },
+              "cover_art_quality": {
+                "type": "string",
+                "description": "Channel artwork quality when cover_art is not set: \"high\" or \"low\"."
+              },
+              "description": {
+                "type": "string",
+                "description": "Podcast description, replacing the channel description."
+              },
+              "explicit": {
+                "type": "boolean",
+                "description": "Mark the podcast as explicit."
+              },
+              "lang": {
+                "type": "string",
+                "description": "Podcast language code, e.g. \"en\"."
+              },
+              "link": {
+                "type": "string",
+                "description": "Website link in the feed, replacing the source URL."
+              },
+              "ownerEmail": {
+                "type": "string",
+                "description": "iTunes owner email."
+              },
+              "ownerName": {
+                "type": "string",
+                "description": "iTunes owner name."
+              },
+              "rss_metadata_url": {
+                "type": "string",
+                "description": "Official RSS feed of the show; its episode titles, descriptions and artwork are applied to matching episodes."
+              },
+              "sponsorBlockCategories": {
+                "type": "array",
+                "description": "Legacy SponsorBlock categories; prefer sponsorblock.categories.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sponsorBlockEnabled": {
+                "type": "boolean",
+                "description": "Legacy SponsorBlock switch; prefer sponsorblock.enabled."
+              },
+              "sponsorblock": {
+                "type": "object",
+                "description": "Remove SponsorBlock segments (YouTube and Rumble) from downloaded episodes.",
+                "properties": {
+                  "categories": {
+                    "type": "array",
+                    "description": "Segment categories to remove, e.g. \"sponsor\", \"intro\", \"outro\", \"selfpromo\".",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "enabled": {
+                    "type": "boolean",
+                    "description": "Trim SponsorBlock segments from episodes of this feed."
+                  },
+                  "min_votes": {
+                    "type": "integer",
+                    "description": "Ignore segments with fewer community votes than this, unless a moderator locked them. 0 (default) accepts every segment."
+                  }
+                },
+                "x-order": [
+                  "enabled",
+                  "categories",
+                  "min_votes"
+                ]
+              },
+              "subcategories": {
+                "type": "array",
+                "description": "iTunes subcategories.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "title": {
+                "type": "string",
+                "description": "Podcast title, replacing the channel title."
+              }
+            },
+            "x-order": [
+              "cover_art",
+              "cover_art_quality",
+              "category",
+              "subcategories",
+              "explicit",
+              "lang",
+              "author",
+              "title",
+              "description",
+              "ownerName",
+              "ownerEmail",
+              "link",
+              "rss_metadata_url",
+              "sponsorBlockEnabled",
+              "sponsorBlockCategories",
+              "sponsorblock"
+            ]
+          },
+          "custom_format": {
+            "type": "object",
+            "description": "youtube-dl format and file extension, used when format is \"custom\".",
+            "properties": {
+              "extension": {
+                "type": "string",
+                "description": "File extension of the result, e.g. \"m4a\"."
+              },
+              "youtube_dl_format": {
+                "type": "string",
+                "description": "youtube-dl format selector, e.g. \"bestaudio[ext=m4a]\"."
+              }
+            },
+            "x-order": [
+              "youtube_dl_format",
+              "extension"
+            ]
+          },
+          "feed_custom": {
+            "type": "object",
+            "description": "Alternative name for custom. Values set here override custom.",
+            "properties": {
+              "author": {
+                "type": "string",
+                "description": "Podcast author."
+              },
+              "category": {
+                "type": "string",
+                "description": "iTunes category, e.g. \"TV \u0026 Film\"."
+              },
+              "cover_art": {
+                "type": "string",
+                "description": "Podcast artwork URL, replacing the channel image."
+              },
+              "cover_art_quality": {
+                "type": "string",
+                "description": "Channel artwork quality when cover_art is not set: \"high\" or \"low\"."
+              },
+              "description": {
+                "type": "string",
+                "description": "Podcast description, replacing the channel description."
+              },
+              "explicit": {
+                "type": "boolean",
+                "description": "Mark the podcast as explicit."
+              },
+              "lang": {
+                "type": "string",
+                "description": "Podcast language code, e.g. \"en\"."
+              },
+              "link": {
+                "type": "string",
+                "description": "Website link in the feed, replacing the source URL."
+              },
+              "ownerEmail": {
+                "type": "string",
+                "description": "iTunes owner email."
+              },
+              "ownerName": {
+                "type": "string",
+                "description": "iTunes owner name."
+              },
+              "rss_metadata_url": {
+                "type": "string",
+                "description": "Official RSS feed of the show; its episode titles, descriptions and artwork are applied to matching episodes."
+              },
+              "sponsorBlockCategories": {
+                "type": "array",
+                "description": "Legacy SponsorBlock categories; prefer sponsorblock.categories.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sponsorBlockEnabled": {
+                "type": "boolean",
+                "description": "Legacy SponsorBlock switch; prefer sponsorblock.enabled."
+              },
+              "sponsorblock": {
+                "type": "object",
+                "description": "Remove SponsorBlock segments (YouTube and Rumble) from downloaded episodes.",
+                "properties": {
+                  "categories": {
+                    "type": "array",
+                    "description": "Segment categories to remove, e.g. \"sponsor\", \"intro\", \"outro\", \"selfpromo\".",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "enabled": {
+                    "type": "boolean",
+                    "description": "Trim SponsorBlock segments from episodes of this feed."
+                  },
+                  "min_votes": {
+                    "type": "integer",
+                    "description": "Ignore segments with fewer community votes than this, unless a moderator locked them. 0 (default) accepts every segment."
+                  }
+                },
+                "x-order": [
+                  "enabled",
+                  "categories",
+                  "min_votes"
+                ]
+              },
+              "subcategories": {
+                "type": "array",
+                "description": "iTunes subcategories.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "title": {
+                "type": "string",
+                "description": "Podcast title, replacing the channel title."
+              }
+            },
+            "x-order": [
+              "cover_art",
+              "cover_art_quality",
+              "category",
+              "subcategories",
+              "explicit",
+              "lang",
+              "author",
+              "title",
+              "description",
+              "ownerName",
+              "ownerEmail",
+              "link",
+              "rss_metadata_url",
+              "sponsorBlockEnabled",
+              "sponsorBlockCategories",
+              "sponsorblock"
+            ]
+          },
+          "filters": {
+            "type": "object",
+            "description": "Only download episodes that match these filters.",
+            "properties": {
+              "description": {
+                "type": "string",
+                "description": "Only download episodes whose description matches this regular expression."
+              },
+              "max_age": {
+                "type": "integer",
+                "description": "Skip episodes older than this many days."
+              },
+              "max_duration": {
+                "type": "integer",
+                "description": "Maximum episode duration in seconds."
+              },
+              "min_age": {
+                "type": "integer",
+                "description": "Skip episodes newer than this many days."
+              },
+              "min_duration": {
+                "type": "integer",
+                "description": "Minimum episode duration in seconds."
+              },
+              "not_description": {
+                "type": "string",
+                "description": "Skip episodes whose description matches this regular expression."
+              },
+              "not_title": {
+                "type": "string",
+                "description": "Skip episodes whose title matches this regular expression."
+              },
+              "title": {
+                "type": "string",
+                "description": "Only download episodes whose title matches this regular expression."
+              }
+            },
+            "x-order": [
+              "title",
+              "not_title",
+              "description",
+              "not_description",
+              "min_duration",
+              "max_duration",
+              "max_age",
+              "min_age"
+            ]
+          },
+          "format": {
+            "type": "string",
+            "description": "Episode format: \"video\" (mp4, default), \"audio\" (mp3) or \"custom\" (see custom_format).",
+            "enum": [
+              "audio",
+              "video",
+              "custom"
+            ]
+          },
+          "max_height": {
+            "type": "integer",
+            "description": "Maximum video height in pixels, e.g. 720 or 1080."
+          },
+          "on_episode_download_error": {
+            "type": "array",
+            "description": "Commands run when an episode download fails. Environment: FEED_NAME, EPISODE_TITLE, ERROR_MESSAGE.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "type": "array",
+                  "description": "Command and arguments. A single string runs through a shell (see shell).",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "shell": {
+                  "type": "string",
+                  "description": "Shell for single-string commands: \"sh\", \"cmd\", \"powershell\" or \"pwsh\" (default: the platform shell)."
+                },
+                "timeout": {
+                  "type": "integer",
+                  "description": "Timeout in seconds."
+                }
+              },
+              "x-order": [
+                "command",
+                "shell",
+                "timeout"
+              ]
+            }
+          },
+          "opml": {
+            "type": "boolean",
+            "description": "Include this feed in the OPML file (podsync.opml)."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Number of episodes checked per update (default 50). Large values use more API quota."
+          },
+          "playlist_sort": {
+            "type": "string",
+            "description": "Order to read playlist items: \"asc\" (default) or \"desc\" (from the end).",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "post_episode_download": {
+            "type": "array",
+            "description": "Commands run after each episode is downloaded. Environment: EPISODE_FILE, FEED_NAME, EPISODE_TITLE.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "type": "array",
+                  "description": "Command and arguments. A single string runs through a shell (see shell).",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "shell": {
+                  "type": "string",
+                  "description": "Shell for single-string commands: \"sh\", \"cmd\", \"powershell\" or \"pwsh\" (default: the platform shell)."
+                },
+                "timeout": {
+                  "type": "integer",
+                  "description": "Timeout in seconds."
+                }
+              },
+              "x-order": [
+                "command",
+                "shell",
+                "timeout"
+              ]
+            }
+          },
+          "private_feed": {
+            "type": "boolean",
+            "description": "Ask podcast directories not to index this feed."
+          },
+          "quality": {
+            "type": "string",
+            "description": "Download quality: \"high\" (default) or \"low\".",
+            "enum": [
+              "high",
+              "low"
+            ]
+          },
+          "signature_rules": {
+            "type": "array",
+            "description": "Audio signature trimming rules. Each rule finds a signature clip in episodes and trims around it.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "description": "\"cut_before\" removes everything before the signature end, \"cut_after\" everything after its start, \"remove_segment\" the signature itself.",
+                  "enum": [
+                    "cut_before",
+                    "cut_after",
+                    "remove_segment"
+                  ]
+                },
+                "file": {
+                  "type": "string",
+                  "description": "Signature audio file, relative to \u003csignatures root\u003e/\u003cfeed ID\u003e/signatures/ or absolute."
+                },
+                "max_matches": {
+                  "type": "integer",
+                  "description": "Number of occurrences to act on (default 1). Raise it for signatures that repeat, such as ad break stingers."
+                },
+                "min_peak_ratio": {
+                  "type": "number",
+                  "description": "How much the best match must stand out from nearby matches (default 1.2)."
+                },
+                "min_score": {
+                  "type": "number",
+                  "description": "Minimum confidence score, 0-1 (default 0.6)."
+                },
+                "post": {
+                  "type": "number",
+                  "description": "Seconds of padding after the signature end."
+                },
+                "pre": {
+                  "type": "number",
+                  "description": "Seconds of padding before the signature start."
+                }
+              },
+              "x-order": [
+                "file",
+                "action",
+                "pre",
+                "post",
+                "max_matches",
+                "min_score",
+                "min_peak_ratio"
+              ]
+            }
+          },
+          "silence": {
+            "type": "object",
+            "description": "Shorten long silences in this feed's episodes when they are processed.",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "description": "Shorten long silences in episodes of this feed."
+              },
+              "keep_seconds": {
+                "type": "number",
+                "description": "Silence kept on each side of a cut so speech is not clipped (default 0.5)."
+              },
+              "min_seconds": {
+                "type": "number",
+                "description": "Only silences at least this long are shortened (default 5)."
+              },
+              "threshold_db": {
+                "type": "number",
+                "description": "Audio quieter than this level, in dB, counts as silence; it must be negative (default -40)."
+              }
+            },
+            "x-order": [
+              "enabled",
+              "min_seconds",
+              "threshold_db",
+              "keep_seconds"
+            ]
+          },
+          "update_period": {
+            "type": "string",
+            "description": "How often to check for new episodes (default 6h). Ignored when cron_schedule is set.",
+            "format": "duration"
+          },
+          "url": {
+            "type": "string",
+            "description": "Channel, playlist, user or show URL (YouTube, Vimeo, SoundCloud, Twitch or Rumble)."
+          },
+          "youtube_dl_args": {
+            "type": "array",
+            "description": "Extra youtube-dl arguments for this feed. Avoid --format, --output and --audio-format.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "x-order": [
+          "url",
+          "page_size",
+          "update_period",
+          "cron_schedule",
+          "quality",
+          "max_height",
+          "format",
+          "custom_format",
+          "filters",
+          "clean",
+          "custom",
+          "feed_custom",
+          "youtube_dl_args",
+          "post_episode_download",
+          "on_episode_download_error",
+          "opml",
+          "private_feed",
+          "playlist_sort",
+          "signature_rules",
+          "silence",
+          "audiobookshelf"
+        ]
+      }
+    }
+  }
+}
