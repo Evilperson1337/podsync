@@ -278,6 +278,8 @@ ps-progress { display: flex; align-items: center; gap: var(--space-2); }
 .ps-step.is-current .ps-step-mark::before { background: var(--accent); border-color: var(--accent); }
 .ps-step.is-invalid .ps-step-mark { color: var(--danger); }
 .ps-step.is-invalid .ps-step-mark::before { border-color: var(--danger); }
+.ps-step.is-current.is-invalid .ps-step-mark { color: var(--bg); }
+.ps-step.is-current.is-invalid .ps-step-mark::before { background: var(--danger); }
 button.ps-step-item:hover .ps-step-label { color: var(--accent); }
 
 /* Player */
