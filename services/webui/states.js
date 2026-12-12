@@ -340,7 +340,9 @@ const SAFE_METHODS = new Set(["GET", "HEAD"]);
  */
 export function fromOutcome({ status, method = "GET", body = null, retryAfter = null }, context = {}) {
   const { query = "", draftHeld = false, job = null, baseRevision, items = (b) => (Array.isArray(b) ? b : null) } = context;
-  const error = body?.error ?? {};
+  // The pkg/apierror body is {"error": {...}, "correlation_id"}. The configuration API
+  // (services/admin/config_api.go) answers {"error": "text", "current": snapshot} instead.
+  const error = typeof body?.error === "object" && body.error !== null ? body.error : { message: typeof body?.error === "string" ? body.error : undefined };
   if (status === 401) return stateOf(draftHeld ? "combined" : "auth");
   if (status === 0) {
     return job ? stateOf("offlinejob", { operationId: job.operationId, label: job.label, progress: job.progress }) : stateOf("offline");
@@ -350,7 +352,7 @@ export function fromOutcome({ status, method = "GET", body = null, retryAfter = 
     return stateOf("maintenance", { retryAfter: retryAfter ?? undefined });
   }
   if (status === 409 || status === 412) {
-    return stateOf("conflict", { serverRevision: String(error.current_revision ?? ""), baseRevision });
+    return stateOf("conflict", { serverRevision: String(error.current_revision ?? body?.current?.version ?? ""), baseRevision });
   }
   if (status === 202) {
     const id = typeof body?.operation_id === "string" && body.operation_id !== "" ? body.operation_id : null;

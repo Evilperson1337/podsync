@@ -68,13 +68,13 @@ Each `STATES` entry also holds the handoff's `title`, `headline`, `purpose`, `ru
 | No response (status `0`) | `offlinejob` when `context.job` is given, else `offline` |
 | `403` | `permission` |
 | `503` with `error.maintenance` | `maintenance`, with `retryAfter` from the `Retry-After` header when sent |
-| `409` or `412` | `conflict`, with `serverRevision` from `error.current_revision` and `baseRevision` from the context |
+| `409` or `412` | `conflict`, with `serverRevision` from `error.current_revision` (or the configuration API's `current.version`) and `baseRevision` from the context |
 | `202` | `progress`, with `operationId` from `body.operation_id`, or `null` |
 | `2xx` with an empty collection | `search` when `context.query` is set, else `empty` |
 | Other `2xx` | `null` |
 | Any other status | `failure`, with the `pkg/apierror` message and correlation ID |
 
-A `503` without `error.maintenance` is a failure, because `pkg/apierror` uses it for an unavailable service as well as for maintenance. A failure is `retryable` only for a `429` or `5xx` answer to a `GET` or `HEAD`. A screen decides for itself whether a failed write is safe to repeat. By default the collection is the body itself when it is an array. Pass `context.items` to pick it out of an object.
+The configuration API (`/api/config`) answers errors as `{"error": "text"}`, with the file as it is now in `current` on a `409`. `fromOutcome` reads that text as the failure's message. A `503` without `error.maintenance` is a failure, because `pkg/apierror` uses it for an unavailable service as well as for maintenance. A failure is `retryable` only for a `429` or `5xx` answer to a `GET` or `HEAD`. A screen decides for itself whether a failed write is safe to repeat. By default the collection is the body itself when it is an array. Pass `context.items` to pick it out of an object.
 
 ## An expired session
 

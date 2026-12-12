@@ -113,6 +113,18 @@ test("fromOutcome follows the handoff's api table", () => {
     ],
     ["422 is not retryable", { status: 422, method: "PUT", body: apiError("invalid", "Check the URL.") }, {}, { kind: "failure", message: "Check the URL.", correlationId: "c-1", retryable: false }],
     ["an error without a typed body", { status: 502, body: null }, {}, { kind: "failure", message: "Something went wrong.", correlationId: "", retryable: true }],
+    [
+      "a configuration API conflict names the revision it carries",
+      { status: 409, method: "PUT", body: { error: "the configuration file was changed since it was loaded", current: { version: "f00d" } } },
+      { baseRevision: "beef" },
+      { kind: "conflict", serverRevision: "f00d", baseRevision: "beef" },
+    ],
+    [
+      "a configuration API error carries its text",
+      { status: 500, method: "PUT", body: { error: "failed to back up the configuration file" } },
+      {},
+      { kind: "failure", message: "failed to back up the configuration file", correlationId: "", retryable: false },
+    ],
   ];
   for (const [name, outcome, context, want] of rows) {
     assert.deepEqual(fromOutcome(outcome, context), want, name);
