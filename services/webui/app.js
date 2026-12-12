@@ -20,10 +20,11 @@ import { createStateView } from "./state-view.js";
 import { statesPage } from "./states-page.js";
 import { createOperations } from "./operations.js";
 import { createPlayback } from "./playback.js";
-import { playAction } from "./episode-play.js";
 import { createFeeds } from "./feeds.js";
 import { mountLibrary } from "./library.js";
 import { mountPodcast } from "./podcast.js";
+import { mountEpisode } from "./episode.js";
+import { createBackLinks } from "./back-links.js";
 
 const SIGN_IN = "/login.html";
 const ROLE_LABELS = { administrator: "Administrator", listener: "Listener" };
@@ -35,6 +36,7 @@ const drafts = createDrafts();
 const api = createApi({ onUnauthorized: () => expire() });
 const operations = createOperations({ api, view: states });
 const feeds = createFeeds({ api });
+const backLinks = createBackLinks();
 
 // The one player, made once in the shell's player region, which navigation never touches.
 const player = h("ps-player");
@@ -144,56 +146,38 @@ function viewFor({ status, route, params, path }, router) {
   if (route.name === "states") return statesPage({ states });
   const search = new URL(path, window.location.origin).search;
   const { role } = session.me;
+  // A list keeps its filters, so the way back to it from a page below lands on it as it was left.
+  const keep = (filters) => {
+    backLinks.keep(route.name, params, filters);
+    router.replace(filters);
+  };
+  backLinks.keep(route.name, params, search);
+  const library = backLinks.library();
   if (route.name === "library") {
-    rememberLibrary(search);
-    const replace = (filters) => {
-      rememberLibrary(filters);
-      router.replace(filters);
-    };
-    return mountLibrary({ api, states, operations, feeds, role, search, replace, navigate: router.navigate });
+    return mountLibrary({ api, states, operations, feeds, role, search, replace: keep, navigate: router.navigate });
   }
   if (route.name === "feed") {
-    const back = href("library") + librarySearch();
-    return mountPodcast({ api, states, operations, feeds, playback, role, params, search, replace: router.replace, navigate: router.navigate, back });
+    return mountPodcast({ api, states, operations, feeds, playback, role, params, search, replace: keep, navigate: router.navigate, back: library });
+  }
+  if (route.name === "episode") {
+    const back = backLinks.feed(params.feedId);
+    return mountEpisode({ api, states, operations, feeds, playback, role, params, navigate: router.navigate, back, library });
   }
   const facts = Object.entries(params).map(([name, value]) => [h("dt", {}, PARAM_LABELS[name] ?? name), h("dd", {}, value)]);
-  let actions = null;
-  if (route.name === "episode") actions = playAction({ ...params, api, states, playback, feeds });
-  return page(route.title, facts.length > 0 && h("dl", { class: "ps-page-facts" }, facts), null, router, actions);
+  return page(route.title, facts.length > 0 && h("dl", { class: "ps-page-facts" }, facts), null, router);
 }
 
-function page(title, facts, problem, router, actions = null) {
+function page(title, facts, problem, router) {
   const heading = h("h1", { tabindex: "-1" }, title);
   const note = problem
     ? h("ps-empty-state", { heading: "Nothing to show", message: problem, action: "Go to the Library", "onps-action": () => router.navigate(href("library")) })
     : h("ps-empty-state", { heading: "Coming soon", message: `The ${title} workspace arrives in a later update.` });
-  return { title, heading, page: h("div", { class: "ps-page" }, heading, facts, actions, note) };
-}
-
-// The Library's filters, kept for the tab so that the way back from a podcast's page lands on the
-// Library as the user left it, after a reload too. Filters are not sensitive and not a draft.
-const LIBRARY_SEARCH = "podsync.library-search";
-
-function rememberLibrary(search) {
-  try {
-    sessionStorage.setItem(LIBRARY_SEARCH, search);
-  } catch {
-    // Storage can be refused; the way back then opens the Library unfiltered.
-  }
-}
-
-function librarySearch() {
-  try {
-    const search = sessionStorage.getItem(LIBRARY_SEARCH) ?? "";
-    return search.startsWith("?") ? search : "";
-  } catch {
-    return "";
-  }
+  return { title, heading, page: h("div", { class: "ps-page" }, heading, facts, note) };
 }
 
 async function signOut() {
   playback.stop();
-  rememberLibrary("");
+  backLinks.forget();
   await api.request("/api/v1/session", { method: "DELETE" });
   window.location.assign(SIGN_IN);
 }
