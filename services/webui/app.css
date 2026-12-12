@@ -77,7 +77,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-podcast-intro, .ps-podcast-details { display: grid; gap: var(--space-2); min-width: 0; }
 .ps-podcast-intro p, .ps-podcast-details p { margin: 0; overflow-wrap: anywhere; }
 .ps-podcast-status:empty, .ps-podcast-update-result:empty, .ps-podcast-running:empty { display: none; }
-.ps-page.ps-podcast h1 { font-size: 52px; line-height: 1.05; letter-spacing: -0.02em; }
+.ps-page.ps-podcast h1, .ps-page.ps-studio h1 { font-size: 52px; line-height: 1.05; letter-spacing: -0.02em; }
 .ps-podcast-author { color: var(--accent); }
 .ps-podcast-counts, .ps-podcast-result { font-size: 14px; }
 .ps-podcast-running { display: grid; gap: var(--space-2); max-width: 28rem; }
@@ -288,7 +288,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
   .ps-library-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); }
   .ps-library-row { grid-template-columns: minmax(0, 1fr); }
   .ps-library-filter > span { min-width: 100%; }
-  .ps-page.ps-podcast h1 { font-size: 36px; }
+  .ps-page.ps-podcast h1, .ps-page.ps-studio h1 { font-size: 36px; }
   .ps-podcast-hero { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
   .ps-podcast-art { width: 8.5rem; }
   .ps-page.ps-episode h1 { font-size: 32px; }
@@ -302,6 +302,27 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
   .ps-episode-body { grid-template-columns: minmax(0, 1fr); }
   .ps-episode-side { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* Publishing Studio (studio.js). It reuses Podcast details' hero, body, side and fact list. */
+.ps-studio { max-width: 90rem; gap: var(--space-6); }
+.ps-studio-status:empty, .ps-studio-update-result:empty { display: none; }
+.ps-studio-stale { margin: 0; color: var(--warning); font-size: 14px; }
+.ps-studio-body[hidden] { display: none; }
+.ps-studio-main { display: grid; gap: var(--space-8); min-width: 0; }
+.ps-studio-section { display: grid; gap: var(--space-3); min-width: 0; }
+.ps-studio-section h2 { margin: 0; font: 30px var(--font-display); }
+.ps-studio-section p { margin: 0; }
+.ps-studio-art .ps-card-title { display: none; }
+.ps-studio-jobs, .ps-studio-rack, .ps-studio-entries { display: grid; margin: 0; padding: 0; list-style: none; }
+.ps-studio-jobs li, .ps-studio-rack li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); align-items: center; padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.ps-studio-jobs li > div { display: grid; gap: var(--space-2); max-width: 28rem; }
+.ps-studio-rack li { grid-template-columns: minmax(0, 1fr) auto; }
+.ps-studio-rack li > .ps-muted { grid-column: 1 / -1; font-size: 13px; overflow-wrap: anywhere; }
+.ps-studio-rack a { font-weight: 600; overflow-wrap: anywhere; }
+.ps-studio-entries li { display: grid; gap: var(--space-1); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.ps-studio-entries li:last-child { border-bottom: 0; }
+.ps-studio-entries a { color: var(--accent); }
+.ps-studio-entries .ps-muted { font-size: 13px; }
 
 /* First-run setup (setup.js). It reuses Add feed's step layout, fields and review rows above;
    it has no preview column. */

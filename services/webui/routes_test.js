@@ -93,6 +93,16 @@ test("a page below a section keeps that section current", () => {
   assert.equal(sectionOf("/app/feeds/abc/settings"), "library");
   assert.equal(sectionOf("/app/feeds/new"), "add-feed");
   assert.equal(sectionOf("/app/account"), "account");
+  assert.equal(sectionOf("/app/publishing/abc"), "publishing", "a feed's studio sits under the Publishing Studio entry");
+});
+
+test("the studio of a feed is administrator-only and is not a navigation entry of its own", () => {
+  assert.equal(named("/app/publishing/news.daily"), "publishing-feed");
+  assert.deepEqual(match("/app/publishing/a%2Fb").params, { feedId: "a/b" });
+  assert.equal(resolve("/app/publishing/abc", LISTENER).status, "denied");
+  assert.equal(resolve("/app/publishing/abc", ADMINISTRATOR).status, "ok");
+  assert.equal(navFor(LISTENER).some((item) => item.id.startsWith("publishing")), false);
+  assert.equal(navFor(ADMINISTRATOR).filter((item) => item.id.startsWith("publishing")).length, 1);
 });
 
 test("the table is well formed", () => {

@@ -27,6 +27,7 @@ import { mountEpisode } from "./episode.js";
 import { mountAddFeed } from "./add-feed.js";
 import { mountFeedConfig } from "./feed-config.js";
 import { mountSetup } from "./setup.js";
+import { mountStudio } from "./studio.js";
 import { mountAccount, signOut as endSession } from "./account.js";
 import { createBackLinks } from "./back-links.js";
 
@@ -179,6 +180,9 @@ function viewFor({ status, route, params, path, draft }, router) {
   }
   if (route.name === "account") {
     return mountAccount({ api, states, role, signOut });
+  }
+  if (route.name === "publishing" || route.name === "publishing-feed") {
+    return mountStudio({ api, states, operations, feeds, playback, role, params, navigate: router.navigate });
   }
   if (route.name === "feed-settings") {
     const back = backLinks.feed(params.feedId);

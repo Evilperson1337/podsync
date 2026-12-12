@@ -203,6 +203,7 @@ export function mountPodcast(ctx) {
         { class: "ps-podcast-actions" },
         updateButton,
         h("a", { class: "ps-button-link", href: href("feed-settings", { feedId }) }, "Edit settings"),
+        h("a", { class: "ps-button-link", href: href("publishing-feed", { feedId }) }, "Open studio"),
         updateResult,
       )
     : null;

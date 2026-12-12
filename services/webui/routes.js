@@ -65,6 +65,13 @@ export const ROUTES = [
     nav: { label: "Publishing Studio", group: "Manage" },
   },
   {
+    name: "publishing-feed",
+    pattern: "/app/publishing/:feedId",
+    title: "Publishing Studio",
+    roles: ADMINISTRATORS,
+    parent: "publishing",
+  },
+  {
     name: "account",
     pattern: "/app/account",
     title: "Account",
