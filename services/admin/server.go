@@ -59,6 +59,9 @@ type Options struct {
 	Groups authz.GroupMapping
 	// DebugEndpoints serves runtime metrics at /debug/vars, behind the admin check like every route.
 	DebugEndpoints bool
+	// Operations is the registry the server reports operations from, shared with the schedule so
+	// scheduled updates show up too. Nil gives the server a registry of its own.
+	Operations *operation.Registry
 }
 
 // Server is the admin HTTP server.
@@ -71,7 +74,8 @@ type Server struct {
 	skip    SkipPreviews
 	learner ClipLearner
 	audio   AudioPreviews
-	// ops holds the operations this server's 202 responses started. In memory: a restart forgets them.
+	// ops holds the operations this server's 202 responses and the schedule started. In memory: a
+	// restart forgets them.
 	ops *operation.Registry
 	// artwork keeps the feed artwork the Library shows, fetched from its source.
 	artwork *artworkCache
@@ -91,7 +95,11 @@ func New(opts Options) (*Server, error) {
 	if opts.Sessions != nil && opts.Users != nil {
 		auth.sessions = opts.Sessions
 	}
-	srv := &Server{opts: opts, auth: auth, ops: operation.NewRegistry(nil), artwork: newArtworkCache(nil)}
+	ops := opts.Operations
+	if ops == nil {
+		ops = operation.NewRegistry(nil)
+	}
+	srv := &Server{opts: opts, auth: auth, ops: ops, artwork: newArtworkCache(nil)}
 	mux := &routeMux{ServeMux: http.NewServeMux()}
 	mux.HandleFunc("GET /api/me", srv.handleMe)
 	mux.HandleFunc("GET /api/status", srv.handleStatus)
@@ -209,52 +217,21 @@ func (s *Server) handleUpdateNow(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, errors.Wrapf(ErrFeedNotFound, "%q", feedID), nil, nil)
 		return
 	}
-	// Asking again while an update started here is unfinished follows that update.
-	op, started := s.ops.Join("feed-update:"+feedID, operation.Spec{Kind: operation.KindFeedUpdate, Label: "Update " + feedID, FeedID: feedID, Owner: user})
-	queued := false
-	if started {
-		var err error
-		queued, err = s.opts.Runtime.UpdateNow(feedID, operationWatcher{ops: s.ops, id: op.ID})
-		if err != nil {
-			s.ops.Discard(op.ID)
-			status := http.StatusInternalServerError
-			if errors.Is(err, ErrFeedNotFound) {
-				status = http.StatusNotFound
-			}
-			writeError(w, status, err, nil, nil)
-			return
+	op, queued, err := FollowFeedUpdate(s.ops, feedID, user, func(watch update.RunWatcher) (bool, error) {
+		return s.opts.Runtime.UpdateNow(feedID, watch)
+	})
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, ErrFeedNotFound) {
+			status = http.StatusNotFound
 		}
+		writeError(w, status, err, nil, nil)
+		return
 	}
 	log.WithFields(log.Fields{"feed_id": feedID, "user": user, "queued": queued, "operation_id": op.ID}).Info("feed update requested via the admin interface")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(updateNowResponse{Queued: queued, OperationID: op.ID})
-}
-
-// updateFailed is what a failed feed update operation says. The error itself is logged.
-const updateFailed = "The update failed. The Podsync log has the details."
-
-// operationWatcher moves an operation as the feed update it follows starts and ends.
-type operationWatcher struct {
-	ops *operation.Registry
-	id  string
-}
-
-func (o operationWatcher) RunStarted() {
-	logTransition(o.id, o.ops.Running(o.id))
-}
-
-func (o operationWatcher) RunFinished(err error) {
-	switch {
-	case errors.Is(err, update.ErrStopping):
-		logTransition(o.id, o.ops.Fail(o.id, err.Error()))
-		return
-	case err != nil:
-		// An update error can quote request URLs with API keys in them, so it stays in the log.
-		logTransition(o.id, o.ops.Fail(o.id, updateFailed))
-		return
-	}
-	logTransition(o.id, o.ops.Succeed(o.id))
 }
 
 // logTransition records a refused operation move. The registry refuses only moves the table does
