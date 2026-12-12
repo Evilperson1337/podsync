@@ -404,7 +404,7 @@ export function mountFeedConfig(ctx) {
       if (control.getAttribute("type") === "checkbox") control.checked = value === true;
       else if (control.localName === "select") {
         const wanted = typeof value === "string" ? value : "";
-        if (!control.querySelectorAll("option").some((option) => option.value === wanted)) control.append(h("option", { value: wanted }, `${wanted} (as in the file)`));
+        if (![...control.querySelectorAll("option")].some((option) => option.value === wanted)) control.append(h("option", { value: wanted }, `${wanted} (as in the file)`));
         control.value = wanted;
       } else control.value = typeof value === "string" ? value : "";
     }
@@ -456,6 +456,8 @@ export function mountFeedConfig(ctx) {
   function select(id, { focus }) {
     section = id;
     tabs.selected = id;
+    // On a narrow screen the sections scroll sideways; keep the chosen one in sight.
+    tabs.querySelector('[role="tab"][aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     if (sectionSearch(id) !== (ctx.search ?? "") || focus) ctx.replace(sectionSearch(id));
     if (focus) titles[id].focus();
   }
