@@ -312,3 +312,29 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
   .ps-setup .ps-add-feed-body { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* Account (account.js). Its fields come from feed-fields.js. */
+.ps-account { max-width: 56rem; gap: var(--space-6); }
+.ps-account-head { display: grid; gap: var(--space-2); padding-bottom: var(--space-4); border-bottom: 1px solid var(--line); }
+.ps-account-head > * { margin: 0; }
+.ps-page.ps-account h1 { font-size: 48px; line-height: 1.05; letter-spacing: -0.02em; }
+.ps-account-status:empty, .ps-account-body[hidden], .ps-account-result:empty { display: none; }
+.ps-account-body { display: grid; gap: var(--space-6); }
+.ps-account-section { display: grid; gap: var(--space-3); padding-bottom: var(--space-6); border-bottom: 1px solid var(--line); min-width: 0; }
+.ps-account-section > h2 { margin: 0; font-size: 18px; }
+.ps-account-section p { margin: 0; overflow-wrap: anywhere; }
+.ps-account-facts { display: grid; margin: 0; }
+.ps-account-fact { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.ps-account-fact dt { color: var(--muted); }
+.ps-account-fact dd { margin: 0; overflow-wrap: anywhere; }
+.ps-account-elsewhere { color: var(--muted); }
+.ps-account-form { display: grid; gap: var(--space-4); max-width: 32rem; }
+.ps-account .ps-field { display: grid; gap: var(--space-1); min-width: 0; }
+.ps-account .ps-field > label { font-weight: 600; }
+.ps-account .ps-field input { width: 100%; min-height: 2.75rem; box-sizing: border-box; }
+.ps-account .ps-field input[aria-invalid="true"] { border-color: var(--danger); }
+.ps-account button { min-height: 2.75rem; }
+.ps-account button:disabled { cursor: progress; opacity: 0.7; }
+@media (max-width: 850px) {
+  .ps-page.ps-account h1 { font-size: 36px; }
+  .ps-account-fact { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+}

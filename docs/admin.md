@@ -23,11 +23,13 @@ address, the `admin` username and a temporary password once. Every other option
 keeps its default until you change it.
 
 Sign in and the **Setup** tab opens: set global retention, optionally upload a
-Rumble `cookies.txt`, and choose your own admin password. No feed is created;
+Rumble `cookies.txt`, and choose your own admin password. In the new interface,
+`/app/` opens **First-run setup** (`/app/setup`) with the same steps and the same result. No feed is created;
 the uploaded cookie export is validated and stored with owner-only permissions.
 Feeds, API tokens, storage, and podcast-server options are on the
 **Configuration** tab. Settings in `[admin]`, including the new password, take effect after a
-restart.
+restart. The new password is the one HTTP Basic sign-in uses; the sign-in page keeps
+the temporary password until you change it on the **Account** page (P4-9).
 
 The temporary password is intentionally printed only to the startup terminal.
 Do not put it in a shell history, paste it into a ticket, or expose port 8081

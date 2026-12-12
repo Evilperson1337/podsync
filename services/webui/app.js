@@ -27,6 +27,7 @@ import { mountEpisode } from "./episode.js";
 import { mountAddFeed } from "./add-feed.js";
 import { mountFeedConfig } from "./feed-config.js";
 import { mountSetup } from "./setup.js";
+import { mountAccount, signOut as endSession } from "./account.js";
 import { createBackLinks } from "./back-links.js";
 
 const SIGN_IN = "/login.html";
@@ -176,6 +177,9 @@ function viewFor({ status, route, params, path, draft }, router) {
   if (route.name === "setup") {
     return mountSetup({ api, states, role, me: session.me, search, draft, push: router.push, replace: router.replace, navigate: router.navigate });
   }
+  if (route.name === "account") {
+    return mountAccount({ api, states, role, signOut });
+  }
   if (route.name === "feed-settings") {
     const back = backLinks.feed(params.feedId);
     return mountFeedConfig({ api, states, feeds, role, params, search, draft, replace: router.replace, navigate: router.navigate, back });
@@ -192,11 +196,9 @@ function page(title, facts, problem, router) {
   return { title, heading, page: h("div", { class: "ps-page" }, heading, facts, note) };
 }
 
-async function signOut() {
-  playback.stop();
-  backLinks.forget();
-  await api.request("/api/v1/session", { method: "DELETE" });
-  window.location.assign(SIGN_IN);
+// signOut is the account menu's and the Account page's: playback stops before the session ends.
+function signOut() {
+  return endSession({ api, playback, forget: () => backLinks.forget(), assign: (url) => window.location.assign(url) });
 }
 
 main();
