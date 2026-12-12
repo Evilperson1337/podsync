@@ -11,6 +11,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/mxpv/podsync/pkg/feed"
+	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
 )
@@ -30,6 +31,20 @@ type adminRuntime struct {
 // watchedEnqueuer queues a feed update that a caller follows; implemented by update.Scheduler.
 type watchedEnqueuer interface {
 	EnqueueWatched(cfg *feed.Config, w update.RunWatcher) bool
+}
+
+// scheduledUpdates queues the updates the schedule starts and follows each as an operation owned
+// by the system, the same operation an "Update now" of the feed would follow.
+type scheduledUpdates struct {
+	ops   *operation.Registry
+	queue watchedEnqueuer
+}
+
+func (s scheduledUpdates) Enqueue(cfg *feed.Config) bool {
+	_, queued, _ := admin.FollowFeedUpdate(s.ops, cfg.ID, operation.OwnerSystem, func(watch update.RunWatcher) (bool, error) {
+		return s.queue.EnqueueWatched(cfg, watch), nil
+	})
+	return queued
 }
 
 // rumbleSessionChecker is the part of update.Manager that reports Rumble session checks.

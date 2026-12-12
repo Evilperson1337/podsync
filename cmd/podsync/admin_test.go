@@ -12,8 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/mxpv/podsync/pkg/authz"
 	"github.com/mxpv/podsync/pkg/configschema"
 	"github.com/mxpv/podsync/pkg/feed"
+	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
 )
@@ -215,6 +217,32 @@ func TestAdminRuntimeUpdateNow(t *testing.T) {
 	_, err = runtime.UpdateNow("missing", watch)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, admin.ErrFeedNotFound)
+}
+
+func TestScheduledUpdatesAreOperations(t *testing.T) {
+	queue := &fakeQueue{}
+	ops := operation.NewRegistry(nil)
+	scheduled := scheduledUpdates{ops: ops, queue: queue}
+	show := &feed.Config{ID: "show"}
+	administrator := authz.Principal{Role: authz.RoleAdministrator, Authenticated: true}
+
+	assert.True(t, scheduled.Enqueue(show))
+	require.Len(t, queue.watchers, 1, "the scheduler is told who watches the update")
+	list := ops.List(administrator)
+	require.Len(t, list, 1)
+	op := list[0]
+	assert.Equal(t, operation.KindFeedUpdate, op.Kind)
+	assert.Equal(t, "show", op.FeedID)
+	assert.Equal(t, operation.OwnerSystem, op.Owner)
+
+	assert.False(t, scheduled.Enqueue(show), "a followed update is not queued again")
+	assert.Equal(t, []string{"show"}, queue.enqueued)
+
+	queue.watchers[0].RunStarted()
+	queue.watchers[0].RunFinished(nil)
+	got, ok := ops.Get(administrator, op.ID)
+	require.True(t, ok)
+	assert.Equal(t, operation.Succeeded, got.State)
 }
 
 type noopWatcher struct{}

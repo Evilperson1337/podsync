@@ -25,6 +25,7 @@ import (
 	"github.com/mxpv/podsync/pkg/audiobookshelf"
 	"github.com/mxpv/podsync/pkg/audiosig"
 	"github.com/mxpv/podsync/pkg/configschema"
+	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/pkg/session"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
@@ -280,7 +281,8 @@ func main() {
 	// Feeds are scheduled with cron. The same schedule is updated when the configuration is reloaded.
 	// Nothing is queued until the admin interface is listening, below.
 	c := cron.New(cron.WithChain(cron.SkipIfStillRunning(cron.DiscardLogger)))
-	schedule := newFeedSchedule(c, scheduler, opts.NoBanner)
+	operations := operation.NewRegistry(nil)
+	schedule := newFeedSchedule(c, scheduledUpdates{ops: operations, queue: scheduler}, opts.NoBanner)
 
 	reloader := &configReloader{
 		path:     opts.ConfigPath,
@@ -354,6 +356,7 @@ func main() {
 			Groups:     cfg.Access.Mapping(),
 			// Runtime metrics are diagnostics, so they are served here, behind admin sign-in.
 			DebugEndpoints: cfg.Server.DebugEndpoints,
+			Operations:     operations,
 		})
 		if err != nil {
 			log.WithError(err).Fatal("failed to create admin interface")
