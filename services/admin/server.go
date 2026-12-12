@@ -99,6 +99,7 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("GET /api/feed-url", srv.handleCheckFeedURL)
 	mux.HandleFunc("POST /api/feeds/{id}/update", srv.handleUpdateNow)
 	mux.HandleFunc("GET /api/feeds/{id}/episodes", srv.handleEpisodes)
+	mux.HandleFunc("GET /api/v1/feeds/{id}/episodes/{episode}", srv.handleEpisode)
 	mux.HandleFunc("GET /api/v1/library", srv.handleLibrary)
 	mux.HandleFunc("GET /api/v1/feeds/{id}/artwork", srv.handleArtwork)
 	mux.HandleFunc("GET /api/v1/operations", operation.ListHandler(srv.ops, PrincipalFromContext))

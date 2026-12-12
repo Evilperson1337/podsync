@@ -77,12 +77,7 @@ func (s *Server) handleEpisodes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) feedConfigured(feedID string) bool {
-	for _, runtimeFeed := range s.opts.Runtime.Feeds() {
-		if runtimeFeed.Config.ID == feedID {
-			return true
-		}
-	}
-	return false
+	return s.feedConfig(feedID) != nil
 }
 
 func (s *Server) handleSignatureJobs(w http.ResponseWriter, r *http.Request) {
