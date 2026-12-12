@@ -561,7 +561,7 @@ test("Processing after a reload finds the saved feed in the Library", async () =
   const { page } = setup({ search: "?step=processing&feed=creator", answers: { "GET /api/v1/library": [library] } });
   await settle();
   assert.equal(visibleStep(page), "processing");
-  assert.ok(page.textContent.includes("“The Show” is saved in the configuration file as creator."));
+  assert.ok(page.textContent.includes("“The Show” is saved as creator."));
   assert.equal(page.querySelectorAll("a").find((a) => a.textContent === "Open podcast").getAttribute("href"), "/app/feeds/creator");
 
   reset();

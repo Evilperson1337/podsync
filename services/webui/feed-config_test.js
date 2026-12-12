@@ -133,7 +133,7 @@ test("loads the schema, the configuration and the Library, and shows the feed's 
   assert.equal(control(page, "signature_rules.0.action").value, "cut_before");
   // A value the list does not offer is kept and shown as the file has it.
   assert.equal(control(page, "update_period").value, "8h");
-  assert.ok(control(page, "update_period").textContent.includes("8h (as in the file)"));
+  assert.ok(control(page, "update_period").textContent.includes("8h (as saved)"));
   // The schema's descriptions are the help.
   assert.ok(page.textContent.includes("Number of episodes checked per update"));
   // The summary beside the form, with the live schedule from the Library.
@@ -158,7 +158,7 @@ test("an option set by an environment variable is shown read-only, with the vari
   assert.ok(pageSize.hasAttribute("disabled"));
   const note = page.querySelector(".ps-feed-config-env");
   assert.ok(note.textContent.includes("PODSYNC__FEEDS__MY_SHOW__PAGE_SIZE"));
-  assert.ok(note.textContent.includes("The environment variable wins over the file"));
+  assert.ok(note.textContent.includes("The environment variable wins over the saved setting"));
   assert.ok(pageSize.getAttribute("aria-describedby").includes(note.id));
 });
 

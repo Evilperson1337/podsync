@@ -48,7 +48,7 @@ const COPY = {
   source: { title: "Find your source", intro: "Turn a channel or playlist into a podcast." },
   metadata: { title: "Give it an identity", intro: "Podsync takes the title, author, description and artwork from the source. Fill these in only to replace them." },
   settings: { title: "Make it yours", intro: "Choose the output, how often to look for episodes, and what to keep." },
-  review: { title: "Ready to save?", intro: "Check the new feed. Saving adds it to the configuration file and starts its first update." },
+  review: { title: "Ready to save?", intro: "Check the new feed. Saving adds it to Podsync and starts its first update." },
   processing: { title: "The first update", intro: "" },
 };
 
@@ -139,7 +139,7 @@ export function mountAddFeed(ctx) {
 
   const summary = h("dl", { class: "ps-add-feed-summary" });
   const reviewIssues = h("div", { class: "ps-add-feed-issues" });
-  const fileView = h("details", { class: "ps-add-feed-file", hidden: true }, h("summary", {}, "What is written to the configuration file"), h("pre", {}));
+  const fileView = h("details", { class: "ps-add-feed-file", hidden: true }, h("summary", {}, "The configuration Podsync will run with"), h("pre", {}));
   const restart = h("p", { class: "ps-muted", hidden: true });
   const conflictHost = h("div", { class: "ps-add-feed-conflict" });
   const compareHost = h("div", { class: "ps-add-feed-compare" });
@@ -262,7 +262,7 @@ export function mountAddFeed(ctx) {
       return;
     }
     saved = { id: feedId, title: feed.title || feedId };
-    savedLine.textContent = `“${saved.title}” is saved in the configuration file as ${feedId}.`;
+    savedLine.textContent = `“${saved.title}” is saved as ${feedId}.`;
     openPodcast.setAttribute("href", href("feed", { feedId }));
     updateHost.replaceChildren(h("p", { class: "ps-muted" }, "Its updates show in the operations list and on its page."));
     show("processing", { focus: false });
@@ -629,7 +629,7 @@ export function mountAddFeed(ctx) {
   function finish(id, feed, result) {
     saved = { id, title: feed.custom?.title || id };
     revisions.baseRevision = result.version ?? "";
-    savedLine.textContent = `“${saved.title}” is saved in the configuration file as ${id}.`;
+    savedLine.textContent = `“${saved.title}” is saved as ${id}.`;
     reloadWarning.hidden = !result.reload_error;
     reloadWarning.textContent = result.reload_error ? `The file was saved, but Podsync could not apply all of it yet: ${result.reload_error}` : "";
     openPodcast.setAttribute("href", href("feed", { feedId: id }));

@@ -68,7 +68,7 @@ const COPY = {
     title: "Secure your admin access",
     intro: "Replace the temporary password Podsync printed when it first started. The new admin password takes effect after restart.",
   },
-  review: { title: "Ready to save?", intro: "Saving changes only global settings in the configuration file. No feed is created." },
+  review: { title: "Ready to save?", intro: "Saving changes only global settings. No feed is created." },
   done: { title: "Setup saved", intro: "" },
 };
 
@@ -525,7 +525,7 @@ export function mountSetup(ctx) {
       comparison(
         { title: "Your setup (not saved)", lines: summaryLines().map(([name, value]) => `${name}: ${value}`) },
         {
-          title: `Saved in the file now (${short(latest.version)})`,
+          title: `Saved now (${short(latest.version)})`,
           lines: [
             `Global retention: ${theirs.cleanup?.keep_last ? `keep ${theirs.cleanup.keep_last}` : "no global limit"}`,
             controls.has("rumble_cookies") && `Rumble cookies: ${theirs.providers?.rumble?.cookies_file ? "a file is set" : "none set"}`,

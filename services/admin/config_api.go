@@ -28,8 +28,8 @@ type ConfigStore interface {
 }
 
 var (
-	// ErrConflict means the configuration file changed since the editor loaded it.
-	ErrConflict = errors.New("the configuration file was changed since it was loaded")
+	// ErrConflict means the configuration changed since the editor loaded it.
+	ErrConflict = errors.New("the configuration was changed since it was loaded")
 	// ErrInvalid means a submitted configuration failed validation; nothing was written.
 	ErrInvalid = errors.New("the configuration is not valid")
 	// ErrBackupNotFound means a restore named a backup that does not exist.

@@ -92,6 +92,32 @@
     return (state.snapshot.env_overrides || []).find((o) => pathKey(o.path) === key);
   }
 
+  // ----- ownership -----
+
+  const samePrefix = (prefix, path) => prefix.length <= path.length && prefix.every((p, i) => p.toLowerCase() === String(path[i]).toLowerCase());
+
+  // tierOf returns the owner of a path: the tier of the longest listed prefix.
+  function tierOf(path) {
+    let best = null;
+    for (const entry of state.snapshot.tiers || []) {
+      if (samePrefix(entry.path, path) && (!best || entry.path.length > best.path.length)) best = entry;
+    }
+    return best ? best.tier : "";
+  }
+
+  // readOnly is true for a deployment setting with nothing editable below it.
+  function readOnly(path) {
+    if (tierOf(path) !== "deployment") return false;
+    return !(state.snapshot.tiers || []).some((entry) => entry.tier !== "deployment" && entry.path.length > path.length && samePrefix(path, entry.path));
+  }
+
+  function locked(children) {
+    return el("div", { class: "read-only" }, [
+      el("div", { class: "muted small", text: "Deployment setting: read-only here. Change it in the configuration file or with an environment variable." }),
+      el("fieldset", { class: "plain", disabled: "" }, children),
+    ]);
+  }
+
   // ----- schema helpers -----
 
   function kind(schema) {
@@ -342,6 +368,9 @@
     else if (k === "map") body.push(mapEditor(path, schema));
     else if (k === "scalarmap") body.push(scalarMapEditor(path, schema));
     else body.push(field(path, name, schema));
+    if (readOnly(path)) {
+      return collapsible(path, [el("span", { class: "section-name", text: name }), el("span", { class: "badge", text: "read-only" })], [locked(body)]);
+    }
     return collapsible(path, [el("span", { class: "section-name", text: name })], body);
   }
 
@@ -349,7 +378,13 @@
     return orderOf(schema).map((name) => field(path.concat(name), name, schema.properties[name]));
   }
 
+  // field draws one option. A deployment setting inside an editable section is drawn disabled.
   function field(path, name, schema) {
+    const node = fieldNode(path, name, schema);
+    return readOnly(path) && !readOnly(path.slice(0, -1)) ? locked([node]) : node;
+  }
+
+  function fieldNode(path, name, schema) {
     const k = kind(schema);
     if (k === "object") {
       return collapsible(path, [el("span", { class: "option-name", text: name }), schema.description ? el("span", { class: "muted small", text: " " + schema.description }) : null],
@@ -895,7 +930,7 @@
     try {
       const backups = await api("api/config/backups");
       if (backups.length === 0) {
-        body.replaceChildren(el("tr", {}, [el("td", { colspan: "3", class: "muted", text: "No saved versions yet. Each save through this page keeps the previous file here." })]));
+        body.replaceChildren(el("tr", {}, [el("td", { colspan: "2", class: "muted", text: "No saved versions yet. Each save that rewrites the configuration file keeps the previous file here." })]));
         return;
       }
       body.replaceChildren(...backups.map((backup) => el("tr", {}, [
@@ -904,28 +939,10 @@
           el("div", { class: "muted small", text: backup.name }),
         ]),
         el("td", { text: formatBytes(backup.size) }),
-        el("td", {}, [button("Restore", () => restore(backup))]),
       ])));
     } catch (err) {
       message(container, "error", "Could not list saved versions", [err.message]);
     }
-  }
-
-  async function restore(backup) {
-    const container = document.getElementById("history-messages");
-    const warning = dirty() ? "\n\nYour unsaved changes in the Configuration tab will be discarded." : "";
-    if (!confirm(`Restore the version from ${exact(backup.created_at)}? The current file is kept as a new saved version first.${warning}`)) return;
-    const current = await api("api/config");
-    const response = await apiSend("POST", `api/config/backups/${encodeURIComponent(backup.name)}/restore`, { version: current.version });
-    if (response.ok) {
-      await load(true);
-      message(container, "ok", `Restored ${backup.name} and applied it.`, response.data.backup ? [`The replaced version was kept as ${response.data.backup}.`] : []);
-      showHistory();
-      if (typeof loadStatus === "function") loadStatus();
-      return;
-    }
-    const errors = (response.data && response.data.validation && response.data.validation.errors) || [(response.data && response.data.error) || `HTTP ${response.status}`];
-    message(container, "error", "The version was not restored.", errors);
   }
 
   // ----- wiring -----
@@ -977,7 +994,10 @@
     showPreview("");
     render();
     changed();
-    const notes = ["Review the changes, then use Check and Save. Nothing has been written yet."];
+    const notes = [
+      "Review the changes, then use Check and Save. Nothing has been written yet.",
+      "Feeds and settings in the file were added or updated. Feeds the file does not have were kept, and deployment settings were left as they are.",
+    ];
     if (response.data.secrets_ignored) notes.push(`${response.data.secrets_ignored} redacted secret(s) in the file had no existing value to keep; enter them in the editor.`);
     message(container, "ok", `Imported ${file.name}`, notes);
   }

@@ -297,7 +297,7 @@
       </div>
       <div class="notice muted config-notice">
         <strong>Configuration reference</strong>
-        <p>All options are grouped by configuration section. Expand a section or feed to edit it. Saving rewrites the configuration file, so hand-written comments and formatting are not retained; each save keeps a restorable version in History.</p>
+        <p>All options are grouped by configuration section. Expand a section or feed to edit it. Feeds and the global cleanup and downloader settings are saved to the management store. Deployment settings are shown read-only: change them in the configuration file or with environment variables. Saving a secret, such as an API key or the admin password hash, rewrites the configuration file, so hand-written comments and formatting are not retained; each such save keeps the previous file in History.</p>
       </div>
       <div class="editor-search">
         <label for="editor-search-input">Find an option</label>
@@ -308,7 +308,7 @@
       <div id="editor-messages"></div>
       <div id="editor-form"></div>
       <details id="editor-preview-wrap" class="section" hidden>
-        <summary>Preview of the file that will be written</summary>
+        <summary>Preview of the configuration that will be applied</summary>
         <pre id="editor-preview" class="preview"></pre>
       </details>
       </div>
@@ -317,15 +317,16 @@
     </section>
 
     <section id="view-history" class="view" hidden>
-      <div class="view-heading"><div><h1>Configuration History</h1><p class="muted">Review and restore saved configuration versions.</p></div></div>
+      <div class="view-heading"><div><h1>Configuration History</h1><p class="muted">Previous versions of the configuration file.</p></div></div>
       <p class="muted">
-        Every save keeps the previous configuration file. Restoring a version writes it back exactly as it was,
-        including any comments, and applies it immediately.
+        Every save that rewrites the configuration file keeps the previous file next to it. These files hold
+        deployment settings and secrets; feeds are kept in the management store. To roll the file back, copy a
+        version over it by hand.
       </p>
       <div id="history-messages"></div>
       <div class="table-wrap">
         <table class="feeds" id="history">
-          <thead><tr><th>Saved version</th><th>Size</th><th></th></tr></thead>
+          <thead><tr><th>Saved version</th><th>Size</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>

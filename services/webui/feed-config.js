@@ -299,7 +299,7 @@ export function mountFeedConfig(ctx) {
   function fieldNode(field, name = field.name) {
     const id = `fc-${name.replace(/[^A-Za-z0-9]/g, "-")}`;
     const variable = loaded.env.get(name.toLowerCase());
-    const envNote = variable ? h("p", { class: "ps-feed-config-env", id: `${id}-env` }, `Set by ${variable}. The environment variable wins over the file, so this cannot be changed here; remove the variable to manage it from the file.`) : null;
+    const envNote = variable ? h("p", { class: "ps-feed-config-env", id: `${id}-env` }, `Set by ${variable}. The environment variable wins over the saved setting, so this cannot be changed here; remove the variable to manage it here.`) : null;
     const secretSet = field.secret && readAt(loaded.feed, name) !== undefined;
     const entry = drawField(field, {
       id,
@@ -404,7 +404,7 @@ export function mountFeedConfig(ctx) {
       if (control.getAttribute("type") === "checkbox") control.checked = value === true;
       else if (control.localName === "select") {
         const wanted = typeof value === "string" ? value : "";
-        if (![...control.querySelectorAll("option")].some((option) => option.value === wanted)) control.append(h("option", { value: wanted }, `${wanted} (as in the file)`));
+        if (![...control.querySelectorAll("option")].some((option) => option.value === wanted)) control.append(h("option", { value: wanted }, `${wanted} (as saved)`));
         control.value = wanted;
       } else control.value = typeof value === "string" ? value : "";
     }
@@ -712,7 +712,7 @@ export function mountFeedConfig(ctx) {
     }
     const yes = await confirm.open({
       title: "Discard your changes?",
-      message: "The fields go back to what the configuration file holds. Nothing is saved.",
+      message: "The fields go back to the saved settings. Nothing is saved.",
       confirmLabel: "Discard changes",
       cancelLabel: "Keep editing",
       destructive: true,

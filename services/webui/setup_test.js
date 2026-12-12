@@ -290,7 +290,7 @@ test("a 409 blocks the save until the newer file is compared and my settings are
   await settle();
   const compared = page.querySelector(".ps-config-comparison").textContent;
   assert.ok(compared.includes("Your setup (not saved)"));
-  assert.ok(compared.includes("Saved in the file now (cccccccccccc)"));
+  assert.ok(compared.includes("Saved now (cccccccccccc)"));
   assert.ok(compared.includes("Feeds: 1"));
   button(page, "Apply my settings to the newer version").click();
   await submit(page);
