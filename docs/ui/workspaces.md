@@ -24,13 +24,14 @@ export function mountLibrary(ctx) → { title, heading, page, draft?, unmount? }
 | `states` | The shared renderer (`state-view.js`): `render`, `clear`, `announce`. |
 | `operations` | `operations.js`: `track` for a `202`, and `onFinish(listener)` to reload when an operation ends. |
 | `feeds` | `feeds.js`: `load()` reads `GET /api/v1/library`, and `title(feedId)` gives a feed's title from a short cache. |
-| `playback` | `playback.js`: `play({feedId, episodeId, title, subtitle})` plays an episode in the shell's player. Use the feed's title as the subtitle. |
+| `playback` | `playback.js`: `play({feedId, episodeId, title, subtitle})` plays an episode in the shell's player. Use the feed's title as the subtitle. `current` and `playing` say what the player holds and whether it plays; `pause()` and `resume()` act on it; `onChange(listener)` calls the listener on every change and returns the function that stops it, for a button that follows the player. Call that function in `unmount`. |
 | `role` | The signed-in role. Use it to offer actions. The server checks every request anyway. |
 | `params` | The route's decoded parameters, for example `feedId`. The Library has none. |
 | `search` | The query string the view was opened with. |
 | `replace(search)` | Puts the view's own state in the address with `history.replaceState`. It adds no history entry and redraws nothing. |
 | `navigate(path)` | Goes to another app path. |
-| `back` | For a page under the Library: the Library's address with the filters it was left with. `app.js` keeps them for the tab, so the way back works after a reload too. |
+| `back` | The address of the list above the page, with the filters it was left with: the Library for Podcast details, the podcast's page for Episode details. `back-links.js` keeps each list's filters for the tab, so the way back works after a reload too. A list that keeps filters in the address gets them kept by calling `replace`. |
+| `library` | For a page two levels down, such as Episode details: the Library's address with its filters, for the way out when the parent is not found. |
 
 ## Loading data and reporting outcomes
 
@@ -40,7 +41,7 @@ Follow `docs/ui/states.md` exactly. The workspace never draws a state itself.
 2. Pass each outcome to `fromOutcome(outcome, context)`. A `null` result means the data is ready to draw. For a collection, pass `items` so an empty list becomes `empty`, or `search` when a query is set.
 3. Render any other state with `states.render(state, {host, onAction})`. Use the page's own host for inline states, so that the shell's navigation stays usable. `onAction` receives `"retry"`, `"primary"` or `"clear"`.
 4. If the request finds no connection (status `0`) and nothing has been loaded, render a `failure` with the message "Podsync could not be reached." and `retryable: true`. If data is already shown, keep it, label it stale in the page, and render `offline`. It is a banner with Retry. Clear the banner on the next success and on unmount.
-5. To fit a state to the workspace, build it with `stateOf`, for example `empty` with a heading, a message and an action that only an administrator gets. A page for one feed or episode that the server does not know (`404`, or an ID missing from the list) is `empty` with a "not found" heading and a way back, never an empty page. Podcast details (`podcast.js`) does this.
+5. To fit a state to the workspace, build it with `stateOf`, for example `empty` with a heading, a message and an action that only an administrator gets. A page for one feed or episode that the server does not know (`404`, or an ID missing from the list) is `empty` with a "not found" heading and a way back, never an empty page. Podcast details (`podcast.js`) does this. Episode details (`episode.js`) tells the two apart: a feed the Library does not list is "Podcast not found" with the way to the Library, and a `404` for an episode of a listed feed is "Episode not found" with the way to the podcast.
 6. Announce results that change without a navigation through `states.announce`. This is the shell's one polite live region. Never move focus to do it.
 
 Reload when an operation that the workspace cares about ends (`operations.onFinish`) and when the tab is shown again (`visibilitychange`). Do not start a polling loop.
@@ -50,6 +51,10 @@ Reload when an operation that the workspace cares about ends (`operations.onFini
 Build the page only from the catalogue (`docs/ui/components.md`), from native elements (`input`, `select`, `a`, `button`), and from text. Set a component's data as properties. Before you build a component that is not in the catalogue, add its catalogue row with a one-line reason.
 
 A long list, such as a feed's episodes, is drawn a page at a time with a Show more button that moves focus to the first new item. Podcast details draws 50 at a time.
+
+Text from a source, such as show notes, is untrusted. Draw it as text with `h()`, which never parses markup, split into paragraphs at blank lines, and do not turn it into links. A link to a source address is drawn only when it is `http` or `https`, with `target="_blank"` and `rel="noopener noreferrer"`. Episode details does this (`paragraphs`, `sourceLink`).
+
+Mark administrator-only elements in the module's header comment and build them only when `role` is the administrator, so the listener version can drop them.
 
 Links to other workspaces use `href(name, params)` from `routes.js`. It encodes every ID, so IDs such as `news.daily` or `new` round-trip. The router takes over plain clicks on app links.
 
