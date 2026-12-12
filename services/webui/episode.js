@@ -322,10 +322,14 @@ export function mountEpisode(ctx) {
     return h(
       "a",
       { class: `ps-button-link ${side}`, href: href("episode", { feedId, episodeId: ref.id }) },
-      before && h("span", { "aria-hidden": "true" }, before),
       h("span", { class: "ps-episode-neighbour-label" }, label),
-      h("span", { class: "ps-episode-neighbour-title" }, ref.title || ref.id),
-      after && h("span", { "aria-hidden": "true" }, after),
+      h(
+        "span",
+        { class: "ps-episode-neighbour-title" },
+        before && h("span", { "aria-hidden": "true" }, before),
+        ref.title || ref.id,
+        after && h("span", { "aria-hidden": "true" }, after),
+      ),
     );
   }
 
