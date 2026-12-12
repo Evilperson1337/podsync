@@ -15,7 +15,7 @@
 /* Custom elements are inline by default; most components are blocks. */
 :where(ps-section-nav, ps-artwork-card, ps-episode-table, ps-filter-chips, ps-inspector, ps-revision-form,
   ps-rule-builder, ps-waveform, ps-operation-center, ps-notice, ps-empty-state, ps-skeleton, ps-error-panel,
-  ps-tabs) { display: block; }
+  ps-tabs, ps-steps) { display: block; }
 
 /* Controls inside the shell (dialogs included, since ps-confirm is mounted in it). :where keeps
    specificity at zero so each component's own rules win. */
@@ -263,6 +263,23 @@ ps-progress { display: flex; align-items: center; gap: var(--space-2); }
 .ps-tablist [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
 .ps-tabpanel { padding: var(--space-4) 0; }
 
+/* Step list */
+.ps-steps ol { display: grid; margin: 0; padding: 0; list-style: none; }
+.ps-step { border-bottom: 1px solid var(--line); }
+.ps-step-item { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); gap: var(--space-3); align-items: center; width: 100%; padding: var(--space-3) 0; color: var(--muted); text-align: left; }
+:where(ps-app-shell) button.ps-step-item { background: none; border: 0; border-radius: 0; padding: var(--space-3) 0; color: var(--ink); }
+.ps-step-mark { position: relative; isolation: isolate; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ps-step-mark::before { content: ""; position: absolute; inset: 0.35rem; z-index: -1; border: 1px solid var(--line); transform: rotate(45deg); }
+.ps-step-text { display: grid; gap: 2px; }
+.ps-step-label { font-size: 15px; }
+.ps-step-hint { font-size: 12px; color: var(--muted); }
+.ps-step.is-current .ps-step-item { color: var(--accent); }
+.ps-step.is-current .ps-step-mark { color: var(--bg); }
+.ps-step.is-current .ps-step-mark::before { background: var(--accent); border-color: var(--accent); }
+.ps-step.is-invalid .ps-step-mark { color: var(--danger); }
+.ps-step.is-invalid .ps-step-mark::before { border-color: var(--danger); }
+button.ps-step-item:hover .ps-step-label { color: var(--accent); }
+
 /* Player */
 ps-player { display: block; padding: var(--space-2) var(--space-6); border-top: 1px solid var(--line); background: var(--walnut); }
 .ps-player-bar { display: flex; align-items: center; gap: var(--space-3); }
@@ -313,6 +330,11 @@ ps-app-shell:has(ps-player:not([hidden])) .ps-notice-toast { bottom: calc(var(--
   ps-app-shell:has(ps-player:not([hidden])) .ps-notice-toast { bottom: calc(var(--space-3) + 6rem); }
   .ps-inspector { border-left: 0; border-top: 1px solid var(--line); }
   .ps-tablist { gap: var(--space-3); }
+  .ps-steps ol { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-1); }
+  .ps-step { border-bottom: 0; }
+  .ps-step-item, :where(ps-app-shell) button.ps-step-item { grid-template-columns: 1fr; justify-items: center; gap: var(--space-1); padding: var(--space-2) 0; text-align: center; }
+  .ps-step-label { font-size: 12px; }
+  .ps-step-hint { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
