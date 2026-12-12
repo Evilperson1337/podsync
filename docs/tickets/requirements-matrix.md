@@ -1,0 +1,84 @@
+# Requirements-to-tests matrix (phases 2 and 3)
+
+Each row links a settled decision to the tests that check it. Existing test names come from the repo as it stood at `4eccbc4`. A row marked **not written** names the ticket that will write its test. Statuses:
+
+- **exists**: a current test covers the decision.
+- **partial**: a current test covers part of it, or covers a nearby behaviour.
+- **conflict**: a current test asserts the opposite of the decision. The ticket that changes the behaviour must replace the test.
+- **not written**: no test yet.
+
+## 0008: configuration state ownership
+
+| Decision (source) | Tests | Status | Owner ticket |
+|---|---|---|---|
+| Three tiers, one owner per field (`0008`) | none yet | not written | P2-1 |
+| Env over file over default (`0008` Q4) | `TestLoadConfig_EnvOverrides`, `TestLoadConfig_EnvOverrideErrors`, `TestParityFixtureEnvOverrides` | exists | P2-1 (keep) |
+| Literal TOML tokens load with a warning; existing env token names still work (`0008`) | `TestLoadConfig_LegacyAPIKeyEnvWins` (env names); warning not tested | partial | P2-1 |
+| Secret values never exported (`0008` Q3) | `TestExportConfigRedactsSecrets`, `TestGetConfigMasksSecrets`, `TestParityFixtureEffectiveSettings` (redaction) | exists | P2-3 (keep) |
+| Named roots: relative directory under `podcast_root`, traversal rejected (`0008` Q9) | `TestAudiobookshelfDirectories`, `TestLoadConfig_Audiobookshelf`; traversal case not tested | partial | P2-1 |
+| Hook commands come from a deployment allow-list (`0008`) | `TestExecuteHook_*` cover execution, not selection | not written | P2-1 (format), P6-6 (enforcement) |
+| Import keeps explicit false, zero, and empty with presence (`0008` Q5) | none; `TestParityFixtureEffectiveSettings` records effective values, not presence | not written | P2-3 |
+| Export writes canonical keys; unchanged feed exported verbatim (`0008` Q5) | `TestConfigStoreRenderAndParse` (TOML only) | partial | P2-3 |
+| Later file edits to feeds are ignored, with a warning (`0008` Q6) | `TestConfigReloaderAppliesFeedsAndTokens`, `TestWatchConfigFile` | **conflict** | P4-7 (replace both) |
+| Deployment settings read-only in the UI (`0008` Q2) | `TestRestartOnlyChanges` (restart semantics only) | partial | P2-1, P2-5 |
+| Global cleanup and downloader timeout are management settings (`0008` Q7) | `TestGlobalCleanupPolicy` (inheritance only) | partial | P2-3 |
+
+## 0009: launch authentication
+
+| Decision (source) | Tests | Status | Owner ticket |
+|---|---|---|---|
+| Local accounts and OIDC at launch (`0009` Q1) | `TestSessionSignInLetsAnAdministratorIn`, `TestOIDCSignInGivesAnAdministratorASession`, `TestKeycloakSignInWithAValidToken` | exists (admin only; listener sign-in comes with the listener UI) | P3-3 (done) |
+| Recovery administrator works while the identity provider is down (`0009` Q4) | `TestEnsureRecoveryAdminFromPasswordHash`, `TestRecoveryAdminCanSignIn` | exists | P3-2 (done) |
+| Installation-wide roles; no matching group means no role (`0009` Q7, Q5) | `TestAuthorize`, `TestRoleForGroups` | exists | P2-5 (done); P3-3 uses them |
+| Group mapping in deployment config, read-only in the UI (`0009` Q5) | `TestLoadConfigReadsGroupMapping`, `TestGroupMappingIsDeploymentOwned`, `TestGroupMappingIsReadOnly` | exists | P3-6 (done) |
+| Cookies `Secure`, `HttpOnly`, `SameSite=Strict`; 30-minute idle, 12-hour absolute (`0009` Q3) | `TestStartSetsAStrictSecureCookie`, `TestIdleSessionExpiresAndCannotWrite`, `TestActiveSessionStillEndsAfterTwelveHours` | exists | P3-1 (done) |
+| Login rate limiting per account and per address (`0009` Q3) | `TestFiveFailuresLockTheAccountForFifteenMinutes`, `TestTwentyAttemptsPerAddress`, `TestPasswordAuthLockout`, `TestPasswordAuthAddressLimit` | exists | P3-1 (done) |
+| Basic auth kept for scripts, retired from the UI (`0009` Q2) | `TestPasswordAuth`, `TestBasicAuthStillWorksAlongsideSessions`, `TestBrowserWithoutCredentialsIsSentToSignIn`, `TestSignInPageIsPublic`; the notice shown only without a session was checked in a browser, not by a test | exists | P3-6 (done) |
+| Trusted-proxy mode kept (`0009` Q2) | `TestProxyAuth`, `TestProxyAuthCustomHeader` | exists | keep |
+| `X-Podsync-Admin` required on writes (`0009` Q3) | `TestRequireSameOrigin`, `TestAuthenticationFailuresAreTyped`, `TestSessionSignInNeedsTheCSRFHeader` | exists | P3-4 (done) |
+| Each session records its audience; the other server refuses it (`0015`, carried into phase 3 by `PLAN.md`) | `TestSessionForTheOtherAudienceIsRefused` | exists | P3-1 (done) |
+
+## 0011: management database
+
+| Decision (source) | Tests | Status | Owner ticket |
+|---|---|---|---|
+| SQLite through the pure-Go `modernc` driver, management state only (`0011`) | `TestOpenAppliesDurablePragmas` | exists | P2-2 (done) |
+| Write-durability gate on Linux, Windows, macOS, and arm (`0011`) | `TestDurabilityCommittedWritesSurviveKill`, `TestDurabilityConcurrentWriters` | exists; passed on Linux, Linux arm64, Windows; macOS accepted unproven | P2-2 (done) |
+| Outbox with startup reconciliation (`0011` Q2) | `TestReconcileFinishesWriteInterruptedByCrash` and the other `TestReconcile*` tests | exists | P2-2 (done) |
+| Versioned migrations; backup before each; refuse newer schema (`0011` Q5) | `TestMigrateBacksUpBeforeEachMigration`, `TestOpenRefusesNewerSchema`, `TestMigrateFailureRollsBackThatMigration` | exists | P2-2 (done) |
+| Episodes stay in Badger (`0011` Q1) | `TestLoadBadgerConfig`, `TestDefaultDatabasePath` | exists | keep |
+
+## 0012: frontend stack
+
+| Decision (source) | Tests | Status | Owner ticket |
+|---|---|---|---|
+| No build step; Node only for unit tests (`0012`) | `services/admin/ui/clipeditor_test.js`, `services/admin/ui/editor_test.js` | exists | keep |
+| Security headers and CSP (`0012`, constraints from `0006`) | `TestUIAndSecurityHeaders` | exists | keep |
+
+## 0013: phase 3 access control
+
+| Decision (source) | Tests | Status | Owner ticket |
+|---|---|---|---|
+| Feed XML, OPML, enclosure, and artwork reads are public (`0013`) | `TestPublicReadsAreTheSameForEveryone`, `TestHealthIsPublic` | exists | P3-4 (done) |
+| Changes need sign-in; personal reads need sign-in (`0013`) | `TestEveryAdminRouteIsAuthorized` (every admin route, walked from the router) | exists for the admin server; listener personal routes come in phase 4 | P3-4 (done) |
+| No subscriber credentials (`0013`) | `TestNoCredentialOrPersonalRoutes` | exists | P3-4 (done) |
+| Enclosures redirect to a short-lived presigned S3 URL (`0013`) | `TestPodsyncModeRedirectsEpisodesToSignedURLs`, `TestEpisodesRedirectToSignedURLs`, `TestRealS3SignedEpisodeURLIsCheckedByTheServer` (opt-in) | exists, in the opt-in `serve = "podsync"` mode | P3-5 (done) |
+| Startup warns if the bucket is public (`0013`) | `TestProbePublic`, `TestWarnIfBucketIsPublic`, `TestRealS3ProbeTellsPrivateFromPublic` (opt-in) | exists, in `serve = "podsync"` mode | P3-5 (done) |
+| `private_feed` changes indexing only, never access (`0013`) | `TestRenderXMLMatchesPrivateChannelGolden`, `TestPrivateFeedNeedsNoSignIn` | exists | P3-4 (done) |
+
+## 0014: phase 3 details
+
+| Decision (source) | Tests | Status | Owner ticket |
+|---|---|---|---|
+| OIDC verifier is `go-oidc/v3` with `x/oauth2` (`0014`) | `TestEveryWrongTokenIsRejected`, `TestKeycloakTokenFailsForTheWrongAudienceIssuerOrSignature` (opt-in, real Keycloak) | exists | P3-3 (done) |
+| Local login: 5 failures per account and 20 per address in 15 minutes (`0014`) | `TestFiveFailuresLockTheAccountForFifteenMinutes`, `TestTwentyAttemptsPerAddress`, `TestPasswordAuthLockout`, `TestPasswordAuthAddressLimit` | exists | P3-1 (done) |
+| Forwarded address only from `admin.trusted_proxies` (`0014`) | `TestClientAddressTrustsForwardedOnlyFromTrustedProxies`, `TestPasswordAuthTrustsForwardedAddressOnlyFromTrustedProxies` | exists | P3-1 (done) |
+
+## Conflicts to resolve
+
+- **`TestConfigReloaderAppliesFeedsAndTokens` and `TestWatchConfigFile`** expect file edits to feed configuration to take effect. `0008` Q6 makes the file ignored for feeds after the one-time seed. These tests must be replaced in P4-7, which switches feed ownership. They stay until then.
+- **Resolved in P3-1:** the old limiter (10 failures per 5 minutes, per address, no per-account limit) is replaced by `pkg/loginlimit` with the `0014` limits. `TestFailureLimiterWindow` was removed with the old limiter, and `TestPasswordAuthLockout` now expects the account to lock from every address.
+
+## Not covered by any ticket yet
+
+Nothing in phases 2 and 3 is left unowned. Every row above names an owner.

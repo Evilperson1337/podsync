@@ -31,6 +31,10 @@ const (
 	rssDateMatchThreshold = 24 * time.Hour
 )
 
+// RSSProvider is an overlay.Provider that fetches a show's official RSS feed (Config.Custom.
+// RSSMetadataURL) and matches its items against the builder-produced episodes by title/date
+// similarity, to backfill metadata the source platform doesn't provide (e.g. season/episode
+// numbers) or correct titles/descriptions using the show's own canonical feed.
 type RSSProvider struct {
 	client *http.Client
 }
@@ -67,6 +71,8 @@ type rssMatch struct {
 	dateDiff   time.Duration
 }
 
+// NewRSSProvider creates an RSSProvider using client to fetch feeds, or a client with a 20s timeout
+// if client is nil.
 func NewRSSProvider(client *http.Client) *RSSProvider {
 	if client == nil {
 		client = &http.Client{Timeout: 20 * time.Second}
@@ -74,10 +80,17 @@ func NewRSSProvider(client *http.Client) *RSSProvider {
 	return &RSSProvider{client: client}
 }
 
+// Name identifies this provider as "rss" in logs.
 func (p *RSSProvider) Name() string {
 	return "rss"
 }
 
+// Apply fetches cfg.Custom.RSSMetadataURL (skipping if unset) and matches its items against
+// result's episodes by title/date similarity. Each matched episode has its title, description,
+// season/episode numbers, and episode type overwritten from the matching RSS item (see
+// applyRSSMetadata), and all episodes are then renumbered by applyRSSOrdering. Any failure (unset
+// URL, fetch error, no episodes to match, no matches found) is logged and treated as a no-op: Apply
+// always returns nil, since this overlay must never fail the feed build it enriches.
 func (p *RSSProvider) Apply(ctx context.Context, cfg *feed.Config, result *model.Feed) error {
 	rssURL := strings.TrimSpace(cfg.Custom.RSSMetadataURL)
 	if rssURL == "" {
@@ -141,6 +154,8 @@ func (p *RSSProvider) fetch(ctx context.Context, rssURL string) ([]*rssItem, err
 	}))
 }
 
+// httpStatusError reports a non-200 HTTP response fetching an RSS feed, carrying the status code so
+// the resulting error message identifies which response was unexpected.
 type httpStatusError struct {
 	statusCode int
 }

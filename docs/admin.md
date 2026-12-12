@@ -1,0 +1,395 @@
+# Admin Interface
+
+Podsync includes an optional admin interface: a dashboard showing every feed's schedule, last run, errors, episode counts and Audiobookshelf export, and an editor for every configuration option.
+
+It runs on **its own port**, separate from the podcast server. Podcast apps need unauthenticated access to feeds and episodes, while the admin interface must never be public; keeping them on different listeners lets a reverse proxy protect one without affecting the other.
+
+The configuration file stays the source of truth. The editor reads and writes that file, and you can keep editing it by hand as a fallback.
+
+## Enable it
+
+### First launch
+
+You normally do not need to create a configuration file manually. Start
+Podsync with the path you want to use:
+
+```bash
+./bin/podsync --config ./config.toml
+```
+
+If the path does not exist, Podsync creates a minimal configuration that
+contains only the admin interface, bound to `127.0.0.1:8081`, and prints its
+address, the `admin` username and a temporary password once. Every other option
+keeps its default until you change it.
+
+Sign in and the **Setup** tab opens: set global retention, optionally upload a
+Rumble `cookies.txt`, and choose your own admin password. In the new interface,
+`/app/` opens **First-run setup** (`/app/setup`) with the same steps and the same result. No feed is created;
+the uploaded cookie export is validated and stored with owner-only permissions.
+Feeds, API tokens, storage, and podcast-server options are on the
+**Configuration** tab. Settings in `[admin]`, including the new password, take effect after a
+restart. The new password is the one HTTP Basic sign-in uses; the sign-in page keeps
+the temporary password until you change it on the **Account** page (P4-9).
+
+The temporary password is intentionally printed only to the startup terminal.
+Do not put it in a shell history, paste it into a ticket, or expose port 8081
+to the network. For Docker, mount the directory containing the configuration so
+the generated file and later saves persist.
+
+```toml
+[admin]
+enabled = true
+port = 8081                          # must differ from [server] port
+auth = "proxy"                       # or "password"
+trusted_proxies = ["172.18.0.10"]    # proxy mode: the reverse proxy's address or network
+user_header = "Remote-User"          # proxy mode: header carrying the signed-in user
+```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `enabled` | `false` | Start the admin interface. |
+| `bind_address` | all addresses | Address to listen on. |
+| `port` | `8081` | Admin port. Must differ from `server.port`. |
+| `auth` | (required) | `proxy` or `password`. |
+| `trusted_proxies` | (required for `proxy`) | IP addresses or CIDR ranges allowed to connect. |
+| `user_header` | `Remote-User` | Header with the authenticated user name (`proxy`). |
+| `username` | `admin` | Login name (`password`). |
+| `password_hash` | (required for `password`) | bcrypt hash from `podsync --hash-password`. |
+
+Changes to `[admin]` take effect after a restart.
+
+## Authentication modes
+
+### `proxy`: sign in through your reverse proxy (recommended)
+
+Your reverse proxy authenticates the user (for example SWAG with Authelia or Authentik, or oauth2-proxy in front of Keycloak) and forwards the user name in a header. Podsync accepts a request only when:
+
+1. it comes **directly** from an address in `trusted_proxies` (the TCP peer; `X-Forwarded-For` is never trusted), and
+2. it carries a non-empty `user_header`.
+
+Anything else is rejected (`403` for an untrusted address, `401` without a user). Rejections are logged with the peer address, which helps when setting `trusted_proxies`.
+
+**Security requirements for proxy mode:**
+
+- **Never route the admin port through the proxy without authentication.** The proxy must set `user_header` itself, overwriting any value the client sent. The auth includes shown below do this; a location without them would let a client send its own `Remote-User`.
+- **Do not publish the admin port** on the host (`ports:` in Docker). Only the proxy should reach it.
+- **Keep `trusted_proxies` narrow.** Any container that can reach the admin port from a trusted address can claim to be any user. Trust the proxy's own address (give it a fixed IP) or a network that only the proxy and Podsync share, rather than a broad Docker network.
+- Loopback counts too: `localhost` may connect over IPv6 (`::1`), so list `::1` as well as `127.0.0.1` if you test locally.
+
+### `password`: HTTP Basic authentication
+
+For setups without single sign-on, or for direct access on a trusted LAN:
+
+```bash
+podsync --hash-password            # prompts twice, prints the hash
+echo 'my long passphrase' | podsync --hash-password   # scripted
+docker run --rm -i <your podsync image> --hash-password   # in Docker
+```
+
+```toml
+[admin]
+enabled = true
+auth = "password"
+password_hash = "$2a$10$..."
+```
+
+Passwords must be at least 12 characters. Five failed sign-ins on an account within 15 minutes lock that account for 15 minutes, from every address. One address may fail 20 times within 15 minutes. If the admin interface sits behind a reverse proxy, list it in `trusted_proxies` so these limits apply to the real client address rather than the proxy's. Basic authentication sends the password with every request, so use it only over HTTPS (for example behind SWAG) or on a trusted network.
+
+HTTP Basic sign-in is deprecated for the browser and stays for scripts. A browser that opens the admin interface without credentials goes to the sign-in page instead of getting a Basic prompt. If a browser still signs in with Basic, the admin interface shows a notice. A request with a `Range` header, such as a media player's, gets a plain `401` without a Basic challenge, so send credentials with the first request.
+
+### Local accounts and sign-in sessions
+
+Podsync keeps users and sign-in sessions in a management database. By default it is `management.db` in the directory that holds `[database] dir`, so a volume that holds the episode database holds this too. Set `[database] management_file` to put it elsewhere. Podsync opens it on every start, applies any schema migrations, and writes a backup next to it before each migration of an existing database. A brand-new database has nothing to back up, so its first start writes none.
+
+On first start, Podsync creates the **recovery administrator** from `admin.password_hash`. It is a local account, so it can sign in even when your identity provider is down. It is created once; changing `password_hash` later does not change it. Without a `password_hash`, Podsync logs a warning and creates no recovery account.
+
+Browsers sign in on the sign-in page (`/login.html`), where every page opened without credentials leads. After signing in, the browser returns to the page you opened. **Sign out** in the sidebar ends the session. Scripts sign in at `POST /api/v1/session` and sign out at `DELETE /api/v1/session`. A session lasts 30 minutes without use and at most 12 hours. Its cookie is `Secure`, so browsers keep it only over HTTPS, or on `localhost` and `127.0.0.1`. Reach the admin interface over HTTPS from anywhere else.
+
+#### Users
+
+The **Users** screen appears once sign-in sessions are on. On it, an administrator can:
+
+- add a local account as an administrator or a listener. The username is up to 64 letters, digits, `.`, `_`, `@` or `-`, and the password is at least 12 characters.
+- disable or enable an account. Disabling signs the account out everywhere.
+- reset an account's password. A reset also signs the account out everywhere.
+
+The recovery administrator can't be disabled, so one way in always works. Its password can be reset.
+
+#### Your account
+
+The **Account** page of the new interface (`/app/account`) shows who you are signed in as, your role, how you signed in, and when your session ends. **Sign out** stops playback and ends the session. If you signed in with a local account's password, you can change it there: give the current password and a new one of at least 12 characters. The change signs the account out everywhere else and keeps you signed in. Wrong current passwords count like failed sign-ins, so five in 15 minutes lock the account. Changing the recovery administrator's password this way changes the local account only; HTTP Basic sign-in keeps using `admin.password_hash`.
+
+The screen also shows the group mapping from `[access]`, read-only. To change it, edit the deployment configuration.
+
+### OpenID Connect (Keycloak and others)
+
+Podsync can sign administrators in through any OpenID Connect provider. Keycloak is the one it is tested against.
+
+```toml
+[oidc]
+issuer_url = "https://keycloak.example.com/realms/podsync"
+client_id = "podsync"
+client_secret = "env:PODSYNC_OIDC_CLIENT_SECRET"   # or file:/run/secrets/oidc
+admin_redirect_url = "https://podsync-admin.example.com/api/v1/oidc/callback"
+groups_claim = "groups"
+
+[access]
+administrator_groups = ["podsync-admins"]
+listener_groups = ["family"]
+```
+
+Register `admin_redirect_url` with the provider as a valid redirect URI, and add a mapper that puts the user's groups in the ID token under `groups_claim`. Group names are compared exactly: with Keycloak's "full group path" on, a group arrives as `/podsync-admins`, so list it that way or turn the option off.
+
+Sign in at `/api/v1/oidc/login`. Only members of an `administrator_groups` group get into the admin interface; anyone in no listed group gets no access. Podsync checks the token's issuer, audience, signature, and expiry, the nonce, and the state, and uses PKCE.
+
+Podsync contacts the provider only when someone signs in, so it starts even if the provider is down, and the recovery administrator can still sign in with its password. A `client_secret` reference that cannot be read (an unset variable or a missing file) stops startup.
+
+## SWAG example
+
+Route a separate hostname, such as `podsync-admin.example.com`, to the admin port, and keep your existing public hostname pointed at the podcast port (8080).
+
+`/config/nginx/proxy-confs/podsync-admin.subdomain.conf`:
+
+```nginx
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name podsync-admin.*;
+
+    include /config/nginx/ssl.conf;
+
+    # Pick ONE authentication provider and enable its server include.
+    include /config/nginx/authelia-server.conf;
+    #include /config/nginx/authentik-server.conf;
+
+    location / {
+        # ...and the matching location include. Required: it authenticates the request and
+        # sets the user header that Podsync trusts.
+        include /config/nginx/authelia-location.conf;
+        #include /config/nginx/authentik-location.conf;
+
+        include /config/nginx/proxy.conf;
+        include /config/nginx/resolver.conf;
+        set $upstream_app podsync;
+        set $upstream_port 8081;
+        set $upstream_proto http;
+        proxy_pass $upstream_proto://$upstream_app:$upstream_port;
+    }
+}
+```
+
+Set `user_header` to the header your provider's include sets. SWAG's Authelia include sets `Remote-User` (the default); its Authentik include sets `X-authentik-username`. Check the include files in `/config/nginx/` for your SWAG version.
+
+### Keycloak
+
+SWAG has no built-in Keycloak include. Run [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/) with the Keycloak OIDC provider and `--set-xauthrequest`, point an nginx `auth_request` at it, and forward its user header:
+
+```nginx
+auth_request_set $user $upstream_http_x_auth_request_preferred_username;
+proxy_set_header X-Auth-Request-Preferred-Username $user;
+```
+
+```toml
+user_header = "X-Auth-Request-Preferred-Username"
+```
+
+(`X-Auth-Request-User` also works if you prefer the Keycloak user ID over the user name.)
+
+## New interface preview
+
+The new interface is at `/app/` on the admin port, beside the current one. It has the sidebar, the account menu and an address for every workspace, such as `/app/feeds/<feed ID>`, so a link to a feed or an episode can be bookmarked and shared. Back and Forward work. The workspaces are placeholders for now: each one moves over from the current interface in a later release, and the current screen goes only when its replacement is ready.
+
+**Play** on an episode's page plays a downloaded episode in the player at the bottom of the window. The player keeps playing while you move between pages, and **Close** stops it. When your session ends, or you sign out, playback stops and the player clears. Signing in again does not resume it.
+
+## Dashboard
+
+The **Feeds** tab lists every configured feed with its schedule, next run, last success or failure (with the error), episode counts by state and Audiobookshelf link count. It refreshes every 30 seconds.
+
+**Update now** queues an immediate update of a feed, outside its schedule. If the feed is already queued or updating, nothing extra is queued and the button says so.
+
+When a Rumble session is configured, or any feed is a Rumble feed, a **Rumble session** panel shows whether Premium episodes will download:
+
+| State | Meaning |
+| --- | --- |
+| Premium access confirmed | The last Rumble update saw Premium access. |
+| Not checked yet | The cookies file looks usable; the next Rumble update will confirm it. Also shown after the file is replaced. |
+| No session configured | Premium episodes are skipped. |
+| No Premium access | The last update saw no Premium access: the session has probably expired. |
+| Session expired | Every rumble.com cookie in the file has expired. |
+| Cookies file unusable | The file is missing or not in Netscape `cookies.txt` format. |
+
+The panel also lists the file path, the number of usable cookies, the earliest cookie expiry, when the session was last checked, and a warning if the file is readable by other users. Cookie values are never shown. Feeds with skipped Premium episodes show an **N need Premium** chip. See [Rumble](rumble.md).
+
+## Signatures
+
+The **Signatures** tab works with recurring clips (intros, ad stingers, outros) in a show's episodes. Pick a
+show, then choose an uploaded clip or upload a new one, and set the action and optional padding, occurrence
+count and thresholds (blank fields use the defaults).
+
+- **Check** searches one downloaded episode and shows where the clip was found, with timestamps, confidence,
+  and how much audio the action would remove.
+- **Scan all downloaded episodes** does the same for every downloaded episode of the show, newest first.
+- **Apply…** re-downloads that episode from its source and trims the fresh copy with the show's rules plus the
+  clip, then replaces the published episode, updates the feed and refreshes its Audiobookshelf link. Starting
+  from a fresh download means an episode trimmed earlier is never trimmed twice; if anything fails, the
+  existing episode is left as it was. Podcast clients that already downloaded the episode keep their copy.
+- **Add as rule for this show** saves the clip and action to the show's `signature_rules`, so every new
+  download is trimmed automatically. This needs the configuration editor.
+
+Checks, scans and applies run in the background, one at a time, and can be canceled; the page shows progress
+and keeps recent results until Podsync restarts. An episode already trimmed by a clip when it was downloaded
+no longer contains it, so a check of that episode finds nothing. Checking and scanning read the downloaded
+media, so they need local storage; Apply works with any storage. Detection uses the same settings as
+automatic trimming, so a clip that matches here matches during downloads too.
+
+## Logs
+
+The **Logs** page has two views.
+
+**Processing reports** say, in plain sentences, what Podsync did with each episode the last time its media was processed (a download or a reprocess). Each report lists what every skip source found and what was cut, for example:
+
+- `Looked up SponsorBlock for 'dQw4w9WgXcQ.mp3' (video ID dQw4w9WgXcQ)`
+- `intro found at 0:00–0:05, trimming` and `outro not found`
+- `sponsor found at 1:00–1:10 but kept: Only 1 vote(s), below this feed's minimum of 3.`
+- `Signature 'clip.wav' found at 2:30–2:33 (confidence 94%), trimming` or `Signature 'clip.wav' not found in 'ep.mp3'`
+- `Found 2 silences in 'ep.mp3', shortened 1`
+- `Cut 0:13 from 'ep.mp3' (3:32 → 3:19)` or `Nothing to cut in 'ep.mp3'`
+
+A sponsor source that could not be used (SponsorBlock unreachable, a missing signature file) is flagged as a **Problem**. You can filter by feed and outcome (trimmed, nothing cut, problems), search the text, and open the episode's skip-segments page from its title. Reports come from the record kept on each episode, so they survive restarts; each episode shows its most recent processing. The same sentences are also written to the log as `[trim] …` lines.
+
+**Log** shows the raw log events with a level filter, a feed filter, and search that highlights matches in messages and fields. **Follow** appends new entries as they arrive (the view stays pinned to the bottom unless you scroll up), **Load older** pages back, **Wrap** toggles long lines, **Download** saves the matching entries as a text file, and clicking a line shows all of its fields. Values of fields that look like secrets (tokens, passwords, cookies, API keys) are replaced with `***`.
+
+The log view holds the most recent 10,000 entries in memory, so it starts empty after a restart; the log file or terminal keeps the full history. Debug entries appear only when Podsync runs with `--debug` or `[log] debug = true`.
+
+## Managing feeds
+
+The **Feeds** page in the sidebar manages the feeds themselves, without opening the full settings editor:
+
+- **Add feed** takes a source URL (YouTube, Vimeo, SoundCloud, Twitch or Rumble) and checks it as you leave the field: it reports what it recognises (for example "YouTube channel") or why it cannot use the URL, without contacting the provider. The feed ID is suggested from the URL and can be edited before saving. You can also set the format, quality, how often to check, episodes checked per update, maximum video height, how many episodes to keep, and whether the feed is in the OPML file or hidden from directories.
+- **Edit** changes those same options for an existing feed. Anything it does not show (filters, SponsorBlock, signature rules, metadata and so on) is left exactly as it was, and **Advanced settings…** jumps to that feed in the settings editor. A feed that uses a custom format or a cron schedule keeps it; change those under Advanced settings.
+- **Remove** takes the feed out of the configuration after a confirmation. It stops updating and its podcast feed is no longer served; its downloaded episodes stay on disk, and the previous configuration is kept in **History**, so it can be restored.
+- **Update now** queues an update, and the feed's name opens its detail page.
+
+Changes are validated and applied like any save in the settings editor (an invalid configuration is never written), and a new feed starts its first update straight away. If the Settings tab has unsaved edits, the Feeds page asks you to save or discard them first so nothing is lost. When the configuration cannot be edited from the admin interface, the page lists the feeds read-only.
+
+## Feeds, activity and storage
+
+The **Overview** lists every feed; click a feed's name for its detail page with the last run, episode counts and its newest episodes, or **Edit settings** to jump to that feed in the configuration editor. **Activity** shows the latest result and next scheduled run of every feed, and **Storage** totals the downloaded episode files per feed. Boolean options in the editor are toggle switches; **Reset to default** removes the stored value.
+
+### Finding a repeated intro or outro
+
+On the **Processing** page, **Find intro** and **Find outro** compare a show's recent episodes and extract the audio they share as a candidate signature clip, which you confirm with Check or Scan before adding it as a rule. See [Finding a repeated intro or outro](repeated-clips.md) for how it works, its requirements and its limits.
+
+### Cutting a clip by hand
+
+When the finder does not find what you want, cut the clip yourself. On the **Processing** page, **Create a clip from an episode** (or **Pick range…** on a row of the downloaded-episodes table) loads an episode's waveform and plays the whole episode:
+
+- **Playing and scrubbing.** **Play/Pause** plays the whole stored episode, not just a selection. **⏪ / ⏩** jump back or forward by the interval chosen in **Jump** (1 s, 5 s, 10 s, 30 s or 1 min). A cyan playhead follows the audio and the view scrolls to keep it on screen while it plays. Click the waveform to move the playhead, and use **Set start here** / **Set end here** to mark the selection edges from it while you listen. Keyboard shortcuts work inside the panel when no field has focus: Space plays or pauses, ← and → jump, `[` and `]` set the start and end.
+- **Moving through the episode.** When zoomed in, the **scroll bar** under the waveform moves the visible window: drag its thumb, click the track, use the ◀ ▶ buttons, or focus the thumb and use the arrow, Page and Home/End keys. Shift + scroll pans, and Ctrl + scroll zooms around the pointer. The waveform stays detailed as you move: the page loads a detailed outline for the area around the view ahead of you.
+- **Selecting.** Drag across the waveform to select a section. Drag either edge to adjust it; dragging an edge past the other flips them. Hovering shows the timestamp under the cursor.
+- **Zooming.** **Zoom to selection** zooms to the section to place its edges to a few milliseconds; **Zoom out** and **Whole episode** go back.
+- **Exact times.** Type into **Start** and **End** (seconds such as `83.5`, or `1:23.5`, or `1:02:03.25`), or nudge them by 0.1 or 1 second. Typing and dragging stay in sync.
+- **Listening to the selection.** **▶ Play selection** plays just the selection with optional 1 or 3 seconds of context, then stops; **Loop** repeats it so you can fine-tune the edges by ear.
+- **Saving.** **Create clip** saves the selection as a `.wav` in the show's signatures directory (a clip must be 0.5 to 120 seconds long). Replacing an existing name asks first. The new clip is selected in the rule form so you can Check or Scan it and then add it as a rule.
+
+Selecting from an episode needs its media on local storage. The clip is cut from the stored file, so it comes from what is stored now: a section already trimmed out by a rule is not there to select. Whole-episode playback uses your browser's own audio support, so a stored format your browser cannot play (some video containers, for example) will show an error while the waveform and clip tools keep working.
+
+### Skip segments for an episode
+
+Click an episode on a feed's page to see what its skip sources report. The timeline marks each segment on the episode's waveform: SponsorBlock segments for the video (when SponsorBlock is on for the feed) and signature clips found by a check. Solid bars are what your settings remove when downloading; outlined bars are only reported, for example a SponsorBlock category you did not select. The side panel totals the removal with the same trim plan downloads use, so the preview shows the final duration, and each segment's details explain why it is or is not removed.
+
+Signature clips are searched on demand: use **Check** on a rule to look for it in this episode. Times are on the original recording, so an episode that was already trimmed at download is shorter than the timeline, and the waveform (drawn from the stored file) is then not time-aligned. The SponsorBlock lookup contacts the public SponsorBlock API and is cached for ten minutes; nothing is looked up when SponsorBlock is off for the feed. Each time an episode's media is processed (a download, or a reprocess), Podsync records what each source found and what was cut, so the page can show it later even after a restart and even though the stored file no longer contains the removed parts. **Reprocess episode** re-downloads the episode and processes it again with the feed's current SponsorBlock, signature and [silence](silence.md) settings; the stored file is replaced only if that succeeds. Apart from running checks and reprocessing, the page is read-only: change what is removed in the feed's settings.
+
+## Editing the configuration
+
+The **Configuration** tab shows every option from the configuration schema, grouped by section, with its description. Use **Find an option** to search option names and descriptions; matching options remain visible with their containing sections expanded. Feeds, API tokens, signature rules and hooks can be added, renamed, reordered and removed. An empty value generally means “unset” and lets Podsync apply its default; use **Check** to see whether a combination of settings is valid before saving.
+
+Common destinations: add a feed under `[feeds]`; configure provider API keys under `[tokens]`; set global retention under `[cleanup]`; configure Rumble Premium cookies under `[providers.rumble]`; set the public podcast address under `[server]`; choose local or S3 storage under `[storage]`; and configure signature audio processing under `[signatures]` and each feed's `signature_rules`.
+
+- **Check** validates the edited configuration exactly as startup would (unknown keys, value types, cron schedules, signature files, `ffmpeg` availability) and shows a preview of the file that will be written. Nothing is written. Each problem is listed with the option it concerns; the option is highlighted in the form, and clicking the problem jumps to it.
+- **Save** validates again, writes the file and applies it immediately: feeds, tokens and other [reloadable settings](../README.md#reloading-the-configuration) take effect right away, and the result lists added, updated and removed feeds. An invalid configuration is never written.
+- **Settings that need a restart** (`[server]`, `[storage]`, `[database]`, `[downloader]`, `[log]`, `[signatures]`, `[audiobookshelf]`, `[admin]`) are saved but show a banner until Podsync is restarted.
+
+Saving rewrites the configuration in a standard format, so hand-written comments and formatting are not retained. A restorable copy of the previous file is kept in **History**. Unknown configuration keys are rejected by validation rather than silently discarded; use the reported path to correct a typo or section placement. Options set by environment variables are displayed but disabled because the environment value takes precedence.
+
+### Export and import
+
+**Export** downloads the configuration file with every secret (API tokens, the admin password hash) replaced by a placeholder, so it is safe to archive or share. **Import** reads a file in the same format as your configuration file and loads it into the editor as unsaved changes; nothing is written until you use **Check** and **Save**. Secrets in an imported file are loaded too. Redacted values (from an export) keep the current secret, and any with nothing to keep must be entered in the editor.
+
+### Files and folders
+
+- **Audiobookshelf directory:** a feed's `audiobookshelf.directory` suggests the folders that already exist under the running `audiobookshelf.podcast_root`.
+- **Signature files:** a signature rule's `file` suggests the clips in that feed's signatures folder (`<signatures root>/<feed ID>/signatures/`), and **Upload…** adds one. Uploads must be audio (wav, mp3, m4a, flac, ogg, opus or aac, up to 50 MB) and are checked with `ffprobe` when it is installed. Uploading a name that already exists asks before replacing it. Uploads are logged with the admin user name.
+
+Both use the running configuration: after changing `podcast_root` or `[signatures] root_dir`, save (and restart for `[signatures]`) before browsing.
+
+### How the file is written
+
+The editor writes the whole file in the same format it was in (TOML, YAML or JSON), in a standard order, with each option's description as a comment. **Comments you added by hand are not kept** when the editor saves; the previous file is kept in History (see below), so nothing is lost.
+
+Every write is parsed back and compared with what you saved before anything reaches disk. The file is replaced atomically (written to a temporary file and renamed). If the configuration file itself is a Docker single-file bind mount, renaming is not possible and the file is rewritten in place instead; mount the directory that contains the file to get atomic saves (see [Reloading the configuration](../README.md#reloading-the-configuration)).
+
+### Hand edits and conflicts
+
+The editor remembers which version of the file it loaded. If the file changes before you save (you edited it by hand, or another admin saved), the save is refused and nothing is overwritten; load the current file and redo your change. Hand edits are applied by the normal [file watcher](../README.md#reloading-the-configuration).
+
+### Secrets
+
+API tokens and the admin password hash are **write-only**. They are never sent to the browser: the editor shows "Set (hidden)", and you can replace or remove a value but not read it. Unchanged secrets are kept from the file on save. For token providers, add a provider key (for example `youtube` or `vimeo`) and enter one or more keys; multiple keys are rotated.
+
+The admin password is set with **Set password** under `[admin]`: the password is hashed on the server with bcrypt, and only the hash is written. It takes effect after a restart.
+
+### Environment overrides
+
+Options set by environment variables (`PODSYNC__<SECTION>__<KEY>` or `PODSYNC_<PROVIDER>_API_KEY`) are shown disabled with the variable's name: the environment wins over the file, so editing them would have no effect. Environment values are never written to the file.
+
+### History
+
+Every save and restore first keeps the replaced file next to the configuration as `<name>.bak.<UTC time>` (the last 10 versions, readable only by the Podsync user because they contain secrets). The **History** tab lists them; **Restore** writes a version back byte for byte, including its original comments, and applies it. Restoring also keeps the version it replaces, so a restore can itself be undone.
+
+Every save and restore is logged with the admin user name.
+
+## API
+
+The dashboard is backed by a small JSON API on the admin port (all endpoints require authentication):
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/me` | The signed-in user, their role, the auth mode and the Podsync version. `auth_method` says how this request signed in: `password` or `oidc` (a session), `basic` or `proxy`, or empty for a session started before Podsync recorded it. |
+| `GET /api/status` | Every configured feed with schedule, next run, last success/failure, episode counts by state, Audiobookshelf link count and skipped Premium episodes, plus the Rumble session status. |
+| `GET /api/v1/library` | Every configured feed as the Library shows it: `id`, `title` (the configured title, else the source's, else the ID), `author`, `category`, `url`, `provider` (`youtube`, `vimeo`, `soundcloud`, `twitch` or `rumble`; absent when the URL is not recognised), `format`, `schedule`, `next_run`, `last_success_at`, `last_failure_at`, `last_failure` (URLs in it lose their query, which can hold an API key), `episodes` (counts by state), `artwork_url` when the feed has artwork, `rss_url`, the feed's public RSS address under `server.hostname`, `audiobookshelf` (`directory` and `linked`, the episodes hardlinked there) when the feed exports to Audiobookshelf, and `premium_skipped`, the episodes waiting on an entitled Rumble session. |
+| `GET /api/v1/feeds/{id}/artwork` | The feed's artwork: the configured `cover_art`, else the image the source reported at the last update. The admin server fetches it (JPEG, PNG, GIF or WebP, at most 5 MB, read from the bytes, never SVG) and keeps a copy in memory for a day, because the interface loads images only from its own origin. It never connects to link-local, multicast or unspecified addresses. `404` when the feed has no artwork, `503` when the source could not be fetched (asked again after 10 minutes). |
+| `GET /api/schema` | JSON Schema of the configuration, generated from Podsync's configuration types. Secret values are marked `x-secret`. |
+| `GET /api/config` | The configuration file as a document, with secrets masked, its `version`, environment overrides and sections waiting for a restart. |
+| `POST /api/config/validate` | Validate `{"document": ...}` without writing; returns errors, restart-only sections and a preview. |
+| `PUT /api/config` | Save `{"document": ..., "version": ...}`. `409` if the file changed since `version`, `422` if invalid. |
+| `GET /api/config/backups` | Saved versions, newest first. |
+| `POST /api/config/backups/{name}/restore` | Restore a saved version, given the current `{"version": ...}`. |
+| `POST /api/password-hash` | Hash `{"password": ...}` (12+ characters) for `admin.password_hash`. |
+| `POST /api/feeds/{id}/update` | Queue an immediate update. `202` with `{"queued": true, "operation_id": ...}`. The update is accepted, not finished: follow it at `/api/v1/operations/{id}`. `queued` is `false` when an update of the feed is already queued or running, and `operation_id` then follows that update. |
+| `GET /api/v1/operations` | Operations started by a `202` response, newest first: `{"operations": [...]}`. Administrators see every operation. Listeners see only their own. |
+| `GET /api/v1/operations/{id}` | One operation: `id`, `kind` (`feed-update` or `signature-job`), `label`, `feed_id` (the feed it works on, when it works on one), `owner`, `state` (`queued`, `running`, `succeeded`, `failed` or `cancelled`), `progress` (0 to 1, or `null` when unknown), `error` when it failed, and `created_at` and `updated_at`. `404` for an unknown operation, and for one the caller may not see. Operations are kept in memory: a restart forgets them. Finished ones are kept for an hour, at most 200. |
+| `GET /api/audiobookshelf/directories` | Folders under the running `podcast_root`. |
+| `GET /api/feeds/{id}/signatures` | Signature files for a feed. |
+| `POST /api/feeds/{id}/signatures` | Upload a signature file (multipart field `file`, optional `replace=true`). `409` if the name exists. |
+| `GET /api/feeds/{id}/episodes` | A feed's episodes, newest first, with status and whether they are downloaded. |
+| `GET /api/v1/feeds/{id}/episodes/{episode}` | One episode, for Episode details: the list's fields, `description` (the summary when there is none), `link` (the source's page), `media_available` (the media route can serve the file), `newer` and `older` (`id` and `title` of the next episode each way, newest first), and `diagnostics` for administrators: the media `file` name, `last_error` and `reason` (URLs in them lose their query, which can hold an API key), `last_error_at`, `retry_count`, `failure_category`, `decision_source`, `details`, `processed_at`, `metadata_source` and the `audiobookshelf` link. `404` names whether the feed or the episode is missing. |
+| `POST /api/feeds/{id}/signature-jobs` | Start a signature job: `{"kind": "check"\|"scan"\|"apply", "episode_id": ..., "rule": {"file", "action", "pre", "post", "max_matches", "min_score", "min_peak_ratio"}}`. `202` with the job and the `operation_id` that follows it; `422` for an invalid request, `429` when too many jobs are queued. |
+| `GET /api/feeds/{id}/signature-jobs` | Recent signature jobs for a feed, newest first. |
+| `GET /api/signature-jobs/{job}` | One job with its state, progress and per-episode results (matches in seconds). |
+| `POST /api/signature-jobs/{job}/cancel` | Cancel a queued or running job. |
+| `GET /api/v1/session/methods` | Which sign-in methods are on: `{"password": true, "oidc": ...}`. Needs no sign-in. |
+| `GET /api/v1/session` | The browser's session: `user`, `role`, `method` (`password` or `oidc`), `started_at`, `expires_at` (12 hours after sign-in) and `idle_timeout_seconds`. `401` without a session, including for Basic and proxy sign-in. |
+| `POST /api/v1/session/password` | Change your own password: `{"current_password", "new_password"}`. Only for a session started with a local account's password; the account is always the session's. `204`, with a new session cookie: every session of the account ends, this one included, and the browser that asked gets a fresh one. `403` for a wrong current password, which counts against the same sign-in limits (5 wrong passwords lock the account for 15 minutes, for sign-in too); `429` while locked; `422` with field errors (`new_password` shorter than 12 characters); `409` for an identity provider, Basic or proxy sign-in, whose password is managed elsewhere. |
+| `GET /api/v1/users` | Local accounts with role, whether disabled, and which is the recovery administrator. Never includes password hashes. |
+| `POST /api/v1/users` | Add `{"username", "password", "role": "administrator"\|"listener"}`. `201`; `422` with field errors; `409` if the name exists. |
+| `POST /api/v1/users/{name}/disable` | Disable an account and end its sessions. `422` for the recovery administrator. |
+| `POST /api/v1/users/{name}/enable` | Enable an account. |
+| `POST /api/v1/users/{name}/password` | Set `{"password": ...}` and end the account's sessions. `204`. |
+| `GET /api/v1/access` | The group mapping from `[access]`, read-only, and whether OIDC is on. |
+
+Validation errors are returned as `{"path": [...], "message": ...}`, where `path` names the option (list indexes as strings) and is omitted for problems that are not about one option.
+
+Masked secrets are sent as `__podsync_secret_unchanged__`; sending that value back keeps the current secret.
+
+State-changing requests must include an `X-Podsync-Admin` header and come from the same origin.

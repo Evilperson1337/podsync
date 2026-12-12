@@ -1,0 +1,4 @@
+/* Proposed common tokens derived from unified V6 and approved workspaces. */
+:root { color-scheme: dark; --bg:#181614; --panel:#211c18; --walnut:#30241b; --line:#483a30; --ink:#f4e9da; --muted:#b6a495; --accent:#e8aa73; --success:#a8c3a0; --warning:#e8aa73; --danger:#f0a18b; --font-display:Georgia,serif; --font-ui:system-ui,sans-serif; --radius:5px; --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-8:32px; }
+:focus-visible {outline:2px solid var(--accent);outline-offset:3px;}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important;}}

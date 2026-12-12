@@ -2,9 +2,9 @@ package web
 
 import (
 	"encoding/json"
-	"expvar"
 	"fmt"
 	"net/http"
+	"path"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -13,6 +13,8 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 )
 
+// Server is Podsync's public web server: an http.Server pre-configured with handlers for feed/
+// episode file serving and /health. Create one with New. Its reads are public by design.
 type Server struct {
 	http.Server
 	db        db.Storage
@@ -25,32 +27,38 @@ func (s *Server) SetFeedCount(count func() int) {
 	s.feedCount = count
 }
 
+// Config holds the [server] TOML settings that configure New.
 type Config struct {
 	// Hostname to use for download links
-	Hostname string `toml:"hostname"`
+	Hostname string `toml:"hostname" doc:"Public base URL used in feed and episode links, e.g. \"https://podcasts.example.com\". Defaults to http://localhost:<port>."`
 	// Port is a server port to listen to
-	Port int `toml:"port"`
+	Port int `toml:"port" doc:"Port of the podcast web server (default 8080)."`
 	// Bind a specific IP addresses for server
 	// "*": bind all IP addresses which is default option
 	// localhost or 127.0.0.1  bind a single IPv4 address
-	BindAddress string `toml:"bind_address"`
+	BindAddress string `toml:"bind_address" doc:"Address to listen on. Empty or \"*\" listens on all addresses."`
 	// Flag indicating if the server will use TLS
-	TLS bool `toml:"tls"`
+	TLS bool `toml:"tls" doc:"Serve HTTPS directly. Requires certificate_path and key_file_path; not needed behind a TLS reverse proxy."`
 	// Path to a certificate file for TLS connections
-	CertificatePath string `toml:"certificate_path"`
+	CertificatePath string `toml:"certificate_path" doc:"TLS certificate file, used when tls is enabled."`
 	// Path to a private key file for TLS connections
-	KeyFilePath string `toml:"key_file_path"`
+	KeyFilePath string `toml:"key_file_path" doc:"TLS private key file, used when tls is enabled."`
 	// Specify path for reverse proxy and only [A-Za-z0-9]
-	Path string `toml:"path"`
+	Path string `toml:"path" doc:"Optional URL path prefix for feeds and episodes (letters and digits only), for reverse proxies that route by path."`
 	// DataDir is a path to a directory to keep XML feeds and downloaded episodes,
 	// that will be available to user via web server for download.
-	DataDir string `toml:"data_dir"`
+	DataDir string `toml:"data_dir" doc:"Deprecated: use storage.local.data_dir."`
 	// WebUIEnabled is a flag indicating if web UI is enabled
-	WebUIEnabled bool `toml:"web_ui"`
-	// DebugEndpoints enables /debug/vars endpoint for runtime metrics (disabled by default)
-	DebugEndpoints bool `toml:"debug_endpoints"`
+	WebUIEnabled bool `toml:"web_ui" doc:"Serve the simple public feed list at /index.html (feeds must have opml enabled)."`
+	// DebugEndpoints enables runtime metrics at /debug/vars. They are served by the admin interface,
+	// behind admin sign-in, never by this public server.
+	DebugEndpoints bool `toml:"debug_endpoints" doc:"Expose runtime metrics at /debug/vars on the admin interface, behind admin sign-in. Needs [admin] enabled."`
 }
 
+// New builds a Server serving storage (feed XML and episode media) under cfg.Path, plus /health. It configures srv.Addr and srv.Handler but does not start listening; call
+// ListenAndServe (or ListenAndServeTLS, if cfg.TLS is set) to do that. The returned Server's
+// feedCount is nil until SetFeedCount is called, in which case /health omits the configured_feeds
+// field (see healthCheckHandler).
 func New(cfg Config, storage http.FileSystem, database db.Storage) *Server {
 	port := cfg.Port
 	if port == 0 {
@@ -73,7 +81,7 @@ func New(cfg Config, storage http.FileSystem, database db.Storage) *Server {
 	// debug endpoints registered by imported packages (security fix for #799)
 	mux := http.NewServeMux()
 
-	fileServer := http.FileServer(storage)
+	fileServer := serveStorage(storage)
 
 	log.Debugf("handle path: /%s", cfg.Path)
 	mux.Handle(fmt.Sprintf("/%s", cfg.Path), fileServer)
@@ -81,17 +89,16 @@ func New(cfg Config, storage http.FileSystem, database db.Storage) *Server {
 	// Add health check endpoint
 	mux.HandleFunc("/health", srv.healthCheckHandler)
 
-	// Optionally enable debug endpoints (disabled by default for security)
-	if cfg.DebugEndpoints {
-		log.Info("debug endpoints enabled at /debug/vars")
-		mux.Handle("/debug/vars", expvar.Handler())
-	}
+	// Runtime metrics (/debug/vars) are diagnostics, not public reads, so they live on the admin
+	// interface behind admin sign-in. See docs/wayfinder/tickets/0013-phase-3-access-control.md.
 
 	srv.Handler = mux
 
 	return &srv
 }
 
+// HealthStatus is the JSON body returned by GET /health. Status is "healthy" or "unhealthy"; the
+// endpoint responds with HTTP 503 when unhealthy or when computing the status itself failed.
 type HealthStatus struct {
 	Status            string         `json:"status"`
 	Timestamp         time.Time      `json:"timestamp"`
@@ -172,13 +179,50 @@ func (s *Server) healthStatus(r *http.Request) (HealthStatus, error) {
 		status.Message = "no recent download failures detected"
 	}
 	log.WithFields(log.Fields{"status": status.Status, "failed_episodes": status.FailedEpisodes, "failure_categories": status.FailureCategories}).Info("refreshing persisted health summary")
-	_ = s.db.SetHealthSummary(ctx, &model.HealthSummary{
+	// Persisting the summary is a cache to avoid recomputing on every request; a write failure
+	// doesn't invalidate the status just computed above.
+	if err := s.db.SetHealthSummary(ctx, &model.HealthSummary{
 		Status:            status.Status,
 		Timestamp:         status.Timestamp,
 		FailedEpisodes:    status.FailedEpisodes,
 		FailureCategories: status.FailureCategories,
 		Message:           status.Message,
 		ComputedAt:        time.Now(),
-	})
+	}); err != nil {
+		log.WithError(err).Warn("failed to persist health summary cache")
+	}
 	return status, nil
+}
+
+// redirector is storage that sends some downloads elsewhere. S3 storage in "podsync" mode
+// redirects episodes to short-lived signed bucket URLs, so the bucket can stay private.
+type redirector interface {
+	RedirectURL(name string) (string, bool, error)
+}
+
+// serveStorage serves files from storage, redirecting the ones storage says to redirect. Reads are
+// public by design (docs/wayfinder/tickets/0013-phase-3-access-control.md), so no credentials are
+// checked here. A redirect is never cached, because the signed URL it points to expires.
+func serveStorage(storage http.FileSystem) http.Handler {
+	files := http.FileServer(storage)
+	r, ok := storage.(redirector)
+	if !ok {
+		return files
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet || req.Method == http.MethodHead {
+			target, redirect, err := r.RedirectURL(path.Clean(req.URL.Path))
+			if err != nil {
+				log.WithError(err).WithField("path", req.URL.Path).Error("could not sign a download URL")
+				http.Error(w, "storage unavailable", http.StatusBadGateway)
+				return
+			}
+			if redirect {
+				w.Header().Set("Cache-Control", "no-store")
+				http.Redirect(w, req, target, http.StatusFound)
+				return
+			}
+		}
+		files.ServeHTTP(w, req)
+	})
 }

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Podsync Admin</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="login.js" defer></script>
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <h1>Podsync Admin</h1>
+    <p class="muted">Sign in to manage Podsync.</p>
+    <form id="login-form" novalidate>
+      <label for="login-username">Username</label>
+      <input id="login-username" name="username" type="text" autocomplete="username" required autofocus>
+      <label for="login-password">Password</label>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      <div id="login-message" class="notice error" role="alert" hidden></div>
+      <button class="button primary" type="submit">Sign in</button>
+    </form>
+    <a id="login-oidc" class="button login-oidc" href="api/v1/oidc/login" hidden>Sign in with your identity provider</a>
+  </main>
+</body>
+</html>

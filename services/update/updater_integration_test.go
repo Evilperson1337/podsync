@@ -189,6 +189,54 @@ func TestManagerUpdateDownloadFailureIsRetrySafe(t *testing.T) {
 	assert.Equal(t, []string{"ep-1", "ep-1"}, downloader.called)
 }
 
+func TestManagerUpdateRepairsMissingPublishedMedia(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	database := newTestDB(t)
+	storage := newTestLocalStorage(t)
+	downloader := &fakeDownloader{content: map[string]string{"ep-1": "restored-audio"}}
+	feedConfig := &feed.Config{ID: "sample", URL: "https://youtube.com/channel/sample", Format: model.FormatAudio, PageSize: 10}
+	manager := &Manager{
+		hostname: "https://podsync.test", downloader: downloader, db: database, fs: storage,
+		feeds: map[string]*feed.Config{feedConfig.ID: feedConfig},
+		buildFeed: func(_ context.Context, _ *feed.Config) (*model.Feed, error) {
+			return &model.Feed{ID: feedConfig.ID, Title: "Sample", ItemURL: "https://example.com/channel", Episodes: []*model.Episode{{
+				ID: "ep-1", Title: "Episode One", VideoURL: "https://example.com/1", Status: model.EpisodeNew,
+			}}}, nil
+		},
+	}
+
+	require.NoError(t, database.AddFeed(ctx, feedConfig.ID, &model.Feed{ID: feedConfig.ID, Episodes: []*model.Episode{{
+		ID: "ep-1", Title: "Episode One", VideoURL: "https://example.com/1", Status: model.EpisodePublished,
+	}}}))
+	require.NoError(t, manager.Update(ctx, feedConfig))
+	assert.Equal(t, []string{"ep-1"}, downloader.called)
+	assertFileContents(t, filepath.Join(storage.RootDir(), "sample", "ep-1.mp3"), "restored-audio")
+}
+
+func TestManagerUpdateDoesNotRedownloadPresentPublishedMedia(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	database := newTestDB(t)
+	storage := newTestLocalStorage(t)
+	downloader := &fakeDownloader{content: map[string]string{"ep-1": "unexpected"}}
+	feedConfig := &feed.Config{ID: "sample", URL: "https://youtube.com/channel/sample", Format: model.FormatAudio, PageSize: 10}
+	manager := &Manager{
+		hostname: "https://podsync.test", downloader: downloader, db: database, fs: storage,
+		feeds: map[string]*feed.Config{feedConfig.ID: feedConfig},
+		buildFeed: func(_ context.Context, _ *feed.Config) (*model.Feed, error) {
+			return &model.Feed{ID: feedConfig.ID, Title: "Sample", ItemURL: "https://example.com/channel", Episodes: []*model.Episode{{ID: "ep-1", Title: "Episode One", VideoURL: "https://example.com/1", Status: model.EpisodeNew}}}, nil
+		},
+	}
+	require.NoError(t, database.AddFeed(ctx, feedConfig.ID, &model.Feed{ID: feedConfig.ID, Episodes: []*model.Episode{{ID: "ep-1", Title: "Episode One", VideoURL: "https://example.com/1", Status: model.EpisodePublished}}}))
+	_, err := storage.Create(ctx, "sample/ep-1.mp3", strings.NewReader("existing-audio"))
+	require.NoError(t, err)
+	require.NoError(t, manager.Update(ctx, feedConfig))
+	assert.Empty(t, downloader.called)
+	assertFileContents(t, filepath.Join(storage.RootDir(), "sample", "ep-1.mp3"), "existing-audio")
+}
+
 func TestManagerUpdateSummaryAndReasonCodes(t *testing.T) {
 	t.Parallel()
 

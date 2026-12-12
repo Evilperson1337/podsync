@@ -33,10 +33,19 @@ venv/
 /podsync
 podsync.log
 
-db
+/db
 config.toml
 data
 
 .claude/settings.local.json
 podsync.exe
 tmp/
+todo/
+
+# Local secrets, config backups, and logs (may contain credentials or private data)
+/secrets/
+config.toml.bak.*
+/log.log
+
+# Superseded UI handoff iterations (111 MB, not authoritative). They stay on disk.
+/design/ui-redesign/history/

@@ -4,6 +4,8 @@ import (
 	"time"
 )
 
+// Default configuration values applied when a feed or the top-level config leaves the
+// corresponding field unset, plus PathRegex, the allowed character set for a feed's URL path.
 const (
 	DefaultFormat        = FormatVideo
 	DefaultQuality       = QualityHigh

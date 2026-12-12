@@ -1,7 +1,10 @@
 package model
 
+// Type identifies what kind of source URL a feed points at (channel, playlist, ...); see the
+// builder package for how each provider parses its URLs into a Type.
 type Type string
 
+// The supported Type values.
 const (
 	TypeChannel     = Type("channel")
 	TypePlaylist    = Type("playlist")
@@ -11,8 +14,10 @@ const (
 	TypeLivestreams = Type("livestreams")
 )
 
+// Provider identifies which platform a feed's media comes from.
 type Provider string
 
+// The supported Provider values.
 const (
 	ProviderYoutube    = Provider("youtube")
 	ProviderVimeo      = Provider("vimeo")

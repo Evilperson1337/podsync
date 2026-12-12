@@ -1,0 +1,24 @@
+# Implementation tickets
+
+49 tickets, one per work package (plus P4-7, split from P2-3) in `docs/wayfinder/PLAN.md`. P4-6 is an umbrella with seven workspace tickets, P4-6a to P4-6g. Each ticket records its status in its front matter.
+
+Each ticket lists its source section, the decisions it depends on, and its acceptance criteria. Decisions are in `docs/wayfinder/tickets/`.
+
+## Standard checks
+
+Every ticket is done only when `go fmt ./...`, `golangci-lint run`, and `make test` pass, as the plan requires before each commit. Commits use Conventional Commits.
+
+## Order
+
+| Phase | Tickets |
+|---|---|
+| 1 Baseline | P1-1 to P1-5 |
+| 2 Configuration and persistence | P2-1 to P2-5 |
+| 3 Sessions and access control | P3-1 to P3-6 |
+| 4 Frontend shell | P4-1 to P4-9 |
+| 5 Editorial, audio, and decision trace | P5-1 to P5-6 |
+| 6 Ledger, publication, storage, and recovery | P6-1 to P6-7 |
+| 7 Notifications and retirement | P7-1 to P7-6 |
+| 8 Release gates | P8-1 to P8-7 |
+
+Start with phase 1. A ticket is ready when every ticket in its `depends_on` is done.

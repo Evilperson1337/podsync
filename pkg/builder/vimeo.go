@@ -18,6 +18,8 @@ const (
 	vimeoDefaultPageSize = 50
 )
 
+// VimeoBuilder builds feeds from a Vimeo channel, group, or user's uploaded videos via the Vimeo
+// API.
 type VimeoBuilder struct {
 	client *vimeo.Client
 }
@@ -158,6 +160,7 @@ func (v *VimeoBuilder) queryVideos(getVideos getVideosFunc, feed *model.Feed) er
 	}
 }
 
+// Build implements Builder for a Vimeo channel, group, or user link (see ParseURL).
 func (v *VimeoBuilder) Build(ctx context.Context, cfg *feed.Config) (*model.Feed, error) {
 	info, err := ParseURL(cfg.URL)
 	if err != nil {
@@ -213,6 +216,7 @@ func (v *VimeoBuilder) Build(ctx context.Context, cfg *feed.Config) (*model.Feed
 	return nil, errors.New("unsupported feed type")
 }
 
+// NewVimeoBuilder creates a VimeoBuilder authenticated with a personal access token.
 func NewVimeoBuilder(ctx context.Context, token string) (*VimeoBuilder, error) {
 	if token == "" {
 		return nil, errors.New("empty Vimeo access token")

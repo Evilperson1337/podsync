@@ -1,0 +1,1543 @@
+{
+  "settings": {
+    "Server": {
+      "Hostname": "https://podcasts.example.test",
+      "Port": 8080,
+      "BindAddress": "127.0.0.1",
+      "TLS": false,
+      "CertificatePath": "",
+      "KeyFilePath": "",
+      "Path": "",
+      "DataDir": "",
+      "WebUIEnabled": true,
+      "DebugEndpoints": false
+    },
+    "Storage": {
+      "Type": "local",
+      "Local": {
+        "DataDir": "/synthetic/data"
+      },
+      "S3": {
+        "Bucket": "",
+        "Region": "",
+        "EndpointURL": "",
+        "Prefix": "",
+        "Serve": ""
+      }
+    },
+    "Log": {
+      "Filename": "",
+      "MaxSize": 0,
+      "MaxBackups": 0,
+      "MaxAge": 0,
+      "Compress": false,
+      "Debug": false
+    },
+    "Database": {
+      "Dir": "/synthetic/db",
+      "Badger": {
+        "Truncate": false,
+        "FileIO": true
+      },
+      "ManagementFile": "/synthetic/management.db"
+    },
+    "Feeds": {
+      "feed01": {
+        "ID": "feed01",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC01",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed02": {
+        "ID": "feed02",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC02",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed03": {
+        "ID": "feed03",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC03",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "Synthetic Author",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed04": {
+        "ID": "feed04",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC04",
+        "PageSize": 50,
+        "UpdatePeriod": 7200000000000,
+        "CronSchedule": "0 */3 * * *",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed05": {
+        "ID": "feed05",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC05",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed06": {
+        "ID": "feed06",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC06",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 0
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed07": {
+        "ID": "feed07",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC07",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 3
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed08": {
+        "ID": "feed08",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC08",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": [
+          {
+            "Command": [
+              "echo",
+              "downloaded"
+            ],
+            "Shell": "",
+            "Timeout": 30
+          },
+          {
+            "Command": [
+              "echo second-hook"
+            ],
+            "Shell": "sh",
+            "Timeout": 0
+          }
+        ],
+        "OnEpisodeDownloadError": [
+          {
+            "Command": [
+              "echo",
+              "failed"
+            ],
+            "Shell": "",
+            "Timeout": 10
+          }
+        ],
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed09": {
+        "ID": "feed09",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC09",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "Synthetic Alias Author",
+          "Title": "Synthetic Alias Title",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": true,
+          "SponsorBlockCategories": [
+            "sponsor"
+          ],
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "Synthetic Alias Author",
+          "Title": "Synthetic Alias Title",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed10": {
+        "ID": "feed10",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC10",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": true,
+            "Categories": [
+              "sponsor",
+              "intro"
+            ],
+            "MinVotes": 2
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed11": {
+        "ID": "feed11",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC11",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": true,
+          "SponsorBlockCategories": [
+            "selfpromo"
+          ],
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": [
+              "outro"
+            ],
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed12": {
+        "ID": "feed12",
+        "URL": "https://vimeo.com/synthetic/12",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "low",
+        "MaxHeight": 0,
+        "Format": "audio",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "desc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed13": {
+        "ID": "feed13",
+        "URL": "https://soundcloud.com/synthetic-13",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "custom",
+        "CustomFormat": {
+          "YouTubeDLFormat": "bestaudio[ext=m4a]",
+          "Extension": "m4a"
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed14": {
+        "ID": "feed14",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC14",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 720,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 0,
+          "MaxDuration": 0,
+          "MaxAge": 0,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "",
+          "CoverArtQuality": "high",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": [
+          "--no-playlist",
+          "--retries",
+          "3"
+        ],
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": false,
+        "PrivateFeed": false,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": true,
+          "MinSeconds": 4,
+          "ThresholdDB": -45,
+          "KeepSeconds": 0.25
+        },
+        "Audiobookshelf": {
+          "Enabled": false,
+          "Directory": ""
+        }
+      },
+      "feed15": {
+        "ID": "feed15",
+        "URL": "https://www.youtube.com/channel/SYNTHETIC15",
+        "PageSize": 50,
+        "UpdatePeriod": 21600000000000,
+        "CronSchedule": "",
+        "Quality": "high",
+        "MaxHeight": 0,
+        "Format": "video",
+        "CustomFormat": {
+          "YouTubeDLFormat": "",
+          "Extension": ""
+        },
+        "Filters": {
+          "Title": "",
+          "NotTitle": "synthetic-skip",
+          "Description": "",
+          "NotDescription": "",
+          "MinDuration": 60,
+          "MaxDuration": 0,
+          "MaxAge": 365,
+          "MinAge": 0
+        },
+        "Clean": {
+          "KeepLast": 7
+        },
+        "Custom": {
+          "CoverArt": "https://images.example.test/synthetic-15.jpg",
+          "CoverArtQuality": "high",
+          "Category": "Technology",
+          "Subcategories": [
+            "Software"
+          ],
+          "Explicit": false,
+          "Language": "en",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "Synthetic Owner",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "FeedCustom": {
+          "CoverArt": "",
+          "CoverArtQuality": "",
+          "Category": "",
+          "Subcategories": null,
+          "Explicit": false,
+          "Language": "",
+          "Author": "",
+          "Title": "",
+          "Description": "",
+          "OwnerName": "",
+          "OwnerEmail": "",
+          "Link": "",
+          "RSSMetadataURL": "",
+          "SponsorBlockEnabled": false,
+          "SponsorBlockCategories": null,
+          "SponsorBlock": {
+            "Enabled": false,
+            "Categories": null,
+            "MinVotes": 0
+          }
+        },
+        "YouTubeDLArgs": null,
+        "PostEpisodeDownload": null,
+        "OnEpisodeDownloadError": null,
+        "OPML": true,
+        "PrivateFeed": true,
+        "PlaylistSort": "asc",
+        "SignatureRules": null,
+        "Silence": {
+          "Enabled": false,
+          "MinSeconds": 0,
+          "ThresholdDB": 0,
+          "KeepSeconds": 0
+        },
+        "Audiobookshelf": {
+          "Enabled": true,
+          "Directory": "synthetic-shows/feed15"
+        }
+      }
+    },
+    "Tokens": {
+      "vimeo": [
+        "\u003credacted\u003e"
+      ],
+      "youtube": [
+        "\u003credacted\u003e"
+      ]
+    },
+    "Downloader": {
+      "SelfUpdate": false,
+      "Timeout": 15,
+      "CustomBinary": ""
+    },
+    "Signatures": {
+      "RootDir": "/synthetic/signatures"
+    },
+    "Cleanup": {
+      "KeepLast": 7
+    },
+    "Audiobookshelf": {
+      "Enabled": true,
+      "PodcastRoot": "/synthetic/abs"
+    },
+    "Admin": {
+      "Enabled": false,
+      "BindAddress": "",
+      "Port": 8081,
+      "Auth": "",
+      "TrustedProxies": null,
+      "UserHeader": "Remote-User",
+      "Username": "admin",
+      "PasswordHash": ""
+    },
+    "Providers": {
+      "Rumble": {
+        "CookiesFile": "testdata/parity/rumble-cookies.txt"
+      }
+    },
+    "Hooks": {
+      "Allowed": null
+    },
+    "Access": {
+      "AdministratorGroups": null,
+      "ListenerGroups": null
+    },
+    "OIDC": {
+      "IssuerURL": "",
+      "ClientID": "",
+      "ClientSecret": "",
+      "AdminRedirectURL": "",
+      "GroupsClaim": ""
+    }
+  },
+  "resolved_sponsorblock": {
+    "feed01": {
+      "Enabled": false,
+      "Categories": null,
+      "MinVotes": 0
+    },
+    "feed02": {
+      "Enabled": false,
+      "Categories": null,
+      "MinVotes": 0
+    },
+    "feed03": {
+      "Enabled": false,
+      "Categories": null,
+      "MinVotes": 0
+    },
+    "feed04": {
+      "Enabled": false,
+      "Categories": null,
+      "MinVotes": 0
+    },
+    "feed05": {
+      "Enabled": false,
+      "Categories": null,
+      "MinVotes": 0
+    },
+    "feed06": {
+      "Enabled": false,
+      "Categories": null,
+      "MinVotes": 0
+    },
+    "feed07": {
+      "Enabled": false,
+      "Categories": null,
+      "MinVotes": 0
+    },
+    "feed08": {
+      "Enabled": false,
+      "Categories": null,
+      "MinVotes": 0
+    },
+    "feed09": {
+      "Enabled": true,
+      "Categories": [
+        "sponsor"
+      ],
+      "MinVotes": 0
+    },
+    "feed10": {
+      "Enabled": true,
+      "Categories": [
+        "sponsor",
+        "intro"
+      ],
+      "MinVotes": 2
+    },
+    "feed11": {
+      "Enabled": false,
+      "Categories": [
+        "outro"
+      ],
+      "MinVotes": 0
+    },
+    "feed12": {
+      "Enabled": false,
+      "Categories": null,
+      "MinVotes": 0
+    },
+    "feed13": {
+      "Enabled": false,
+      "Categories": null,
+      "MinVotes": 0
+    },
+    "feed14": {
+      "Enabled": false,
+      "Categories": null,
+      "MinVotes": 0
+    },
+    "feed15": {
+      "Enabled": false,
+      "Categories": null,
+      "MinVotes": 0
+    }
+  }
+}

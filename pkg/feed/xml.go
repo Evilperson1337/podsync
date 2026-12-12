@@ -77,6 +77,11 @@ func sortEpisodesForXML(episodes []*model.Episode) {
 	sort.Sort(timeSlice(episodes))
 }
 
+// Build translates a stored model.Feed and its Config into an itunes.Podcast ready for RenderXML.
+// It applies Config's metadata overrides (Custom), falls back to sensible defaults for fields the
+// source provider left empty, and includes only episodes for which model.IsEpisodePublishable is
+// true: episodes still downloading, errored, or otherwise not yet stored are silently omitted from
+// the resulting Podcast rather than causing an error.
 func Build(_ctx context.Context, feed *model.Feed, cfg *Config, hostname string) (*itunes.Podcast, error) {
 	const (
 		podsyncGenerator = "Podsync generator (support us at https://github.com/mxpv/podsync)"
@@ -283,6 +288,9 @@ func Build(_ctx context.Context, feed *model.Feed, cfg *Config, hostname string)
 	return &p, nil
 }
 
+// RenderXML serializes podcast (from Build) and episodes into a complete RSS/iTunes XML document,
+// including the XML declaration header. episodes is used to resolve per-item extensions
+// (season/episode numbers, episode type) that itunes.Podcast's own item list doesn't carry.
 func RenderXML(podcast *itunes.Podcast, episodes []*model.Episode) (string, error) {
 	if podcast == nil {
 		return "", errors.New("podcast is nil")
@@ -473,6 +481,10 @@ func formatDurationHHMMSS(total int64) string {
 	return fmt.Sprintf("%02d:%02d:%02d", hours, minutes, seconds)
 }
 
+// EpisodeName returns the storage filename for episode within feedConfig's feed: the episode ID
+// with an extension derived from feedConfig.Format (mp4, mp3, or CustomFormat.Extension). This is
+// the single source of truth for an episode's on-disk name, used both to write it during download
+// and to build its enclosure URL when rendering the feed.
 func EpisodeName(feedConfig *Config, episode *model.Episode) string {
 	ext := "mp4"
 	if feedConfig.Format == model.FormatAudio {
@@ -485,6 +497,9 @@ func EpisodeName(feedConfig *Config, episode *model.Episode) string {
 	return fmt.Sprintf("%s.%s", episode.ID, ext)
 }
 
+// EnclosureFromExtension maps feedConfig.CustomFormat.Extension to the itunes.EnclosureType used in
+// the RSS enclosure's MIME type, for feeds using model.FormatCustom. It only inspects
+// CustomFormat.Extension, so it is meaningful only when feedConfig.Format is model.FormatCustom.
 func EnclosureFromExtension(feedConfig *Config) itunes.EnclosureType {
 	ext := feedConfig.CustomFormat.Extension
 

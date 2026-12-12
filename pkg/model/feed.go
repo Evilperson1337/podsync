@@ -7,6 +7,7 @@ import (
 // Quality to use when downloading episodes
 type Quality string
 
+// The supported Quality values.
 const (
 	QualityHigh = Quality("high")
 	QualityLow  = Quality("low")
@@ -15,6 +16,7 @@ const (
 // Format to convert episode when downloading episodes
 type Format string
 
+// The supported Format values.
 const (
 	FormatAudio  = Format("audio")
 	FormatVideo  = Format("video")
@@ -24,11 +26,15 @@ const (
 // Playlist sorting style
 type Sorting string
 
+// The supported Sorting values.
 const (
 	SortingDesc = Sorting("desc")
 	SortingAsc  = Sorting("asc")
 )
 
+// Episode is a single item of a Feed, persisted in the database and used both to drive the
+// download pipeline (Status, LastError, RetryCount, ...) and to render the generated RSS/iTunes
+// feed (Title, Description, Duration, ...).
 type Episode struct {
 	// ID of episode
 	ID              string            `json:"id"`
@@ -63,7 +69,61 @@ type Episode struct {
 	Diagnostics     map[string]string `json:"diagnostics,omitempty"`
 	// AudiobookshelfLink records the Audiobookshelf hardlink Podsync created for this episode.
 	AudiobookshelfLink *HardlinkRecord `json:"audiobookshelf_link,omitempty"`
+	// AccessLevel is the content tier reported by the source, for providers that report one.
+	AccessLevel AccessLevel `json:"access_level,omitempty"`
+	// Trim records how the skip sources were applied the last time the episode's media was processed.
+	Trim *TrimRecord `json:"trim,omitempty"`
 }
+
+// TrimSegment is one range a skip source reported for an episode, in seconds on the original
+// recording's timeline.
+type TrimSegment struct {
+	// Source is "sponsorblock" or "signature".
+	Source string `json:"source"`
+	// Category is the SponsorBlock category or the signature file name.
+	Category   string   `json:"category"`
+	Start      float64  `json:"start"`
+	End        float64  `json:"end"`
+	Confidence *float64 `json:"confidence,omitempty"`
+	// Removed reports that the range was part of the trim plan.
+	Removed bool   `json:"removed"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// TrimSource describes how one skip source ran when the media was processed.
+type TrimSource struct {
+	Source string `json:"source"`
+	// State is "ok", "disabled", "unavailable" or "error".
+	State   string `json:"state"`
+	Message string `json:"message,omitempty"`
+	Found   int    `json:"found"`
+	// Selected lists the SponsorBlock categories that were set to be removed, so a report can say
+	// which of them were not found.
+	Selected []string `json:"selected,omitempty"`
+}
+
+// TrimRecord is what the skip sources found when an episode's media was last processed and what was
+// done about it, so the outcome can be reviewed later without re-running detection.
+type TrimRecord struct {
+	At time.Time `json:"at"`
+	// OriginalSeconds is the recording's length before trimming; FinalSeconds after.
+	OriginalSeconds float64 `json:"original_seconds"`
+	FinalSeconds    float64 `json:"final_seconds"`
+	// Applied reports that the published media was actually cut.
+	Applied  bool          `json:"applied"`
+	Sources  []TrimSource  `json:"sources,omitempty"`
+	Segments []TrimSegment `json:"segments,omitempty"`
+}
+
+// AccessLevel is an episode's content tier as reported by its source. The empty value means the
+// source did not say, which is the normal case for providers without paid tiers.
+type AccessLevel string
+
+// The AccessLevel values sources report.
+const (
+	AccessPublic  = AccessLevel("public")
+	AccessPremium = AccessLevel("premium")
+)
 
 // HardlinkRecord identifies a hardlink Podsync created outside its own storage, so it can be
 // verified as Podsync's own even after the Podsync source file is gone.
@@ -73,6 +133,9 @@ type HardlinkRecord struct {
 	Inode  uint64 `json:"inode"`
 }
 
+// Feed is a hosted podcast source: the provider link it was built from, its display metadata, and
+// its Episodes. Feed and Episode records are stored separately in the database (see pkg/db); the
+// Episodes slice is populated by WalkEpisodes and excluded from JSON persistence of Feed itself.
 type Feed struct {
 	ID              string     `json:"feed_id"`
 	ItemID          string     `json:"item_id"`
@@ -98,10 +161,21 @@ type Feed struct {
 	LastFailure     string     `json:"last_failure,omitempty"`
 	PlaylistSort    Sorting    `json:"playlist_sort"`
 	PrivateFeed     bool       `json:"private_feed"`
+	// ViewerPremiumAccess reports, for the build that produced this Feed, whether the source said
+	// the viewer Podsync fetched as may play AccessPremium episodes. It describes the session, not
+	// the feed, so it is not persisted.
+	ViewerPremiumAccess bool `json:"-"`
+	// SessionAttached reports whether that build's requests carried a configured provider session,
+	// i.e. whether ViewerPremiumAccess says anything about the session. Not persisted.
+	SessionAttached bool `json:"-"`
 }
 
+// EpisodeStatus is the workflow state of an episode as it moves from discovery through download,
+// processing, and publication. See IsEpisodePublishable for which states are safe to include in a
+// generated feed.
 type EpisodeStatus string
 
+// The EpisodeStatus values an episode can move through.
 const (
 	EpisodeNew         = EpisodeStatus("new")         // New episode received via API
 	EpisodePlanned     = EpisodeStatus("planned")     // Selected for processing in the current run
@@ -114,6 +188,8 @@ const (
 	EpisodeCleaned     = EpisodeStatus("cleaned")     // Downloaded and later removed from disk due to update strategy
 )
 
+// Failure categories classify why an episode ended up in EpisodeError, for grouping in /health and
+// the admin dashboard.
 const (
 	FailureCategoryProvider   = "provider"
 	FailureCategoryNetwork    = "network"
@@ -123,6 +199,9 @@ const (
 	FailureCategoryUnknown    = "unknown"
 )
 
+// Reason codes explain a per-episode inclusion/exclusion decision (Episode.ReasonCode) for the
+// admin UI, logs, and troubleshooting. They are stored as plain strings rather than a typed
+// enumeration because new reasons are added over time as filters and failure modes are added.
 const (
 	ReasonAlreadyDownloaded       = "already_downloaded"
 	ReasonAlreadyInFeed           = "already_in_feed"
@@ -143,8 +222,12 @@ const (
 	ReasonTranscodeFailed         = "transcode_failed"
 	ReasonStorageWriteFailed      = "storage_write_failed"
 	ReasonRecoveredInterruptedRun = "recovered_interrupted_run"
+	ReasonEntitlementRequired     = "entitlement_required"
+	ReasonAccessLevelUnknown      = "access_level_unknown"
 )
 
+// Decision sources record what made a per-episode decision (Episode.DecisionSource): an explicit
+// feed setting, automatic detection, a cached prior result, or an error path.
 const (
 	DecisionSourceConfiguration = "configuration"
 	DecisionSourceAutomatic     = "automatic_detection"
@@ -152,6 +235,8 @@ const (
 	DecisionSourceError         = "error"
 )
 
+// IsEpisodePublishable reports whether an episode in status should be included in the generated
+// feed: its media has been stored (or, for EpisodeDownloaded, was stored under the legacy status).
 func IsEpisodePublishable(status EpisodeStatus) bool {
 	switch status {
 	case EpisodeStored, EpisodePublished, EpisodeDownloaded:
