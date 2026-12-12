@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/mxpv/podsync/pkg/audiosig"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/fs"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
 )
 
@@ -124,6 +126,16 @@ type signatureJobs struct {
 	queue chan *signatureJob
 }
 
+// FinishedJobStore archives only terminal snapshots. Queued and running jobs stay in memory.
+type FinishedJobStore interface {
+	SaveFinishedSignatureJob(context.Context, mgmtstore.FinishedSignatureJob) error
+	FinishedSignatureJob(context.Context, string) (mgmtstore.FinishedSignatureJob, bool, error)
+	FinishedSignatureJobs(context.Context, string) ([]mgmtstore.FinishedSignatureJob, error)
+}
+
+// SetFinishedJobStore enables durable history for finished signature jobs.
+func (u *Manager) SetFinishedJobStore(store FinishedJobStore) { u.finishedJobs = store }
+
 // StartSignatureJob validates and queues a signature job. Validation errors (unknown feed or
 // episode, bad rule, missing clip, unsupported storage) are returned before anything is queued;
 // model.ErrNotFound marks a missing feed or episode.
@@ -195,10 +207,23 @@ func (u *Manager) StartSignatureJob(req SignatureJobRequest) (SignatureJob, erro
 // SignatureJob returns a job snapshot by ID.
 func (u *Manager) SignatureJob(id string) (SignatureJob, bool) {
 	u.jobs.mu.Lock()
-	defer u.jobs.mu.Unlock()
 	for _, job := range u.jobs.jobs {
 		if job.ID == id {
-			return job.snapshot(), true
+			snapshot := job.snapshot()
+			u.jobs.mu.Unlock()
+			return snapshot, true
+		}
+	}
+	u.jobs.mu.Unlock()
+	if u.finishedJobs != nil {
+		archived, ok, err := u.finishedJobs.FinishedSignatureJob(context.Background(), id)
+		if err != nil {
+			log.WithError(err).Error("failed to read finished signature job")
+		} else if ok {
+			var job SignatureJob
+			if err := json.Unmarshal(archived.Payload, &job); err == nil {
+				return job, true
+			}
 		}
 	}
 	return SignatureJob{}, false
@@ -207,20 +232,40 @@ func (u *Manager) SignatureJob(id string) (SignatureJob, bool) {
 // SignatureJobs returns the recent jobs of a feed, newest first.
 func (u *Manager) SignatureJobs(feedID string) []SignatureJob {
 	u.jobs.mu.Lock()
-	defer u.jobs.mu.Unlock()
 	out := []SignatureJob{}
+	seen := map[string]bool{}
 	for i := len(u.jobs.jobs) - 1; i >= 0; i-- {
 		if job := u.jobs.jobs[i]; job.FeedID == feedID {
 			out = append(out, job.snapshot())
+			seen[job.ID] = true
 		}
 	}
+	u.jobs.mu.Unlock()
+	if u.finishedJobs != nil {
+		archived, err := u.finishedJobs.FinishedSignatureJobs(context.Background(), feedID)
+		if err != nil {
+			log.WithError(err).Error("failed to list finished signature jobs")
+		} else {
+			for _, item := range archived {
+				if seen[item.ID] {
+					continue
+				}
+				var job SignatureJob
+				if err := json.Unmarshal(item.Payload, &job); err != nil {
+					log.WithError(err).WithField("signature_job", item.ID).Warn("could not decode archived signature job")
+					continue
+				}
+				out = append(out, job)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out
 }
 
 // CancelSignatureJob cancels a queued or running job; it reports false for an unknown or finished job.
 func (u *Manager) CancelSignatureJob(id string) bool {
 	u.jobs.mu.Lock()
-	defer u.jobs.mu.Unlock()
 	for _, job := range u.jobs.jobs {
 		if job.ID != id || job.finished() {
 			continue
@@ -228,9 +273,12 @@ func (u *Manager) CancelSignatureJob(id string) bool {
 		job.cancel()
 		if job.State == SignatureJobQueued {
 			job.finish(SignatureJobCanceled, "")
+			u.archiveFinishedJob(job.snapshot())
 		}
+		u.jobs.mu.Unlock()
 		return true
 	}
+	u.jobs.mu.Unlock()
 	return false
 }
 
@@ -293,8 +341,24 @@ func (u *Manager) runSignatureJobs() {
 		default:
 			job.finish(SignatureJobDone, "")
 		}
+		finished := job.snapshot()
+		u.archiveFinishedJob(finished)
 		u.jobs.mu.Unlock()
 		job.cancel()
+	}
+}
+
+func (u *Manager) archiveFinishedJob(job SignatureJob) {
+	if u.finishedJobs == nil || job.FinishedAt == nil {
+		return
+	}
+	payload, err := json.Marshal(job)
+	if err != nil {
+		log.WithError(err).WithField("signature_job", job.ID).Error("failed to encode finished signature job")
+		return
+	}
+	if err := u.finishedJobs.SaveFinishedSignatureJob(context.Background(), mgmtstore.FinishedSignatureJob{ID: job.ID, FeedID: job.FeedID, FinishedAt: *job.FinishedAt, Payload: payload}); err != nil {
+		log.WithError(err).WithField("signature_job", job.ID).Error("failed to archive finished signature job")
 	}
 }
 

@@ -77,6 +77,7 @@ type Manager struct {
 	publication      *PublicationService
 	reviews          ReviewStore
 	history          HistoryStore
+	finishedJobs     FinishedJobStore
 	abs              *audiobookshelf.Exporter
 }
 

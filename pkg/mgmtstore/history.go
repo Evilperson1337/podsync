@@ -125,5 +125,8 @@ func (s *Store) PruneHistory(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM episode_decision_history WHERE recorded_at < ?`, cutoff); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM finished_signature_jobs WHERE finished_at < ?`, cutoff); err != nil {
+		return err
+	}
 	return tx.Commit()
 }

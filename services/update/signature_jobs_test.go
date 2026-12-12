@@ -20,6 +20,7 @@ import (
 	"github.com/mxpv/podsync/pkg/audiobookshelf"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/fs"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/pkg/ytdl"
 )
@@ -133,6 +134,34 @@ func TestSignatureJobCheckFindsClip(t *testing.T) {
 	assert.InDelta(t, 23, result.Matches[0].End, 0.5)
 	assert.InDelta(t, 3, result.RemoveSeconds, 0.5, "remove_segment would cut the clip itself")
 	assert.InDelta(t, 60, result.Duration, 1)
+}
+
+func TestFinishedSignatureJobIsListedAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "management.db")
+	store, _, err := mgmtstore.Open(ctx, path)
+	require.NoError(t, err)
+	f := newSignatureJobFixture(t, &fakeDownloader{})
+	f.manager.SetFinishedJobStore(store)
+	started, err := f.manager.StartSignatureJob(SignatureJobRequest{Kind: SignatureJobCheck, FeedID: "show", EpisodeID: "with", Rule: removeClip})
+	require.NoError(t, err)
+	finished := waitForJob(t, f.manager, started.ID)
+	require.Equal(t, SignatureJobDone, finished.State)
+	require.NoError(t, store.Close())
+
+	reopened, _, err := mgmtstore.Open(ctx, path)
+	require.NoError(t, err)
+	defer reopened.Close()
+	freshManager := &Manager{}
+	freshManager.SetFinishedJobStore(reopened)
+	restored, ok := freshManager.SignatureJob(started.ID)
+	require.True(t, ok)
+	assert.Equal(t, SignatureJobDone, restored.State)
+	assert.Equal(t, finished.Results, restored.Results)
+	listed := freshManager.SignatureJobs("show")
+	require.Len(t, listed, 1)
+	assert.Equal(t, started.ID, listed[0].ID)
+	assert.Empty(t, freshManager.SignatureJobs("other"))
 }
 
 func TestSignatureJobScanCoversDownloadedEpisodes(t *testing.T) {

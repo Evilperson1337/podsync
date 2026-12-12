@@ -256,6 +256,7 @@ func main() {
 	manager.SetOverrides(management)
 	manager.SetReviewStore(management)
 	manager.SetHistoryStore(management)
+	manager.SetFinishedJobStore(management)
 	if err := management.PruneHistory(ctx); err != nil {
 		log.WithError(err).Error("history retention failed at startup")
 	}
