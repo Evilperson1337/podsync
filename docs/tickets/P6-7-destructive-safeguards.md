@@ -18,3 +18,4 @@ Use one safeguard flow for every destructive action, as decided in `0017`.
 - Each of those three requires the feed ID to be typed before it runs.
 - Other consequential actions use a plain confirmation.
 - Each destructive action refuses to run without its dry-run plan and typed ID.
+- Re-import can remove feeds the configuration file no longer has, behind this safeguard. P4-7 left this out: today a re-import (`podsync --reimport --apply`) only adds and updates, and its preview lists the feeds it keeps. Adding removal means filling `mgmtstore.ReimportChanges` with the removed feeds again (P2-3 had this) and exposing it only through the typed confirmation.

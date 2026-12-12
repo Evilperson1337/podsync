@@ -61,10 +61,11 @@ Open the printed address and sign in. The **Setup** tab lets you configure
 global defaults (including retention and optional Rumble cookies) and your own
 admin password; it does not require creating a feed. Add the first feed later
 in **Configuration**, where all settings are searchable by option name or
-description. Use **Check** to validate edits before saving. Saving rewrites the
-configuration file and does not preserve hand-written comments, but keeps the
-previous version in **History**. Restart Podsync when convenient to apply admin
-password changes.
+description. Use **Check** to validate edits before saving. Feeds and global
+settings are saved to the management database. Saving a secret, such as the
+admin password, rewrites the configuration file and does not preserve
+hand-written comments, but keeps the previous version in **History**. Restart
+Podsync when convenient to apply admin password changes.
 
 For a manually managed configuration, you can still copy
 [`config.toml.example`](../config.toml.example) or create a minimal
@@ -208,10 +209,23 @@ restart. It also accepts `SIGHUP`:
 docker kill -s HUP podsync
 ```
 
-Feed changes, provider credentials, and the Rumble cookie-file path are applied
-immediately. Server, storage, database, downloader, logging, and signature
-root changes require a restart. Invalid edits are rejected and the previous
-configuration remains active.
+Provider credentials and the Rumble cookie-file path are applied immediately.
+Server, storage, database, downloader, logging, and signature root changes
+require a restart. Invalid edits are rejected and the previous configuration
+remains active.
+
+Feeds, the `[cleanup]` policy, `downloader.self_update` and `downloader.timeout`
+are read from the file only on the first start, which imports them into the
+management database. After that, change them in the admin interface, or edit
+the file and re-import it:
+
+```sh
+podsync --config config.toml --reimport          # preview; writes nothing
+podsync --config config.toml --reimport --apply  # write, then send SIGHUP
+```
+
+A re-import adds and updates feeds but never removes one. Until you re-import,
+Podsync ignores file edits to these settings and logs a warning.
 
 ## Troubleshooting
 

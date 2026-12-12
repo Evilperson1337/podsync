@@ -19,9 +19,11 @@ Each row links a settled decision to the tests that check it. Existing test name
 | Hook commands come from a deployment allow-list (`0008`) | `TestExecuteHook_*` cover execution, not selection | not written | P2-1 (format), P6-6 (enforcement) |
 | Import keeps explicit false, zero, and empty with presence (`0008` Q5) | none; `TestParityFixtureEffectiveSettings` records effective values, not presence | not written | P2-3 |
 | Export writes canonical keys; unchanged feed exported verbatim (`0008` Q5) | `TestConfigStoreRenderAndParse` (TOML only) | partial | P2-3 |
-| Later file edits to feeds are ignored, with a warning (`0008` Q6) | `TestConfigReloaderAppliesFeedsAndTokens`, `TestWatchConfigFile` | **conflict** | P4-7 (replace both) |
-| Deployment settings read-only in the UI (`0008` Q2) | `TestRestartOnlyChanges` (restart semantics only) | partial | P2-1, P2-5 |
-| Global cleanup and downloader timeout are management settings (`0008` Q7) | `TestGlobalCleanupPolicy` (inheritance only) | partial | P2-3 |
+| Later file edits to feeds are ignored, with a warning (`0008` Q6) | `TestConfigReloaderAppliesStoreFeedsAndFileTokens`, `TestWatchConfigFileReloadsDeploymentSettings`, `TestFirstStartImportsTheGlobalManagementSettings` | exists | P4-7 (done) |
+| TOML seeds the store once; an existing installation keeps its feeds (`0008` Q6) | `TestFirstStartKeepsAnExistingInstallationsFeeds`, `TestImportRunsOnce` | exists | P4-7 (done) |
+| Only a previewed re-import applies file changes; it never removes feeds until P6-7 (`0008` Q6) | `TestRunReimportPreviewsThenAppliesWithoutRemoving`, `TestReimportPreviewsThenApplies`, `TestReimportNeverRemovesAndChecksSettingsRevision` | exists (removal: P6-7) | P4-7 (done), P6-7 |
+| Deployment settings read-only in the UI (`0008` Q2) | `TestConfigStoreRefusesDeploymentEdits`, `TestConfigStoreParseImportsOnlyAddAndUpdate` | exists | P4-7 (done) |
+| Global cleanup and downloader timeout are management settings (`0008` Q7) | `TestImportCarriesTheGlobalManagementSettings`, `TestConfigStoreSaveWritesFeedsToTheStore`, `TestReimportPreviewsAndAppliesTheGlobalManagementSettings` | exists | P4-7 (done) |
 
 ## 0009: launch authentication
 
@@ -77,7 +79,7 @@ Each row links a settled decision to the tests that check it. Existing test name
 
 ## Conflicts to resolve
 
-- **`TestConfigReloaderAppliesFeedsAndTokens` and `TestWatchConfigFile`** expect file edits to feed configuration to take effect. `0008` Q6 makes the file ignored for feeds after the one-time seed. These tests must be replaced in P4-7, which switches feed ownership. They stay until then.
+- **Resolved in P4-7:** `TestConfigReloaderAppliesFeedsAndTokens` and `TestWatchConfigFile` expected file edits to feed configuration to take effect. They are replaced by `TestConfigReloaderAppliesStoreFeedsAndFileTokens`, `TestWatchConfigFileReloadsDeploymentSettings` and `TestWatchConfigFileSettles`.
 - **Resolved in P3-1:** the old limiter (10 failures per 5 minutes, per address, no per-account limit) is replaced by `pkg/loginlimit` with the `0014` limits. `TestFailureLimiterWindow` was removed with the old limiter, and `TestPasswordAuthLockout` now expects the account to lock from every address.
 
 ## Not covered by any ticket yet

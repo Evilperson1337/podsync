@@ -219,9 +219,18 @@ Do not publish the admin port directly. See [Admin interface](./docs/admin.md) f
 
 ### Reloading the configuration
 
-Podsync applies configuration changes without a restart. It checks the configuration file every few seconds and reloads it after a change, and it also reloads on `SIGHUP` (`docker kill -s HUP <container>`).
+Feeds, the global `[cleanup]` policy, `downloader.self_update` and `downloader.timeout` are kept in the management database. On its first start, Podsync imports them from the configuration file. After that, edit them in the [admin interface](./docs/admin.md#where-settings-live), or edit the file and re-import it:
 
-- **Applied immediately:** feeds (added, removed or changed, including filters, signature rules and Audiobookshelf settings), API tokens, and the global `[cleanup]` policy. A new feed gets an initial update right away.
+```bash
+podsync --config config.toml --reimport          # print what would be added or changed; writes nothing
+podsync --config config.toml --reimport --apply  # write it, then send SIGHUP (or restart) to apply
+```
+
+A re-import adds and updates feeds. It never removes one: a feed you delete from the file keeps running until you remove it in the admin interface. Until you re-import, Podsync ignores file edits to these settings and logs one warning per feed each time it starts.
+
+The rest of the file (server, storage, tokens and other deployment settings) is still read from the file. Podsync checks the file every few seconds and reloads it after a change, and it also reloads on `SIGHUP` (`docker kill -s HUP <container>`).
+
+- **Applied immediately:** API tokens and the Rumble cookies file from the file, and feeds and the `[cleanup]` policy when they change in the management database (an admin save, or `SIGHUP` after a re-import). A new feed gets an initial update right away.
 - **Needs a restart:** `[server]`, `[storage]`, `[database]`, `[downloader]`, `[log]`, `[signatures]` and the global `[audiobookshelf]` section. Podsync logs a warning when these change.
 - **Invalid changes are rejected:** if the edited file does not load (a typo, a half-saved file), Podsync logs why and keeps running with the previous configuration.
 - Removing a feed stops its updates. Its downloaded episodes stay in storage.

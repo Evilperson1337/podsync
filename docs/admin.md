@@ -271,7 +271,7 @@ Feeds are managed in the new interface at `/app/`, without opening the full sett
 - **Feed configuration** (`/app/feeds/<feed ID>/settings`) changes every option of an existing feed. Anything you do not change is left exactly as it was.
 - **Update now** queues an update, on a feed's page and in its studio.
 
-Changes are validated and applied like any save in the settings editor (an invalid configuration is never written), and a new feed starts its first update straight away. Removing a feed is done in the settings editor, where the previous configuration is kept in **History**, so it can be restored.
+Changes are validated and applied like any save in the settings editor (an invalid configuration is never saved), and a new feed starts its first update straight away. Feeds are saved to the management database, not the configuration file (see [Where settings live](#where-settings-live)). Removing a feed is done in the settings editor.
 
 ## Feeds, activity and storage
 
@@ -301,21 +301,38 @@ Click an episode on a feed's page to see what its skip sources report. The timel
 
 Signature clips are searched on demand: use **Check** on a rule to look for it in this episode. Times are on the original recording, so an episode that was already trimmed at download is shorter than the timeline, and the waveform (drawn from the stored file) is then not time-aligned. The SponsorBlock lookup contacts the public SponsorBlock API and is cached for ten minutes; nothing is looked up when SponsorBlock is off for the feed. Each time an episode's media is processed (a download, or a reprocess), Podsync records what each source found and what was cut, so the page can show it later even after a restart and even though the stored file no longer contains the removed parts. **Reprocess episode** re-downloads the episode and processes it again with the feed's current SponsorBlock, signature and [silence](silence.md) settings; the stored file is replaced only if that succeeds. Apart from running checks and reprocessing, the page is read-only: change what is removed in the feed's settings.
 
+## Where settings live
+
+Each setting has one owner (decision `0008` in `docs/wayfinder/tickets/`):
+
+| Settings | Owner | In the editor |
+| --- | --- | --- |
+| `[feeds]`, `[cleanup]`, `downloader.self_update`, `downloader.timeout` | Management database | Editable |
+| `[tokens]`, `admin.password_hash`, `oidc.client_secret`, `providers.rumble.cookies_file` | Configuration file (secret references) | Write-only |
+| Everything else: `[server]`, `[storage]`, `[database]`, `[log]`, `[admin]`, `[signatures]`, `[audiobookshelf]`, `[hooks]`, `[access]`, `[oidc]`, `downloader.custom_binary` | Configuration file or environment (deployment settings) | Read-only |
+
+On its first start, Podsync imports the feeds and global settings from the configuration file into the management database. An existing installation keeps the same feeds and settings. After that:
+
+- Edits to these settings in the file are ignored. Podsync logs one warning per changed feed, and one for the global settings, each time it starts or first notices the change.
+- `podsync --reimport` prints what a re-import would add or change, and writes nothing. `podsync --reimport --apply` writes it. Then send `SIGHUP` or restart a running Podsync.
+- A re-import never removes a feed. Remove feeds in the editor. Removing feeds by re-import waits for a typed confirmation (ticket P6-7).
+- To change a deployment setting, edit the configuration file or set an environment variable. The file watcher applies the settings that can change while Podsync runs, and the rest need a restart.
+
 ## Editing the configuration
 
-The **Configuration** tab shows every option from the configuration schema, grouped by section, with its description. Use **Find an option** to search option names and descriptions; matching options remain visible with their containing sections expanded. Feeds, API tokens, signature rules and hooks can be added, renamed, reordered and removed. An empty value generally means “unset” and lets Podsync apply its default; use **Check** to see whether a combination of settings is valid before saving.
+The **Configuration** tab shows every option from the configuration schema, grouped by section, with its description. Deployment settings are shown with a **read-only** badge and cannot be changed here; see [Where settings live](#where-settings-live). Use **Find an option** to search option names and descriptions; matching options remain visible with their containing sections expanded. Feeds, API tokens, signature rules and hooks can be added, renamed, reordered and removed. An empty value generally means “unset” and lets Podsync apply its default; use **Check** to see whether a combination of settings is valid before saving.
 
 Common destinations: add a feed under `[feeds]`; configure provider API keys under `[tokens]`; set global retention under `[cleanup]`; configure Rumble Premium cookies under `[providers.rumble]`; set the public podcast address under `[server]`; choose local or S3 storage under `[storage]`; and configure signature audio processing under `[signatures]` and each feed's `signature_rules`.
 
-- **Check** validates the edited configuration exactly as startup would (unknown keys, value types, cron schedules, signature files, `ffmpeg` availability) and shows a preview of the file that will be written. Nothing is written. Each problem is listed with the option it concerns; the option is highlighted in the form, and clicking the problem jumps to it.
-- **Save** validates again, writes the file and applies it immediately: feeds, tokens and other [reloadable settings](../README.md#reloading-the-configuration) take effect right away, and the result lists added, updated and removed feeds. An invalid configuration is never written.
+- **Check** validates the edited configuration exactly as startup would (unknown keys, value types, cron schedules, signature files, `ffmpeg` availability) and shows a preview of the configuration that will be applied. Nothing is saved. A change to a deployment setting is reported as an error. Each problem is listed with the option it concerns; the option is highlighted in the form, and clicking the problem jumps to it.
+- **Save** validates again, saves feeds and global settings to the management database and secrets to the configuration file, and applies them immediately: feeds, tokens and other [reloadable settings](../README.md#reloading-the-configuration) take effect right away, and the result lists added, updated and removed feeds. An invalid configuration is never saved.
 - **Settings that need a restart** (`[server]`, `[storage]`, `[database]`, `[downloader]`, `[log]`, `[signatures]`, `[audiobookshelf]`, `[admin]`) are saved but show a banner until Podsync is restarted.
 
-Saving rewrites the configuration in a standard format, so hand-written comments and formatting are not retained. A restorable copy of the previous file is kept in **History**. Unknown configuration keys are rejected by validation rather than silently discarded; use the reported path to correct a typo or section placement. Options set by environment variables are displayed but disabled because the environment value takes precedence.
+Saving a secret rewrites the configuration file in a standard format, so hand-written comments and formatting are not retained, and a copy of the previous file is kept in **History**. Saving only feeds or global settings leaves the file untouched. Unknown configuration keys are rejected by validation rather than silently discarded; use the reported path to correct a typo or section placement. Options set by environment variables are displayed but disabled because the environment value takes precedence.
 
 ### Export and import
 
-**Export** downloads the configuration file with every secret (API tokens, the admin password hash) replaced by a placeholder, so it is safe to archive or share. **Import** reads a file in the same format as your configuration file and loads it into the editor as unsaved changes; nothing is written until you use **Check** and **Save**. Secrets in an imported file are loaded too. Redacted values (from an export) keep the current secret, and any with nothing to keep must be entered in the editor.
+**Export** downloads the configuration file with every secret (API tokens, the admin password hash) replaced by a placeholder, so it is safe to archive or share. **Export** includes the feeds and global settings from the management database. **Import** reads a file in the same format as your configuration file and loads it into the editor as unsaved changes; nothing is written until you use **Check** and **Save**. An import adds and updates feeds, global settings and secrets. Feeds the file does not have are kept, and deployment settings keep their current values. Secrets in an imported file are loaded too. Redacted values (from an export) keep the current secret, and any with nothing to keep must be entered in the editor.
 
 ### Files and folders
 
@@ -326,13 +343,13 @@ Both use the running configuration: after changing `podcast_root` or `[signature
 
 ### How the file is written
 
-The editor writes the whole file in the same format it was in (TOML, YAML or JSON), in a standard order, with each option's description as a comment. **Comments you added by hand are not kept** when the editor saves; the previous file is kept in History (see below), so nothing is lost.
+When a save changes a secret, the editor writes the whole file in the same format it was in (TOML, YAML or JSON), in a standard order, with each option's description as a comment. **Comments you added by hand are not kept** when the editor saves; the previous file is kept in History (see below), so nothing is lost.
 
 Every write is parsed back and compared with what you saved before anything reaches disk. The file is replaced atomically (written to a temporary file and renamed). If the configuration file itself is a Docker single-file bind mount, renaming is not possible and the file is rewritten in place instead; mount the directory that contains the file to get atomic saves (see [Reloading the configuration](../README.md#reloading-the-configuration)).
 
 ### Hand edits and conflicts
 
-The editor remembers which version of the file it loaded. If the file changes before you save (you edited it by hand, or another admin saved), the save is refused and nothing is overwritten; load the current file and redo your change. Hand edits are applied by the normal [file watcher](../README.md#reloading-the-configuration).
+The editor remembers which version of the configuration it loaded: the file and the management database together. If either changes before you save (you edited the file by hand, another admin saved, or a re-import ran), the save is refused and nothing is overwritten; load the current configuration and redo your change. Hand edits to deployment settings and secrets are applied by the normal [file watcher](../README.md#reloading-the-configuration).
 
 ### Secrets
 
@@ -346,9 +363,9 @@ Options set by environment variables (`PODSYNC__<SECTION>__<KEY>` or `PODSYNC_<P
 
 ### History
 
-Every save and restore first keeps the replaced file next to the configuration as `<name>.bak.<UTC time>` (the last 10 versions, readable only by the Podsync user because they contain secrets). The **History** tab lists them; **Restore** writes a version back byte for byte, including its original comments, and applies it. Restoring also keeps the version it replaces, so a restore can itself be undone.
+Every save that rewrites the configuration file first keeps the replaced file next to it as `<name>.bak.<UTC time>` (the last 10 versions, readable only by the Podsync user because they contain secrets). The **History** tab lists them. Restoring one from the editor is no longer offered: it would change deployment settings, which are read-only here, and its feeds are no longer read from the file. To roll the file back, copy a version over it by hand.
 
-Every save and restore is logged with the admin user name.
+Every save is logged with the admin user name.
 
 ## API
 
@@ -361,11 +378,11 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `GET /api/v1/library` | Every configured feed as the Library shows it: `id`, `title` (the configured title, else the source's, else the ID), `author`, `category`, `url`, `provider` (`youtube`, `vimeo`, `soundcloud`, `twitch` or `rumble`; absent when the URL is not recognised), `format`, `schedule`, `next_run`, `last_success_at`, `last_failure_at`, `last_failure` (URLs in it lose their query, which can hold an API key), `episodes` (counts by state), `artwork_url` when the feed has artwork, `rss_url`, the feed's public RSS address under `server.hostname`, `audiobookshelf` (`directory` and `linked`, the episodes hardlinked there) when the feed exports to Audiobookshelf, and `premium_skipped`, the episodes waiting on an entitled Rumble session. |
 | `GET /api/v1/feeds/{id}/artwork` | The feed's artwork: the configured `cover_art`, else the image the source reported at the last update. The admin server fetches it (JPEG, PNG, GIF or WebP, at most 5 MB, read from the bytes, never SVG) and keeps a copy in memory for a day, because the interface loads images only from its own origin. It never connects to link-local, multicast or unspecified addresses. `404` when the feed has no artwork, `503` when the source could not be fetched (asked again after 10 minutes). |
 | `GET /api/schema` | JSON Schema of the configuration, generated from Podsync's configuration types. Secret values are marked `x-secret`. |
-| `GET /api/config` | The configuration file as a document, with secrets masked, its `version`, environment overrides and sections waiting for a restart. |
+| `GET /api/config` | The configuration as a document (the file's deployment settings and secrets, with feeds and global settings from the management database), with secrets masked, its `version`, environment overrides, sections waiting for a restart, and `tiers`: the owner of each path (`management`, `secret` or `deployment`; the longest listed prefix wins). |
 | `POST /api/config/validate` | Validate `{"document": ...}` without writing; returns errors, restart-only sections and a preview. |
-| `PUT /api/config` | Save `{"document": ..., "version": ...}`. `409` if the file changed since `version`, `422` if invalid. |
+| `PUT /api/config` | Save `{"document": ..., "version": ...}`. Management settings go to the management database and secrets to the file. `409` if the configuration changed since `version`, `422` if invalid or if a deployment setting changed. |
 | `GET /api/config/backups` | Saved versions, newest first. |
-| `POST /api/config/backups/{name}/restore` | Restore a saved version, given the current `{"version": ...}`. |
+| `POST /api/config/backups/{name}/restore` | Refused with `422`; copy a backup over the file by hand instead. |
 | `POST /api/password-hash` | Hash `{"password": ...}` (12+ characters) for `admin.password_hash`. |
 | `POST /api/feeds/{id}/update` | Queue an immediate update. `202` with `{"queued": true, "operation_id": ...}`. The update is accepted, not finished: follow it at `/api/v1/operations/{id}`. `queued` is `false` when an update of the feed is already queued or running, and `operation_id` then follows that update, a scheduled one included. |
 | `GET /api/v1/operations` | Operations started by a `202` response or by the schedule, newest first: `{"operations": [...]}`. Administrators see every operation. Listeners see only their own, and never one the schedule started. |

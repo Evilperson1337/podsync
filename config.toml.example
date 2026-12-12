@@ -6,6 +6,11 @@
 # Unknown keys are rejected at startup, so a misspelled option is reported (with its line number)
 # instead of being silently ignored.
 
+# Feeds ([feeds]), the global cleanup policy ([cleanup]), downloader.self_update and
+# downloader.timeout are imported into the management database on Podsync's first start. After
+# that, change them in the admin interface, or edit this file and run podsync --reimport (preview)
+# and podsync --reimport --apply. Until then, Podsync ignores edits to them here and logs a warning.
+
 # Global cleanup policy applied to feeds that don't specify their own cleanup policy.
 # When set, this policy is used as a fallback for all feeds.
 # Comment out or remove this section if you don't want a global cleanup policy.
