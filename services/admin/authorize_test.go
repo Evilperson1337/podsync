@@ -86,6 +86,7 @@ func everyRoute(t *testing.T) map[string]func(*testing.T) (*Server, func(authz.R
 		"skip":       func() SignatureJobs { return &fakeSkipJobs{} },
 		"audio":      func() SignatureJobs { return &fakeAudio{} },
 		"learn":      func() SignatureJobs { return &fakeLearner{} },
+		"reprocess":  func() SignatureJobs { return &fakeReprocessJobs{} },
 	}
 	routes := map[string]func(*testing.T) (*Server, func(authz.Role) *http.Cookie){}
 	for _, newJobs := range variants {

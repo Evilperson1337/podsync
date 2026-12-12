@@ -362,12 +362,20 @@ window.PodsyncEpisode = (() => {
     button.disabled = !preview.media_available;
     button.title = preview.media_available ? "" : "Only episodes with stored media can be reprocessed.";
     button.addEventListener("click", async () => {
-      if (!confirm("Re-download this episode and process it again with the feed's current settings? The stored file is replaced only if processing succeeds.")) return;
       const token = state.token;
       button.disabled = true;
-      button.textContent = "Reprocessing…";
+      button.textContent = "Preparing preview…";
       try {
-        const response = await apiSend("POST", `api/feeds/${encodeURIComponent(state.feedId)}/signature-jobs`, { kind: "reprocess", episode_id: state.episodeId });
+        const plan = await api(`api/feeds/${encodeURIComponent(state.feedId)}/reprocess-preview?episode_id=${encodeURIComponent(state.episodeId)}`);
+        if (token !== state.token) return;
+        const names = plan.episodes.map((episode) => episode.title || episode.id).join("\n");
+        if (!confirm(`Reprocess these ${plan.episodes.length} downloaded episode(s) with the current settings?\n\n${names}\n\n${plan.warning}\n\nThe stored file is replaced only if processing succeeds.`)) {
+          button.textContent = "Reprocess episode";
+          button.disabled = false;
+          return;
+        }
+        button.textContent = "Reprocessing…";
+        const response = await apiSend("POST", `api/feeds/${encodeURIComponent(state.feedId)}/signature-jobs`, { kind: "reprocess", episode_id: state.episodeId, preview_token: plan.token });
         if (!response.ok) throw new Error((response.data && response.data.error) || `HTTP ${response.status}`);
         let job = response.data;
         while (!["done", "failed", "canceled"].includes(job.state)) {

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
 
+	"github.com/mxpv/podsync/pkg/apierror"
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/services/update"
@@ -22,6 +24,10 @@ type SignatureJobs interface {
 	SignatureJob(id string) (update.SignatureJob, bool)
 	SignatureJobs(feedID string) []update.SignatureJob
 	CancelSignatureJob(id string) bool
+}
+
+type ReprocessPreviews interface {
+	PreviewReprocess(context.Context, string, string) (update.ReprocessPreview, error)
 }
 
 // EpisodeSummary is one episode in the episode list.
@@ -38,10 +44,31 @@ type EpisodeSummary struct {
 }
 
 func (s *Server) registerSignatureRoutes(mux *routeMux) {
+	if _, ok := s.opts.Signatures.(ReprocessPreviews); ok {
+		mux.HandleFunc("GET /api/feeds/{id}/reprocess-preview", s.handleReprocessPreview)
+	}
 	mux.HandleFunc("GET /api/feeds/{id}/signature-jobs", s.handleSignatureJobs)
 	mux.HandleFunc("POST /api/feeds/{id}/signature-jobs", s.handleStartSignatureJob)
 	mux.HandleFunc("GET /api/signature-jobs/{job}", s.handleSignatureJob)
 	mux.HandleFunc("POST /api/signature-jobs/{job}/cancel", s.handleCancelSignatureJob)
+}
+
+func (s *Server) handleReprocessPreview(w http.ResponseWriter, r *http.Request) {
+	preview, err := s.opts.Signatures.(ReprocessPreviews).PreviewReprocess(r.Context(), r.PathValue("id"), r.URL.Query().Get("episode_id"))
+	if err != nil {
+		var request *update.AudioRequestError
+		switch {
+		case errors.Is(err, model.ErrNotFound):
+			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindNotFound, Message: "Feed or episode not found."})
+		case errors.As(err, &request):
+			apierror.Write(w, r, apierror.Invalid(request.Message, nil))
+		default:
+			apierror.Write(w, r, err)
+		}
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, preview)
 }
 
 // handleEpisodes lists a configured feed's episodes, newest first.
@@ -97,6 +124,15 @@ func (s *Server) handleStartSignatureJob(w http.ResponseWriter, r *http.Request)
 	job, err := s.opts.Signatures.StartSignatureJob(req)
 	if err != nil {
 		s.ops.Discard(op.ID)
+		if errors.Is(err, update.ErrReprocessPreviewStale) {
+			apierror.Write(w, r, apierror.Conflict("The reprocess preview changed. Review it again.", ""))
+			return
+		}
+		var request *update.AudioRequestError
+		if errors.As(err, &request) {
+			apierror.Write(w, r, apierror.Invalid(request.Message, nil))
+			return
+		}
 		status := http.StatusUnprocessableEntity
 		switch {
 		case errors.Is(err, model.ErrNotFound):
@@ -124,10 +160,11 @@ type startedSignatureJob struct {
 }
 
 var signatureJobVerbs = map[string]string{
-	update.SignatureJobCheck:     "Check for signature",
-	update.SignatureJobScan:      "Scan for signature",
-	update.SignatureJobApply:     "Apply signature rule",
-	update.SignatureJobReprocess: "Reprocess episode",
+	update.SignatureJobCheck:         "Check for signature",
+	update.SignatureJobScan:          "Scan for signature",
+	update.SignatureJobApply:         "Apply signature rule",
+	update.SignatureJobReprocess:     "Reprocess episode",
+	update.SignatureJobReprocessFeed: "Reprocess podcast",
 }
 
 func signatureJobLabel(req update.SignatureJobRequest) string {

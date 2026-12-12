@@ -59,9 +59,11 @@ function setup({ role = ADMINISTRATOR, feedId = "news.daily", answers = {} } = {
     ...answers,
   };
   const calls = [];
+  const requests = [];
   const api = {
     request: async (path, options = {}) => {
       calls.push(options.method ? `${options.method} ${path}` : path);
+      requests.push({ path, options });
       const queue = queues[path];
       if (!queue) throw new Error(`unexpected request ${path}`);
       return queue.length > 1 ? queue.shift() : queue[0];
@@ -95,7 +97,7 @@ function setup({ role = ADMINISTRATOR, feedId = "news.daily", answers = {} } = {
     visibility,
   });
   shell.stage.append(view.page);
-  return { shell, view, page: view.page, calls, finish, tracked, played, navigated, visibility };
+  return { shell, view, page: view.page, calls, requests, finish, tracked, played, navigated, visibility };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -192,10 +194,32 @@ test("Update now queues the update and follows it", async () => {
   assert.deepEqual(tracked, [["op9", "Update Morning News", { retry: { method: "POST", path: UPDATE_PATH } }]]);
 });
 
+test("reprocess shows every planned episode before a write request", async () => {
+  const previewPath = "/api/feeds/news.daily/reprocess-preview";
+  const jobPath = "/api/feeds/news.daily/signature-jobs";
+  const { page, calls, requests, tracked } = setup({ answers: {
+    [previewPath]: [ok({ feed_id: "news.daily", episodes: [{ id: "a", title: "First" }, { id: "b", title: "Second" }], token: "revision-1", warning: "Cuts may differ." })],
+    [jobPath]: [accepted],
+  } });
+  await settle();
+  button(page, "Preview reprocess").click();
+  await settle();
+  assert.ok(calls.includes(previewPath));
+  assert.ok(!calls.includes(`POST ${jobPath}`), "the preview makes no write request");
+  assert.match(page.querySelector(".ps-studio-reprocess").textContent, /First/);
+  assert.match(page.querySelector(".ps-studio-reprocess").textContent, /Second/);
+  button(page, "Reprocess 2 downloaded episodes").click();
+  await settle();
+  assert.ok(calls.includes(`POST ${jobPath}`));
+  assert.deepEqual(requests.find((request) => request.path === jobPath).options.body, { kind: "reprocess_feed", preview_token: "revision-1" });
+  assert.deepEqual(tracked, [["op9", "Reprocess Morning News"]]);
+});
+
 test("a listener's page offers no Update now", async () => {
   const { page } = setup({ role: LISTENER });
   await settle();
   assert.equal(button(page, "Update now"), undefined);
+  assert.equal(button(page, "Preview reprocess"), undefined);
   assert.equal(page.querySelector("h1").textContent, "Morning News");
 });
 

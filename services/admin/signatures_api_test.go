@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -20,6 +21,12 @@ type fakeSignatureJobs struct {
 	startErr error
 	jobs     map[string]update.SignatureJob
 	canceled []string
+}
+
+type fakeReprocessJobs struct{ fakeSignatureJobs }
+
+func (f *fakeReprocessJobs) PreviewReprocess(_ context.Context, feedID, episodeID string) (update.ReprocessPreview, error) {
+	return update.ReprocessPreview{FeedID: feedID, Scope: "episode", Episodes: []update.ReprocessEpisode{{ID: episodeID, Title: "Episode"}}, Token: "preview-1"}, nil
 }
 
 func (f *fakeSignatureJobs) StartSignatureJob(req update.SignatureJobRequest) (update.SignatureJob, error) {
@@ -156,6 +163,25 @@ func TestStartSignatureJobEndpoint(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
 	require.Len(t, list.Operations, 1, "a refused job leaves no operation")
 	assert.Equal(t, accepted.OperationID, list.Operations[0].ID)
+}
+
+func TestReprocessPreviewEndpointAndStaleToken(t *testing.T) {
+	srv, _ := newSignatureServer(t, &fakeSignatureJobs{})
+	jobs := &fakeReprocessJobs{}
+	srv.opts.Signatures = jobs
+	rebuilt, err := New(srv.opts)
+	require.NoError(t, err)
+	preview := serve(rebuilt, editorRequest(http.MethodGet, "/api/feeds/show/reprocess-preview?episode_id=old", "", false))
+	require.Equal(t, http.StatusOK, preview.Code, preview.Body.String())
+	assert.Contains(t, preview.Body.String(), `"token":"preview-1"`)
+	request := `{"kind":"reprocess","episode_id":"old","preview_token":"preview-1"}`
+	started := serve(rebuilt, editorRequest(http.MethodPost, "/api/feeds/show/signature-jobs", request, true))
+	require.Equal(t, http.StatusAccepted, started.Code, started.Body.String())
+	require.Len(t, jobs.started, 1)
+	assert.Equal(t, "preview-1", jobs.started[0].PreviewToken)
+	jobs.startErr = update.ErrReprocessPreviewStale
+	conflict := serve(rebuilt, editorRequest(http.MethodPost, "/api/feeds/show/signature-jobs", request, true))
+	assert.Equal(t, http.StatusConflict, conflict.Code)
 }
 
 func TestSignatureJobEndpoints(t *testing.T) {

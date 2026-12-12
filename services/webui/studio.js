@@ -83,6 +83,8 @@ export function mountStudio(ctx) {
   const admin = role === ADMINISTRATOR;
   const visibility = ctx.visibility ?? globalThis.document;
   const updatePath = feedId === undefined ? "" : `/api/feeds/${encodeURIComponent(feedId)}/update`;
+  const reprocessPath = feedId === undefined ? "" : `/api/feeds/${encodeURIComponent(feedId)}/reprocess-preview`;
+  const jobsPath = feedId === undefined ? "" : `/api/feeds/${encodeURIComponent(feedId)}/signature-jobs`;
 
   /** @type {{feeds: object[], feed?: object, episodes: object[], operations: object[], at: number} | null} */
   let data = null;
@@ -100,13 +102,15 @@ export function mountStudio(ctx) {
   const artHost = h("div", { class: "ps-podcast-art ps-studio-art", hidden: true }, art);
   const facts = h("p", { class: "ps-muted" });
   const updateButton = h("button", { type: "button", class: "ps-primary", onclick: () => updateNow() }, "Update now");
+  const reprocessButton = h("button", { type: "button", onclick: () => previewReprocess() }, "Preview reprocess");
   const updateResult = h("div", { class: "ps-studio-update-result" });
+  const reprocessHost = h("div", { class: "ps-studio-reprocess" });
   const rss = h("span", {});
-  const actions = h("div", { class: "ps-podcast-actions" }, admin ? updateButton : null, rss, admin ? updateResult : null);
+  const actions = h("div", { class: "ps-podcast-actions" }, admin ? updateButton : null, admin ? reprocessButton : null, rss, admin ? updateResult : null);
   const intro = h("div", { class: "ps-podcast-intro" }, h("p", { class: "ps-eyebrow" }, feedId === undefined ? "Publishing" : "Studio / Production"), heading, facts, feedId === undefined ? null : actions);
   const hero = h("header", { class: "ps-podcast-hero" }, artHost, intro);
   const back = feedId === undefined ? null : h("a", { class: "ps-podcast-back", href: href("publishing") }, h("span", { "aria-hidden": "true" }, "← "), "Publishing Studio");
-  const page = h("div", { class: "ps-page ps-studio" }, back, hero, stale, status, body);
+  const page = h("div", { class: "ps-page ps-studio" }, back, hero, admin ? reprocessHost : null, stale, status, body);
 
   // --- The feed list, when no feed is chosen. ---
 
@@ -242,6 +246,35 @@ export function mountStudio(ctx) {
     } else if (state) {
       states.render(state, { host: updateResult });
     }
+  }
+
+  async function previewReprocess() {
+    reprocessButton.disabled = true;
+    const outcome = await api.request(reprocessPath);
+    if (!mounted) return;
+    reprocessButton.disabled = false;
+    if (!outcome.ok) return states.render(fromOutcome(outcome) ?? stateOf("failure", { message: "The reprocess preview could not be loaded." }), { host: reprocessHost, onAction: previewReprocess });
+    const plan = outcome.body;
+    const episodes = plan?.episodes ?? [];
+    const apply = h("button", { type: "button", class: "ps-primary", onclick: () => startReprocess(plan, apply) }, `Reprocess ${episodes.length} downloaded ${episodes.length === 1 ? "episode" : "episodes"}`);
+    reprocessHost.replaceChildren(h("section", { class: "ps-studio-section", "aria-label": "Reprocess preview" },
+      h("h2", {}, "Reprocess preview"),
+      h("p", {}, `The stored media for ${plural(episodes.length, "episode")} would be replaced with a new download using the current settings.`),
+      h("p", { class: "ps-muted" }, plan?.warning ?? ""),
+      h("ul", {}, episodes.map((episode) => h("li", {}, episode.title || episode.id, ` (${episode.id})`))),
+      episodes.length ? apply : h("p", {}, "No downloaded episodes can be reprocessed."),
+      h("button", { type: "button", onclick: () => reprocessHost.replaceChildren() }, "Cancel")));
+  }
+
+  async function startReprocess(plan, button) {
+    button.disabled = true;
+    const outcome = await api.request(jobsPath, { method: "POST", body: { kind: "reprocess_feed", preview_token: plan.token } });
+    if (!mounted) return;
+    button.disabled = false;
+    if (!outcome.ok) return states.render(fromOutcome(outcome) ?? stateOf("failure", { message: "Reprocessing could not be started." }), { host: reprocessHost, onAction: previewReprocess });
+    reprocessHost.replaceChildren(h("p", { role: "status" }, `Reprocessing ${plural(plan.episodes.length, "episode")} has started.`));
+    states.announce(`Reprocessing ${plural(plan.episodes.length, "episode")} has started.`);
+    if (outcome.body?.operation_id) ctx.operations.track(outcome.body.operation_id, `Reprocess ${data?.feed?.title ?? feedId}`);
   }
 
   // --- Loading and outcomes. ---

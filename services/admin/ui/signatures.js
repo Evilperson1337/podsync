@@ -268,13 +268,20 @@ window.PodsyncSignatures = (() => {
       notice(box, "error", "Choose or upload a clip first.");
       return;
     }
-    if (kind === "apply" && !window.confirm(
-      `Re-download "${episode.title}" from its source and trim it with this show's rules plus this clip?\n\n` +
-      "The published episode is replaced. Podcast clients that already downloaded it keep their copy.")) {
-      return;
-    }
     const body = { kind, rule };
     if (episode) body.episode_id = episode.id;
+    if (kind === "apply") {
+      let preview;
+      try {
+        preview = await api(`api/feeds/${encodeURIComponent(state.feedID)}/reprocess-preview?episode_id=${encodeURIComponent(episode.id)}`);
+      } catch (err) {
+        notice(box, "error", "Could not load reprocess preview: " + err.message);
+        return;
+      }
+      const names = preview.episodes.map((item) => item.title || item.id).join("\n");
+      if (!window.confirm(`Re-download and trim these ${preview.episodes.length} downloaded episode(s) with this show's rules plus this clip?\n\n${names}\n\n${preview.warning}\n\nThe published episode is replaced. Podcast clients that already downloaded it keep their copy.`)) return;
+      body.preview_token = preview.token;
+    }
     const response = await apiSend("POST", `api/feeds/${encodeURIComponent(state.feedID)}/signature-jobs`, body);
     if (!response.ok) {
       notice(box, "error", "Could not start: " + errorText(response));
