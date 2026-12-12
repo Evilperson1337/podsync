@@ -14,6 +14,7 @@ import (
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/fs"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/pkg/override"
 )
 
 // PublicationService renders and publishes a feed's XML or the combined OPML to storage, and
@@ -26,6 +27,7 @@ type PublicationService struct {
 	feedsMu   sync.RWMutex
 	feeds     map[string]*feed.Config
 	hostname  string
+	overrides override.Reader
 }
 
 // SetFeeds replaces the feeds included in OPML, e.g. after a configuration reload.
@@ -47,6 +49,9 @@ func NewPublicationService(database db.Storage, storage fs.Storage, feeds map[st
 	return &PublicationService{db: database, fs: storage, publisher: fs.NewPublisher(storage), feeds: feeds, hostname: hostname}
 }
 
+// SetOverrides enables the manual metadata layer for publication.
+func (p *PublicationService) SetOverrides(reader override.Reader) { p.overrides = reader }
+
 // PublishFeedXML renders feedConfig's current episodes to iTunes-compatible RSS and publishes it to
 // storage, then marks every publishable episode as model.EpisodePublished. Episode status is only
 // updated after a successful publish, so a failed upload leaves episodes eligible to be retried.
@@ -54,6 +59,13 @@ func (p *PublicationService) PublishFeedXML(ctx context.Context, feedConfig *fee
 	f, err := p.db.GetFeed(ctx, feedConfig.ID)
 	if err != nil {
 		return err
+	}
+	if p.overrides != nil {
+		items, err := p.overrides.ListOverrides(ctx, feedConfig.ID)
+		if err != nil {
+			return err
+		}
+		f, feedConfig = override.NewSet(items).Apply(f, feedConfig)
 	}
 
 	logger := loggerWithExecution(ctx, log.Fields{"feed_id": feedConfig.ID})
@@ -107,7 +119,7 @@ func (p *PublicationService) PublishFeedXML(ctx context.Context, feedConfig *fee
 func (p *PublicationService) PublishOPML(ctx context.Context) error {
 	logger := loggerWithExecution(ctx, log.Fields{})
 	logger.Debug("building podcast OPML")
-	opmlText, err := feed.BuildOPML(ctx, p.currentFeeds(), p.db, p.hostname)
+	opmlText, err := feed.BuildOPML(ctx, p.currentFeeds(), p.readStorage(), p.hostname)
 	if err != nil {
 		return err
 	}
@@ -129,6 +141,13 @@ func (p *PublicationService) PublishOPML(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (p *PublicationService) readStorage() db.Storage {
+	if p.overrides != nil {
+		return override.ReadStorage{Storage: p.db, Overrides: p.overrides}
+	}
+	return p.db
 }
 
 func (p *PublicationService) readPublicationSummary(ctx context.Context) (*model.PublicationSummary, error) {

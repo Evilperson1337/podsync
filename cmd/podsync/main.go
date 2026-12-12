@@ -27,6 +27,7 @@ import (
 	"github.com/mxpv/podsync/pkg/audiosig"
 	"github.com/mxpv/podsync/pkg/configschema"
 	"github.com/mxpv/podsync/pkg/operation"
+	"github.com/mxpv/podsync/pkg/override"
 	"github.com/mxpv/podsync/pkg/session"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
@@ -252,6 +253,7 @@ func main() {
 		log.WithError(err).Fatal("failed to create updater")
 	}
 	manager.SetRumbleCookiesFile(cfg.Providers.Rumble.CookiesFile)
+	manager.SetOverrides(management)
 	opmlPublisher := update.NewOPMLPublisher(func(buildCtx context.Context) error {
 		return manager.BuildOPMLNow(buildCtx)
 	}, time.Second)
@@ -356,8 +358,8 @@ func main() {
 		validateRuntime := func(next *Config) error { return validateRuntimeDependencies(ctx, next) }
 		adminServer, err := admin.New(admin.Options{
 			Config:     cfg.Admin,
-			Runtime:    adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler, sessions: manager, hostname: cfg.Server.Hostname},
-			DB:         database,
+			Runtime:    overrideRuntime{Runtime: adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler, sessions: manager, hostname: cfg.Server.Hostname}, reader: management},
+			DB:         override.ReadStorage{Storage: database, Overrides: management},
 			Version:    version,
 			ConfigPath: absPath(opts.ConfigPath),
 			Schema:     schema,

@@ -18,3 +18,4 @@ Let a reviewer accept one field without accepting the rest, as decided in `0016`
 - Approving a field writes an override for that field only.
 - Approving the title does not approve the description.
 - A pending queue shows every field waiting for a decision.
+- Approving or clearing an override republishes the affected RSS and OPML so subscribers see the effective value without waiting for a sync.

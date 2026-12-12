@@ -23,6 +23,7 @@ import (
 	"github.com/mxpv/podsync/pkg/fs"
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/pkg/overlay"
+	"github.com/mxpv/podsync/pkg/override"
 	"github.com/mxpv/podsync/pkg/ytdl"
 )
 
@@ -161,6 +162,11 @@ func (u *Manager) SetFeeds(feeds map[string]*feed.Config) {
 	u.feeds = feeds
 	u.configMu.Unlock()
 	u.publicationService().SetFeeds(feeds)
+}
+
+// SetOverrides makes publication use manual metadata without changing the synced layer.
+func (u *Manager) SetOverrides(reader override.Reader) {
+	u.publicationService().SetOverrides(reader)
 }
 
 // SetKeys replaces the API key providers, e.g. after a configuration reload.
