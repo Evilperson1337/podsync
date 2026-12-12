@@ -520,3 +520,104 @@ test("Switch podcast opens the other feed's settings", async () => {
   page.querySelector("ps-publication-selector").dispatchEvent(new CustomEvent("ps-select", { detail: { id: "other" }, bubbles: true }));
   assert.deepEqual(navigated, ["/app/feeds/other/settings"]);
 });
+
+// --- Audio profiles. ---
+
+const PROFILE = { id: 7, name: "Talk", revision: 2, updated_at: "2026-12-12T10:00:00Z", settings: { "silence.enabled": true, "silence.min_seconds": 3 } };
+const PREVIEW = {
+  feed_id: "my show",
+  profile: PROFILE,
+  token: "tok-1",
+  changes: [
+    { field: "silence.enabled", current: null, profile: true },
+    { field: "silence.min_seconds", current: null, profile: 3 },
+    { field: "signature_rules", current: [{ file: "intro.wav", action: "cut_before" }], profile: null },
+  ],
+};
+const profileAnswers = (extra = {}) => ({
+  "GET /api/v1/profiles": [ok({ profiles: [PROFILE] })],
+  "GET /api/v1/feeds/my%20show/profile": [ok({ profile: null })],
+  "GET /api/v1/feeds/my%20show/profile-preview": [ok(PREVIEW)],
+  ...extra,
+});
+const panel = (page) => page.querySelector(".ps-feed-profiles");
+
+test("copying a profile previews every changed setting, copies with the token and shows the saved values", async () => {
+  const copiedFeed = { ...FEED, silence: { enabled: true, min_seconds: 3 }, signature_rules: undefined };
+  const { page, calls, said } = setup({
+    search: "?section=processing",
+    answers: profileAnswers({
+      "GET /api/config": [ok(CONFIG), ok({ ...CONFIG, version: "c3", document: { ...DOCUMENT, feeds: { ...DOCUMENT.feeds, "my show": copiedFeed } } })],
+      "POST /api/v1/feeds/my%20show/profile": [ok({ copied: PREVIEW.changes, reload_error: "" }, "POST")],
+      "GET /api/v1/feeds/my%20show/profile": [ok({ profile: null }), ok({ profile: { profile_id: 7, profile_name: "Talk", copied_revision: 2, profile_revision: 2, copied_at: "2026-12-12T11:00:00Z" } })],
+    }),
+  });
+  await settle();
+  const host = panel(page);
+  assert.equal(host.hidden, false);
+  assert.ok(host.textContent.includes("These settings were not copied from a profile."));
+  button(host, "Preview copy").click();
+  await settle();
+  assert.ok(calls.some((c) => c.path === "/api/v1/feeds/my%20show/profile-preview?profile_id=7"));
+  const rows = host.querySelectorAll("tbody tr").map((row) => row.querySelectorAll("th, td").map((cell) => cell.textContent));
+  assert.deepEqual(rows, [
+    ["Shorten long silences", "Not set (default)", "On"],
+    ["Shortest silence (seconds)", "Not set (default)", "3"],
+    ["Signature rules", "intro.wav (cut_before)", "Not set (default)"],
+  ]);
+  assert.equal(said(), "Copying “Talk” changes 3 settings. Nothing is saved until you copy.");
+  assert.equal(calls.filter((c) => c.key === "POST /api/v1/feeds/my%20show/profile").length, 0, "the preview writes nothing");
+
+  button(host, "Copy into this feed").click();
+  await settle();
+  const post = calls.find((c) => c.key === "POST /api/v1/feeds/my%20show/profile");
+  assert.deepEqual(post.body, { profile_id: 7, preview_token: "tok-1" });
+  assert.equal(control(page, "silence.min_seconds").value, "3", "the form shows the copied values");
+  assert.ok(host.textContent.includes("Copied from “Talk”"));
+  assert.match(said(), /^Copied “Talk” into this feed\./);
+  assert.equal(puts(calls).length, 0, "the copy is the server's save, not the form's");
+});
+
+test("a stale preview is refused and says to preview again; nothing is reloaded", async () => {
+  const { page, calls, said } = setup({
+    search: "?section=processing",
+    answers: profileAnswers({
+      "POST /api/v1/feeds/my%20show/profile": [{ status: 409, ok: false, method: "POST", body: { error: { kind: "conflict", message: "changed" } } }],
+    }),
+  });
+  await settle();
+  button(panel(page), "Preview copy").click();
+  await settle();
+  const configLoads = calls.filter((c) => c.key === "GET /api/config").length;
+  button(panel(page), "Copy into this feed").click();
+  await settle();
+  assert.match(said(), /changed since the preview\. Nothing was copied; preview it again\./);
+  assert.equal(panel(page).querySelector("table"), null, "the stale preview is withdrawn");
+  assert.equal(calls.filter((c) => c.key === "GET /api/config").length, configLoads);
+});
+
+test("profiles wait for unsaved changes, and saving one sends the feed's saved Processing settings", async () => {
+  const { page, calls, said } = setup({
+    search: "?section=processing",
+    answers: profileAnswers({ "POST /api/v1/profiles": [{ status: 201, ok: true, method: "POST", body: { ...PROFILE, id: 8, name: "Mine" } }] }),
+  });
+  await settle();
+  fill(page, "custom.title", "Changed");
+  button(panel(page), "Preview copy").click();
+  await settle();
+  assert.equal(said(), "Save or discard your changes before using profiles.");
+  assert.ok(!calls.some((c) => c.key === "GET /api/v1/feeds/my%20show/profile-preview"));
+  fill(page, "custom.title", "The Show");
+  change(panel(page).querySelector("input"), "Mine");
+  button(panel(page), "Save as new profile").click();
+  await settle();
+  const post = calls.find((c) => c.key === "POST /api/v1/profiles");
+  assert.deepEqual(post.body, { name: "Mine", settings: { signature_rules: [{ file: "intro.wav", action: "cut_before" }] } });
+  assert.equal(said(), "Saved this feed's Processing settings as “Mine”.");
+});
+
+test("without profile routes the panel stays hidden", async () => {
+  const { page } = setup({ search: "?section=processing" });
+  await settle();
+  assert.equal(panel(page).hidden, true);
+});

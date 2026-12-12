@@ -252,6 +252,12 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-feed-config-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ps-feed-config-actions button { min-height: 2.75rem; }
 .ps-feed-config-actions button:disabled { cursor: progress; opacity: 0.7; }
+.ps-feed-profiles-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-self: end; }
+.ps-feed-profiles-actions button { min-height: 2.75rem; }
+.ps-feed-profiles-diff { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ps-feed-profiles-diff caption { text-align: left; font-weight: 600; padding-bottom: var(--space-2); }
+.ps-feed-profiles-diff th, .ps-feed-profiles-diff td { text-align: left; padding: var(--space-2); border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.ps-feed-profiles-preview { display: grid; gap: var(--space-3); }
 .ps-feed-config-ok { color: var(--success); }
 .ps-feed-config-warning { color: var(--warning); }
 .ps-feed-config-preview { display: grid; gap: var(--space-3); min-width: 0; padding-left: var(--space-6); border-left: 1px solid var(--line); }

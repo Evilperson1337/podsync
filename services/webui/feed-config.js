@@ -23,6 +23,7 @@ import { CONFIG_PATH, VALIDATE_PATH, comparison, conflictState, latestConfigurat
 import { drawField, showError } from "./feed-fields.js";
 import { applyChanges, changedFields, draftValue, expandItems, fieldsFor, itemCount, optionLabel, placeIssues, readAt, shown, validate, valuesOf, withFeed } from "./feed-form.js";
 import { GROUPS, SETTINGS, TABS, canonicalFeed, newCommands, retentionDrop, scheduleChanged } from "./feed-settings.js";
+import { mountFeedProfiles } from "./feed-profiles.js";
 import { describeSchedule } from "./schedule.js";
 
 const SIGNATURES = (feedId) => `/api/feeds/${encodeURIComponent(feedId)}/signatures`;
@@ -142,6 +143,17 @@ export function mountFeedConfig(ctx) {
   );
 
   const confirm = h("ps-confirm");
+  // Audio profiles sit above the Processing fields (drawFields appends the fields after them).
+  const profiles = mountFeedProfiles({
+    api,
+    feedId,
+    feed: () => loaded?.feed ?? {},
+    dirty: () => dirty(),
+    confirm,
+    announce: (message) => states.announce(message),
+    copied: () => reloadSaved(),
+  });
+  tabs.panel("processing").append(profiles.node);
   const body = h("div", { class: "ps-feed-config-body", hidden: true }, revisions, aside);
   const page = h(
     "div",
@@ -199,6 +211,18 @@ export function mountFeedConfig(ctx) {
     edited(null);
     select(kept?.section && TABS.some((tab) => tab.id === kept.section) ? kept.section : section, { focus: false });
     loadSignatureFiles();
+    profiles.load();
+  }
+
+  // reloadSaved shows the saved settings again after something other than this form changed them.
+  async function reloadSaved() {
+    const answer = await latestConfiguration(api);
+    if (!mounted || !("snapshot" in answer)) return;
+    adopt(fields(), answer.snapshot);
+    errors = {};
+    drawFields(initial);
+    edited(null);
+    drawErrors();
   }
 
   // adopt takes a configuration snapshot as the one the form edits.
