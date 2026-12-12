@@ -139,6 +139,79 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-episode-diagnostics summary { color: var(--accent); cursor: pointer; }
 .ps-episode-diagnostics code { overflow-wrap: anywhere; }
 
+/* Add feed (add-feed.js). The step list is ps-steps; fields are native controls. */
+.ps-add-feed { max-width: 90rem; gap: var(--space-6); }
+.ps-add-feed-head { display: grid; gap: var(--space-2); padding-bottom: var(--space-6); border-bottom: 1px solid var(--line); }
+.ps-add-feed-head > * { margin: 0; }
+.ps-page.ps-add-feed h1 { font-size: 56px; line-height: 1.05; letter-spacing: -0.02em; }
+.ps-add-feed-status:empty, .ps-add-feed-body[hidden] { display: none; }
+.ps-add-feed-body { display: grid; grid-template-columns: minmax(10rem, 13rem) minmax(0, 1fr) minmax(14rem, 17rem); gap: var(--space-8); align-items: start; }
+.ps-add-feed-main { display: grid; gap: var(--space-4); min-width: 0; padding: 0 var(--space-8); border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.ps-add-feed-main form { display: grid; gap: var(--space-6); }
+.ps-add-feed-step { display: grid; gap: var(--space-4); min-width: 0; }
+.ps-add-feed-step > p, .ps-add-feed-step > h2 { margin: 0; }
+.ps-add-feed-step > h2 { font: 40px/1.1 var(--font-display); letter-spacing: -0.01em; }
+.ps-add-feed-step[hidden], .ps-add-feed .ps-field[hidden], .ps-add-feed-duplicate[hidden], .ps-add-feed-main ps-revision-form[hidden] { display: none; }
+.ps-add-feed .ps-field { display: grid; gap: var(--space-1); min-width: 0; }
+.ps-add-feed .ps-field > label { font-weight: 600; }
+.ps-add-feed .ps-field :where(input:not([type="checkbox"]), select, textarea) { width: 100%; min-height: 2.75rem; box-sizing: border-box; }
+.ps-add-feed textarea { font: inherit; color: inherit; background: var(--walnut); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-2) var(--space-3); resize: vertical; }
+.ps-add-feed :where(input, select, textarea)[aria-invalid="true"] { border-color: var(--danger); }
+.ps-add-feed .ps-field-check label { display: flex; align-items: center; gap: var(--space-3); font-weight: normal; }
+.ps-add-feed .ps-field-check input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--accent); }
+.ps-field-help { margin: 0; color: var(--muted); font-size: 13px; }
+.ps-field-error { margin: 0; color: var(--danger); font-size: 14px; }
+.ps-field-error::before { content: "Error: "; font-weight: 600; }
+.ps-field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-4); align-items: start; }
+.ps-add-feed-check { margin: 0; min-height: 1.4em; color: var(--muted); font-size: 14px; }
+.ps-add-feed-check.is-valid { color: var(--success); }
+.ps-add-feed-check.is-invalid { color: var(--danger); }
+.ps-add-feed-duplicate { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-left: 3px solid var(--tone); background: var(--walnut); }
+.ps-add-feed-duplicate p { margin: 0; }
+.ps-add-feed-group { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.ps-add-feed-group summary { color: var(--accent); cursor: pointer; }
+.ps-add-feed-group[open] { display: grid; gap: var(--space-4); }
+.ps-add-feed-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.ps-add-feed-nav button { min-height: 2.75rem; }
+.ps-add-feed-nav button[hidden] { display: none; }
+.ps-add-feed-nav button:disabled { cursor: progress; opacity: 0.7; }
+.ps-add-feed-position { margin: 0 auto; color: var(--muted); }
+.ps-add-feed-summary { display: grid; margin: 0; }
+.ps-add-feed-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); align-items: center; padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.ps-add-feed-row dt { grid-column: 1; color: var(--muted); font-size: 13px; }
+.ps-add-feed-row dd { grid-column: 1; margin: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.ps-add-feed-row dd.ps-add-feed-edit { grid-column: 2; grid-row: 1 / span 2; }
+.ps-add-feed-file summary { color: var(--accent); cursor: pointer; }
+.ps-add-feed-file pre { overflow: auto; max-height: 24rem; margin: var(--space-2) 0 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font-size: 13px; }
+.ps-add-feed-issues:empty, .ps-add-feed-conflict:empty, .ps-add-feed-compare:empty, .ps-add-feed-save-result:empty { display: none; }
+.ps-add-feed-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-4); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); }
+.ps-add-feed-comparison > .ps-state-actions { grid-column: 1 / -1; }
+.ps-add-feed-side h3 { margin: 0 0 var(--space-2); font-size: 15px; }
+.ps-add-feed-side ul { margin: 0; padding-left: var(--space-4); overflow-wrap: anywhere; }
+.ps-add-feed-warning { color: var(--warning); }
+.ps-add-feed-done { color: var(--success); }
+.ps-add-feed-update { display: grid; gap: var(--space-2); }
+.ps-add-feed-update p { margin: 0; }
+.ps-add-feed-preview { display: grid; gap: var(--space-3); min-width: 0; }
+.ps-add-feed-preview h2 { margin: 0; }
+.ps-add-feed-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); margin: 0; }
+.ps-add-feed-facts dt, .ps-add-feed-facts dd { padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.ps-add-feed-facts dt { color: var(--muted); padding-right: var(--space-3); }
+.ps-add-feed-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+@media (max-width: 1200px) {
+  .ps-add-feed-body { grid-template-columns: minmax(10rem, 13rem) minmax(0, 1fr); }
+  .ps-add-feed-main { padding-right: 0; border-right: 0; }
+  .ps-add-feed-preview { grid-column: 2; padding-top: var(--space-4); border-top: 1px solid var(--line); }
+}
+@media (max-width: 850px) {
+  .ps-page.ps-add-feed h1 { font-size: 40px; }
+  .ps-add-feed-body { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+  .ps-add-feed-main { padding: 0; border: 0; }
+  .ps-add-feed-preview { grid-column: auto; }
+  .ps-add-feed-step > h2 { font-size: 30px; }
+  .ps-add-feed-position { order: -1; width: 100%; margin: 0; }
+}
+
 @media (max-width: 850px) {
   .ps-states { grid-template-columns: minmax(0, 1fr); }
   .ps-states-catalog ul { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }

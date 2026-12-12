@@ -24,6 +24,7 @@ import { createFeeds } from "./feeds.js";
 import { mountLibrary } from "./library.js";
 import { mountPodcast } from "./podcast.js";
 import { mountEpisode } from "./episode.js";
+import { mountAddFeed } from "./add-feed.js";
 import { createBackLinks } from "./back-links.js";
 
 const SIGN_IN = "/login.html";
@@ -97,7 +98,7 @@ function build(me) {
       const view = viewFor(state, router);
       document.title = `${view.title} · Podsync`;
       shell.stage.replaceChildren(view.page);
-      return { heading: view.heading, draft: view.draft, unmount: view.unmount };
+      return { heading: view.heading, draft: view.draft, unmount: view.unmount, canLeave: view.canLeave, update: view.update };
     },
   });
   session = { me, router };
@@ -139,7 +140,7 @@ async function resume() {
 // viewFor draws a route's workspace, or the placeholder for one not built yet: the workspace's
 // title and the IDs it was opened with, or the reason there is nothing to show. A view is
 // {title, heading, page, draft?, unmount?} (docs/ui/workspaces.md).
-function viewFor({ status, route, params, path }, router) {
+function viewFor({ status, route, params, path, draft }, router) {
   if (status === "not-found") {
     return page("Page not found", null, "There is nothing at this address in Podsync.", router);
   }
@@ -162,6 +163,9 @@ function viewFor({ status, route, params, path }, router) {
   if (route.name === "episode") {
     const back = backLinks.feed(params.feedId);
     return mountEpisode({ api, states, operations, feeds, playback, role, params, navigate: router.navigate, back, library });
+  }
+  if (route.name === "add-feed") {
+    return mountAddFeed({ api, states, operations, feeds, role, search, draft, push: router.push, replace: router.replace, navigate: router.navigate });
   }
   const facts = Object.entries(params).map(([name, value]) => [h("dt", {}, PARAM_LABELS[name] ?? name), h("dd", {}, value)]);
   return page(route.title, facts.length > 0 && h("dl", { class: "ps-page-facts" }, facts), null, router);
