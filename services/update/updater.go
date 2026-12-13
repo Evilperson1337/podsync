@@ -718,7 +718,7 @@ func (u *Manager) fetchEpisodes(ctx context.Context, feedConfig *feed.Config, vi
 		pageSize--
 		if pageSize < 0 {
 			if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
-				return u.recordEpisodeDecision(ctx, feedID, existing, "page_size_limit", "episode was not queued because the per-run page size was reached", model.DecisionSourceConfiguration, nil)
+				return u.recordEpisodeDecision(ctx, feedID, existing, model.ReasonPageSizeLimit, "episode was not queued because the per-run page size was reached", model.DecisionSourceConfiguration, nil)
 			}); err != nil {
 				return err
 			}

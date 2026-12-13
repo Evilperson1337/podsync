@@ -4,7 +4,7 @@ Implementation tickets follow the work packages in `docs/wayfinder/PLAN.md`. P4-
 
 Each ticket lists its source section, the decisions it depends on, and its acceptance criteria. Decisions are in `docs/wayfinder/tickets/`.
 
-Phase 5 is closed: P5-1 through P5-6 and the P5-5a to P5-5c sub-tickets are merged. Phase 6 is next.
+Phase 5 is closed: P5-1 through P5-6 and the P5-5a to P5-5c sub-tickets are merged. Phase 6 has begun with P6-1, the page-size exclusion reason. P6-2, the episode ledger, is next.
 
 ## Standard checks
 
