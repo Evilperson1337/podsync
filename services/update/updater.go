@@ -366,6 +366,9 @@ func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config
 		u.recordFeedRunFailure(ctx, feedConfig.ID, err)
 		return summary, errors.Wrap(err, "download failed")
 	}
+	if downloads.Failed > 0 {
+		u.recordFeedRunFailure(ctx, feedConfig.ID, errors.New("one or more episode downloads failed"))
+	}
 	summary.Downloaded = downloads.Downloaded
 	summary.ReusedExistingMedia = downloads.ReusedExistingMedia
 	summary.Skipped = downloads.Skipped
@@ -773,13 +776,14 @@ func accessDecision(level model.AccessLevel, viewerPremiumAccess bool) (reasonCo
 // discarded: if such a write fails, the episode is simply re-evaluated on the next run, either by
 // reconcileFeedState (for episodes left in a transient in-progress state) or by this function's own
 // existing-file check (for a reuse write that didn't stick), so failures self-heal rather than
-// aborting the whole batch.
+// aborting the whole batch. It writes only the episodes in downloadList; recording a feed-level
+// failure is the caller's choice, so episode recovery can download one episode and leave the feed
+// record alone.
 func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config, downloadList []*model.Episode) (downloadSummary, error) {
 	var (
 		downloadCount = len(downloadList)
 		summary       downloadSummary
 		feedID        = feedConfig.ID
-		hadFailures   bool
 	)
 
 	if downloadCount > 0 {
@@ -851,7 +855,6 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 					return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonDownloadFailed, "provider rate limit returned too many requests", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
 				})
 				summary.Failed++
-				hadFailures = true
 				break
 			}
 
@@ -883,7 +886,6 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 				return summary, err
 			}
 			logger.WithFields(itemLogFields(feedConfig, episode, model.ReasonDownloadFailed, "episode download failed", model.DecisionSourceError)).WithError(err).Debug("Failed item")
-			hadFailures = true
 			summary.Failed++
 
 			continue
@@ -911,7 +913,6 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 			}); err != nil {
 				return summary, err
 			}
-			hadFailures = true
 			summary.Failed++
 			continue
 		}
@@ -973,9 +974,6 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 	}
 
 	loggerWithExecution(ctx, log.Fields{"feed_id": feedID, "downloaded": summary.Downloaded, "reused_existing_media": summary.ReusedExistingMedia, "failed": summary.Failed}).Infof("Download stage completed for feed %q: downloaded=%d reused_existing_media=%d failed=%d", feedID, summary.Downloaded, summary.ReusedExistingMedia, summary.Failed)
-	if hadFailures {
-		u.recordFeedRunFailure(ctx, feedID, errors.New("one or more episode downloads failed"))
-	}
 	return summary, nil
 }
 
