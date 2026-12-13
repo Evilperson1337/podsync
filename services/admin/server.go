@@ -33,6 +33,7 @@ var uiFiles embed.FS
 
 // Options configures the admin server.
 type Options struct {
+	Recovery             RecoveryVault
 	Archive              MediaArchive
 	WorkContext          context.Context
 	Publications         PublicationArchive
@@ -122,6 +123,7 @@ func New(opts Options) (*Server, error) {
 	}
 	srv := &Server{opts: opts, auth: auth, ops: ops, artwork: newArtworkCache(nil)}
 	mux := &routeMux{ServeMux: http.NewServeMux()}
+	srv.registerRecoveryRoutes(mux)
 	mux.HandleFunc("GET /api/me", srv.handleMe)
 	mux.HandleFunc("GET /api/status", srv.handleStatus)
 	mux.HandleFunc("GET /api/schema", srv.handleSchema)

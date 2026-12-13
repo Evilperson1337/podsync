@@ -49,6 +49,7 @@ func fullServer(t *testing.T, signatures SignatureJobs) (*Server, func(authz.Rol
 		Profiles:             store,
 		Ledger:               &fakeLedger{},
 		Archive:              &fakeArchive{},
+		Recovery:             &fakeVault{identity: true},
 		Publications:         store,
 		PublicationRebuilder: &fakePublicationTools{},
 		PublicationProber:    &fakePublicationTools{},
