@@ -11,7 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mxpv/podsync/pkg/feed"
@@ -41,13 +41,8 @@ func findBinary(lookPath func(string) (string, error)) (string, error) {
 // which yt-dlp's default does, while an honestly identified client is served normally.
 const RumbleUserAgent = "PodsyncRumble/1.0 (+https://github.com/mxpv/podsync)"
 
-const (
-	// DefaultDownloadTimeout is the per-episode download timeout used when Config.Timeout is unset.
-	DefaultDownloadTimeout = 10 * time.Minute
-	// UpdatePeriod is how often New's background goroutine re-runs youtube-dl's self-update when
-	// Config.SelfUpdate is enabled.
-	UpdatePeriod = 24 * time.Hour
-)
+// DefaultDownloadTimeout is the per-episode download timeout used when Config.Timeout is unset.
+const DefaultDownloadTimeout = 10 * time.Minute
 
 // PlaylistMetadataThumbnail is one thumbnail image reported by youtube-dl for a playlist.
 type PlaylistMetadataThumbnail struct {
@@ -80,8 +75,8 @@ var (
 
 // Config is a youtube-dl related configuration
 type Config struct {
-	// SelfUpdate toggles self update every 24 hour
-	SelfUpdate bool `toml:"self_update" doc:"Update youtube-dl automatically every 24 hours. Ignored when custom_binary is set."`
+	// SelfUpdate lets the Engine Room (pkg/engine) fetch new yt-dlp releases. Off by default.
+	SelfUpdate bool `toml:"self_update" doc:"Fetch new yt-dlp releases every 24 hours and keep the last three, so one can be rolled back. Off by default. Ignored when custom_binary is set."`
 	// Timeout in minutes for youtube-dl process to finish download
 	Timeout int `toml:"timeout" doc:"Download timeout per episode, in minutes (default 10)."`
 	// CustomBinary is a custom path to youtube-dl, this allows using various youtube-dl forks.
@@ -91,21 +86,34 @@ type Config struct {
 // YoutubeDl runs a youtube-dl-compatible binary to download episode media and, for YouTube
 // playlists, to fetch metadata the Data API doesn't provide directly. Create one with New.
 type YoutubeDl struct {
-	path    string
+	// path is the binary to run. The Engine Room (pkg/engine) swaps it on rollback or
+	// self-update. A kept binary is never rewritten in place, so a call that already started
+	// finishes with the binary it read, and calls never wait for each other.
+	path    atomic.Pointer[string]
 	timeout time.Duration
-	// updateLock lets any number of downloads/metadata lookups (RLock) run concurrently with each
-	// other, while Update takes the exclusive Lock so no youtube-dl invocation races against the
-	// binary being replaced on disk mid-self-update.
-	updateLock sync.RWMutex
+}
+
+// newYoutubeDl returns a YoutubeDl that runs path.
+func newYoutubeDl(path string, timeout time.Duration) *YoutubeDl {
+	dl := &YoutubeDl{timeout: timeout}
+	dl.UseBinary(path)
+	return dl
+}
+
+// Binary is the path of the binary that runs.
+func (dl *YoutubeDl) Binary() string {
+	return *dl.path.Load()
+}
+
+// UseBinary makes later calls run path.
+func (dl *YoutubeDl) UseBinary(path string) {
+	dl.path.Store(&path)
 }
 
 // New locates a youtube-dl-compatible binary (cfg.CustomBinary if set, otherwise the first of
 // binaryCandidates on PATH), verifies it runs and that ffmpeg or avconv is available, and returns a ready-to-use
-// YoutubeDl. If cfg.SelfUpdate is set (and no CustomBinary is configured), it performs a blocking
-// update immediately and starts a background goroutine that repeats it every UpdatePeriod. That
-// goroutine runs for the life of the process and does not observe ctx (each update uses its own
-// context.Background()) or otherwise exit early; a failed background update is logged and does not
-// stop the loop or fail New.
+// YoutubeDl. Self-update is not done here: the Engine Room (pkg/engine) keeps downloaded versions
+// and hands the one to run to UseBinary.
 func New(ctx context.Context, cfg Config) (*YoutubeDl, error) {
 	var (
 		path string
@@ -117,7 +125,6 @@ func New(ctx context.Context, cfg Config) (*YoutubeDl, error) {
 
 		// Don't update custom youtube-dl binaries.
 		log.Warnf("using custom youtube-dl binary, turning self updates off")
-		cfg.SelfUpdate = false
 	} else {
 		path, err = findBinary(exec.LookPath)
 		if err != nil {
@@ -134,10 +141,7 @@ func New(ctx context.Context, cfg Config) (*YoutubeDl, error) {
 
 	log.Debugf("download timeout: %d min(s)", int(timeout.Minutes()))
 
-	ytdl := &YoutubeDl{
-		path:    path,
-		timeout: timeout,
-	}
+	ytdl := newYoutubeDl(path, timeout)
 
 	// Make sure youtube-dl exists
 	version, err := ytdl.exec(ctx, "--version")
@@ -149,23 +153,6 @@ func New(ctx context.Context, cfg Config) (*YoutubeDl, error) {
 
 	if err := ytdl.ensureDependencies(ctx); err != nil {
 		return nil, err
-	}
-
-	if cfg.SelfUpdate {
-		// Do initial blocking update at launch
-		if err := ytdl.Update(ctx); err != nil {
-			log.WithError(err).Error("failed to update youtube-dl")
-		}
-
-		go func() {
-			for {
-				time.Sleep(UpdatePeriod)
-
-				if err := ytdl.Update(context.Background()); err != nil {
-					log.WithError(err).Error("update failed")
-				}
-			}
-		}()
 	}
 
 	return ytdl, nil
@@ -203,26 +190,6 @@ func (dl *YoutubeDl) ensureDependencies(ctx context.Context) error {
 	return nil
 }
 
-// Update runs the binary's self-update. It holds updateLock's exclusive lock for its duration, so a
-// concurrent Download or PlaylistMetadata call blocks until the update finishes (and vice versa,
-// Update waits for any in-flight downloads/lookups), avoiding a download racing against the binary
-// being replaced on disk mid-run. Unlike Update, Download and PlaylistMetadata only take the shared
-// read lock, so multiple downloads/lookups can run concurrently with each other.
-func (dl *YoutubeDl) Update(ctx context.Context) error {
-	dl.updateLock.Lock()
-	defer dl.updateLock.Unlock()
-
-	log.Info("updating youtube-dl")
-	output, err := dl.exec(ctx, "--update", "--verbose")
-	if err != nil {
-		log.WithError(err).Error(output)
-		return errors.Wrap(err, "failed to self update youtube-dl")
-	}
-
-	log.Info(output)
-	return nil
-}
-
 // PlaylistMetadata fetches a YouTube playlist's metadata by running youtube-dl with
 // --playlist-items 0 (metadata only, no items) and -J (JSON output). It returns ErrTooManyRequests
 // if the provider responded with HTTP 429.
@@ -235,8 +202,6 @@ func (dl *YoutubeDl) PlaylistMetadata(ctx context.Context, url string) (metadata
 		"--no-warnings", // suppress warnings
 		url,
 	}
-	dl.updateLock.RLock()
-	defer dl.updateLock.RUnlock()
 	output, err := dl.exec(ctx, args...)
 	if err != nil {
 		log.WithError(err).Errorf("youtube-dl error: %s", url)
@@ -282,9 +247,6 @@ func (dl *YoutubeDl) Download(ctx context.Context, feedConfig *feed.Config, epis
 
 	args := buildArgs(feedConfig, episode, filePath)
 
-	dl.updateLock.RLock()
-	defer dl.updateLock.RUnlock()
-
 	output, err := dl.exec(ctx, args...)
 	if err != nil {
 		log.WithError(err).Errorf("youtube-dl error: %s", filePath)
@@ -321,7 +283,7 @@ func (dl *YoutubeDl) exec(ctx context.Context, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, dl.timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, dl.path, args...)
+	cmd := exec.CommandContext(ctx, dl.Binary(), args...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return string(output), errors.Wrap(err, "failed to execute youtube-dl")

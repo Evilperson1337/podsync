@@ -40,6 +40,7 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 
 	"github.com/mxpv/podsync/pkg/db"
+	"github.com/mxpv/podsync/pkg/engine"
 	"github.com/mxpv/podsync/pkg/fs"
 	"github.com/mxpv/podsync/pkg/ytdl"
 )
@@ -243,6 +244,10 @@ func main() {
 	if err != nil {
 		log.WithError(err).Fatal("youtube-dl error")
 	}
+	engineRoom, err := openEngineRoom(ctx, cfg, management, downloader)
+	if err != nil {
+		log.WithError(err).Fatal("failed to open the Engine Room")
+	}
 
 	database, err := db.NewBadger(&cfg.Database)
 	if err != nil {
@@ -310,6 +315,9 @@ func main() {
 
 	// In Headless mode, do one round of feed updates and quit
 	if opts.Headless {
+		if _, err := engineRoom.Update(ctx); err != nil && !errors.Is(err, engine.ErrDisabled) {
+			log.WithError(err).Error("downloader self-update failed")
+		}
 		started := time.Now()
 		var summaries []*update.FeedSyncSummary
 		for _, _feed := range cfg.Feeds {
@@ -329,6 +337,10 @@ func main() {
 	}
 
 	group, ctx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		engineRoom.Run(ctx) // returns at once while self-update is off
+		return nil
+	})
 	group.Go(func() error {
 		ticker := time.NewTicker(24 * time.Hour)
 		defer ticker.Stop()
@@ -432,6 +444,7 @@ func main() {
 		adminServer, err := admin.New(admin.Options{
 			Archive:     manager,
 			Recovery:    recoveryVaultOption(vault),
+			Engine:      engineRoom,
 			WorkContext: ctx,
 			Config:      cfg.Admin,
 			Runtime:     overrideRuntime{Runtime: adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler, sessions: manager, hostname: cfg.Server.Hostname}, reader: management},

@@ -250,8 +250,9 @@ user_header = "Remote-User"          # e.g. "X-Forwarded-User" or "X-Auth-Reques
 
 # Youtube-dl specific configuration.
 [downloader]
-# Optional, auto update youtube-dl every 24 hours
-self_update = true
+# Optional. Fetch new yt-dlp releases every 24 hours and keep the last three, so a bad one can be
+# rolled back in the admin interface's Engine Room. Off by default.
+self_update = false
 # Download timeout in minutes.
 timeout = 15
 # Optional path or name of a youtube-dl compatible binary. Without it, Podsync uses yt-dlp from PATH,

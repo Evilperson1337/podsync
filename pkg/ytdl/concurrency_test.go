@@ -33,7 +33,7 @@ while [ ! -f "%s/release" ]; do sleep 0.01; done
 echo '{"id":"x"}'
 `, markerDir, markerDir)
 	require.NoError(t, os.WriteFile(script, []byte(content), 0755))
-	return &YoutubeDl{path: script, timeout: 5 * time.Second}
+	return newYoutubeDl(script, 5*time.Second)
 }
 
 func countStartedMarkers(dir string) int {
@@ -52,11 +52,9 @@ func release(t *testing.T, markerDir string) {
 	require.NoError(t, os.WriteFile(filepath.Join(markerDir, "release"), nil, 0644))
 }
 
-// TestDownloadAndPlaylistMetadataRunConcurrently is a regression test: updateLock used to be a
-// plain sync.Mutex shared by Download, PlaylistMetadata, and Update, which serialized every
+// TestDownloadAndPlaylistMetadataRunConcurrently is a regression test: a lock once serialized every
 // youtube-dl invocation process-wide and defeated Podsync's documented bounded-concurrency feed
-// scheduling (see docs/runtime_architecture.md: "different feeds may run in parallel"). It must
-// instead only serialize against Update, not against other downloads/lookups.
+// scheduling (see docs/runtime_architecture.md: "different feeds may run in parallel").
 func TestDownloadAndPlaylistMetadataRunConcurrently(t *testing.T) {
 	markerDir := t.TempDir()
 	dl := blockingYoutubeDl(t, markerDir)
@@ -88,10 +86,10 @@ func TestDownloadAndPlaylistMetadataRunConcurrently(t *testing.T) {
 	<-done
 }
 
-// TestUpdateWaitsForInFlightDownload confirms updateLock's exclusive side still works after
-// switching Download/PlaylistMetadata to the shared (read) lock: Update must not start running the
-// binary while a download holds the read lock.
-func TestUpdateWaitsForInFlightDownload(t *testing.T) {
+// TestUseBinaryDoesNotWaitForDownloads: the Engine Room switches binaries while a download runs.
+// The switch returns at once, the running download keeps its binary, and the next call runs the
+// new one.
+func TestUseBinaryDoesNotWaitForDownloads(t *testing.T) {
 	markerDir := t.TempDir()
 	dl := blockingYoutubeDl(t, markerDir)
 
@@ -103,32 +101,26 @@ func TestUpdateWaitsForInFlightDownload(t *testing.T) {
 		}
 		close(downloadDone)
 	}()
-
 	deadline := time.Now().Add(5 * time.Second)
 	for countStartedMarkers(markerDir) < 1 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	require.Equal(t, 1, countStartedMarkers(markerDir), "the download must be running")
 
-	updateDone := make(chan struct{})
-	go func() {
-		_ = dl.Update(context.Background())
-		close(updateDone)
-	}()
+	next := filepath.Join(t.TempDir(), "yt-dlp")
+	require.NoError(t, os.WriteFile(next, []byte("#!/bin/sh\necho '{\"id\":\"next\"}'\n"), 0755))
+	dl.UseBinary(next)
+	require.Equal(t, next, dl.Binary())
 
-	// Update's own invocation of the fake binary would add a second "started" marker; a short,
-	// generous wait confirms it has not (Update is blocked acquiring the exclusive lock). Unlike
-	// the positive check above, this direction of assertion can only produce a false failure under
-	// extreme scheduling delay, never mask the bug: a broken (non-exclusive) lock would make the
-	// marker appear near-instantly.
+	metadata, err := dl.PlaylistMetadata(context.Background(), "https://youtube.com/playlist?list=PL1")
+	require.NoError(t, err, "the new binary runs while the old one is still downloading")
+	require.Equal(t, "next", metadata.Id)
 	select {
-	case <-updateDone:
-		t.Fatal("Update must not run while a download holds the read lock")
-	case <-time.After(200 * time.Millisecond):
+	case <-downloadDone:
+		t.Fatal("the running download must keep going with its own binary")
+	default:
 	}
-	require.Equal(t, 1, countStartedMarkers(markerDir), "Update must not have invoked the binary yet")
 
 	release(t, markerDir)
 	<-downloadDone
-	<-updateDone
 }

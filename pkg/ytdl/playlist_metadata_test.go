@@ -25,7 +25,7 @@ func fakeYoutubeDl(t *testing.T, output string, exitCode int) *YoutubeDl {
 	script := filepath.Join(dir, "youtube-dl")
 	content := fmt.Sprintf("#!/bin/sh\ncat <<'EOF'\n%s\nEOF\nexit %d\n", output, exitCode)
 	require.NoError(t, os.WriteFile(script, []byte(content), 0755))
-	return &YoutubeDl{path: script, timeout: 5 * time.Second}
+	return newYoutubeDl(script, 5*time.Second)
 }
 
 func TestPlaylistMetadataParsesValidJSON(t *testing.T) {
