@@ -30,6 +30,11 @@ type ReprocessPreviews interface {
 	PreviewReprocess(context.Context, string, string) (update.ReprocessPreview, error)
 }
 
+// RecoveryPreviews previews the recovery of one failed episode; the recover job applies it.
+type RecoveryPreviews interface {
+	PreviewRecovery(context.Context, string, string) (update.RecoveryPreview, error)
+}
+
 // EpisodeSummary is one episode in the episode list.
 type EpisodeSummary struct {
 	ID          string    `json:"id"`
@@ -46,6 +51,9 @@ type EpisodeSummary struct {
 func (s *Server) registerSignatureRoutes(mux *routeMux) {
 	if _, ok := s.opts.Signatures.(ReprocessPreviews); ok {
 		mux.HandleFunc("GET /api/feeds/{id}/reprocess-preview", s.handleReprocessPreview)
+	}
+	if _, ok := s.opts.Signatures.(RecoveryPreviews); ok {
+		mux.HandleFunc("GET /api/v1/feeds/{id}/episodes/{episode}/recovery-preview", s.handleRecoveryPreview)
 	}
 	mux.HandleFunc("GET /api/feeds/{id}/signature-jobs", s.handleSignatureJobs)
 	mux.HandleFunc("POST /api/feeds/{id}/signature-jobs", s.handleStartSignatureJob)
@@ -67,6 +75,27 @@ func (s *Server) handleReprocessPreview(w http.ResponseWriter, r *http.Request) 
 		}
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, preview)
+}
+
+// handleRecoveryPreview shows what recovering one failed episode would change. The current error
+// text can quote a request URL, so its query is removed.
+func (s *Server) handleRecoveryPreview(w http.ResponseWriter, r *http.Request) {
+	preview, err := s.opts.Signatures.(RecoveryPreviews).PreviewRecovery(r.Context(), r.PathValue("id"), r.PathValue("episode"))
+	if err != nil {
+		var request *update.AudioRequestError
+		switch {
+		case errors.Is(err, model.ErrNotFound):
+			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindNotFound, Message: "Feed or episode not found."})
+		case errors.As(err, &request):
+			apierror.Write(w, r, apierror.Invalid(request.Message, nil))
+		default:
+			apierror.Write(w, r, err)
+		}
+		return
+	}
+	preview.Current.LastError = redactURLQueries(preview.Current.LastError)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, preview)
 }
@@ -128,6 +157,10 @@ func (s *Server) handleStartSignatureJob(w http.ResponseWriter, r *http.Request)
 			apierror.Write(w, r, apierror.Conflict("The reprocess preview changed. Review it again.", ""))
 			return
 		}
+		if errors.Is(err, update.ErrRecoveryPreviewStale) {
+			apierror.Write(w, r, apierror.Conflict("The episode changed since the recovery preview. Review it again.", ""))
+			return
+		}
 		var request *update.AudioRequestError
 		if errors.As(err, &request) {
 			apierror.Write(w, r, apierror.Invalid(request.Message, nil))
@@ -165,6 +198,7 @@ var signatureJobVerbs = map[string]string{
 	update.SignatureJobApply:         "Apply signature rule",
 	update.SignatureJobReprocess:     "Reprocess episode",
 	update.SignatureJobReprocessFeed: "Reprocess podcast",
+	update.SignatureJobRecover:       "Recover episode",
 }
 
 func signatureJobLabel(req update.SignatureJobRequest) string {

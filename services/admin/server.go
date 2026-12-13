@@ -64,8 +64,10 @@ type Options struct {
 	// scheduled updates show up too. Nil gives the server a registry of its own.
 	Operations *operation.Registry
 	// Reviews enables per-field RSS metadata decisions.
-	Reviews           MetadataReviews
-	HistoryRetention  HistoryRetention
+	Reviews          MetadataReviews
+	HistoryRetention HistoryRetention
+	// History enables the Decision Trace for an episode.
+	History           EpisodeHistory
 	MetadataPublisher interface {
 		RepublishMetadata(context.Context, string) error
 	}
@@ -124,6 +126,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.HistoryRetention != nil {
 		srv.registerHistoryRoutes(mux)
+	}
+	if opts.History != nil {
+		mux.HandleFunc("GET /api/v1/feeds/{id}/episodes/{episode}/trace", srv.handleEpisodeTrace)
 	}
 	mux.HandleFunc("GET /api/v1/operations", operation.ListHandler(srv.ops, PrincipalFromContext))
 	mux.HandleFunc("GET /api/v1/operations/{id}", operation.GetHandler(srv.ops, PrincipalFromContext))

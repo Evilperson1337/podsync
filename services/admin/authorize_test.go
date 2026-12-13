@@ -45,6 +45,7 @@ func fullServer(t *testing.T, signatures SignatureJobs) (*Server, func(authz.Rol
 		Sessions: sessions, Users: StoreUsers{Store: store},
 		Reviews:          store,
 		HistoryRetention: store,
+		History:          store,
 		Profiles:         store,
 		DebugEndpoints:   true,
 	})
@@ -88,6 +89,7 @@ func everyRoute(t *testing.T) map[string]func(*testing.T) (*Server, func(authz.R
 		"audio":      func() SignatureJobs { return &fakeAudio{} },
 		"learn":      func() SignatureJobs { return &fakeLearner{} },
 		"reprocess":  func() SignatureJobs { return &fakeReprocessJobs{} },
+		"recovery":   func() SignatureJobs { return &fakeRecoveryJobs{} },
 	}
 	routes := map[string]func(*testing.T) (*Server, func(authz.Role) *http.Cookie){}
 	for _, newJobs := range variants {

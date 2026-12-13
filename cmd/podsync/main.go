@@ -397,6 +397,7 @@ func main() {
 			Operations:        operations,
 			Reviews:           management,
 			HistoryRetention:  management,
+			History:           management,
 			MetadataPublisher: manager,
 			Profiles:          management,
 		})
