@@ -223,7 +223,7 @@ The **Episode Ledger** (`/app/ledger`) lists every known episode of a selected p
 
 The **Media Archive** (`/app/media-archive`) scans every regular object in the active storage backend, including media, RSS, OPML and signature files under that root. **Scan checksums** starts a tracked background operation; only a completed scan replaces the previous inventory. It shows relative names, sizes and SHA-256 checksums, with 50 objects rendered at a time. The inventory is a point-in-time cache cleared by server restart. A scan reads every object's bytes, including authenticated S3 downloads, so large archives take time and incur storage read traffic.
 
-Choose a podcast for a cleanup preview. The plan uses the same retention selector as scheduled cleanup and lists each candidate's size and checksum, excluding protected and unpublished episodes. Previewing changes no files or episode records. Manual cleanup execution and source deletion remain unavailable until the shared typed-confirmation flow is ready; configured automatic retention continues as before. See [S3 migration](s3.md#moving-local-storage-to-s3) for the offline copy, verification, resume and final configuration switch.
+Choose a podcast for a cleanup plan. The plan uses the same retention selector as scheduled cleanup and lists each candidate's size and checksum, excluding protected and unpublished episodes. Reading the plan changes nothing. To delete the files, type the feed ID; see [Storage cleanup](#storage-cleanup). Source deletion after a storage migration is not available; configured automatic retention continues as before. See [S3 migration](s3.md#moving-local-storage-to-s3) for the offline copy, verification, resume and final configuration switch.
 
 For an episode whose download failed, **Preview recovery** compares its current state with the expected successful result and lists the files recovery will write or reuse. **Recover episode** starts work only after that preview. If the episode or settings change, the preview must be loaded again. Recovery downloads only that episode and rebuilds the feed; a failed attempt remains in its history. Downloaded episodes use reprocessing instead. Cleaned episodes and bulk recovery are not supported here. Rumble Premium and unknown-access episodes must go through a normal feed update to verify entitlement.
 
@@ -352,8 +352,8 @@ Each setting has one owner (decision `0008` in `docs/wayfinder/tickets/`):
 On its first start, Podsync imports the feeds and global settings from the configuration file into the management database. An existing installation keeps the same feeds and settings. After that:
 
 - Edits to these settings in the file are ignored. Podsync logs one warning per changed feed, and one for the global settings, each time it starts or first notices the change.
-- `podsync --reimport` prints what a re-import would add or change, and writes nothing. `podsync --reimport --apply` writes it. Then send `SIGHUP` or restart a running Podsync.
-- A re-import never removes a feed. Remove feeds in the editor. Removing feeds by re-import waits for a typed confirmation (ticket P6-7).
+- `podsync --reimport` prints what a re-import would add, change or remove, and writes nothing. `podsync --reimport --apply` writes the additions and changes. Then send `SIGHUP` or restart a running Podsync.
+- A re-import keeps the feeds the file no longer has unless you confirm their removal, as described in [Re-import removal](#re-import-removal).
 - To change a deployment setting, edit the configuration file or set an environment variable. The file watcher applies the settings that can change while Podsync runs, and the rest need a restart.
 
 ## Editing the configuration
@@ -419,13 +419,15 @@ Backups are encrypted with [age](https://age-encryption.org) to an operator key 
    [recovery]
    directory = "/backups/podsync"
    recipient = "age1..."
-   # Optional. Needed only to rehearse a restore.
+   # Optional. Needed only to rehearse and apply a restore.
    identity_file = "/secure/podsync-recovery.txt"
    ```
 
 `directory` is created with mode `0700` and must be outside media storage; the management database must not be inside it. `identity_file` must be outside both. These are deployment settings, so a change needs a restart.
 
-**Create a backup** with `podsync --config config.toml --backup` while Podsync is stopped, or through the admin API while it runs (the vault is available there only when the admin interface is enabled). The command prints the new backup's ID, such as `backup-20261213T080000Z-123.age`.
+The **Recovery Vault** workspace (`/app/recovery-vault`, administrators only) lists the backups and their passing rehearsals, and creates, rehearses and restores them. It needs the admin interface.
+
+**Create a backup** with `podsync --config config.toml --backup` while Podsync is stopped, or with **Create backup** in the workspace while it runs. The command prints the new backup's ID, such as `backup-20261213T080000Z-123.age`.
 
 **Rehearse a restore** with `podsync --config config.toml --rehearse-backup <id>`. A rehearsal opens no database, so it can run while Podsync runs. It checks free space first, decrypts the backup into a new `rehearsal-*` directory inside the vault, and verifies, in order:
 
@@ -438,7 +440,11 @@ A rehearsal never writes the live database or media. When it fails, it removes e
 
 A rehearsal is refused before anything is written when the vault's filesystem has less free space than twice the backup's size. The error states both numbers, for example `restore rehearsal requires 2048 free bytes; 1000 bytes are available`. The command prints it as JSON with `kind: "insufficient_storage"`, `required_bytes` and `available_bytes`; the API returns the same body with status `507`.
 
-**Applying a restore** is not available yet. Decision `0017` requires a dry-run plan and a typed confirmation before any restore, and that shared flow is ticket P6-7. Until then, restore by hand after a passing rehearsal:
+**Applying a restore** uses the shared safeguard (see [Destructive actions](#destructive-actions)). Open the **Recovery Vault** workspace (`/app/recovery-vault`), rehearse the backup, then choose **Plan restore**. The plan is the backup's latest passing rehearsal: its size, schema version, database checksum, the media checksums it verified, and what a restore changes. Type `restore <backup ID>` exactly, for example `restore backup-20261213T141438Z-645924202.age`, and choose **Restore this backup**.
+
+A restore runs as an operation, and only when no other operation is unfinished: a feed update, a scan, a backup or a rehearsal makes it wait with `409`. It rehearses the backup again with the database open. Then it closes the management database, waits until no connection is open, moves the database and any `-wal` and `-shm` files aside with a `.pre-restore-<time>` suffix, puts the backup's database in place and opens it again. During that swap, which takes a few seconds, every admin request gets `503` with the maintenance flag. Podsync then loads the restored feeds and settings as `SIGHUP` would. Sessions are restored too, so anyone signed in after the backup is signed out. Media and the episode database are not changed. If the rehearsal or the swap fails, the previous database stays in use.
+
+To restore with Podsync stopped instead, after a passing rehearsal:
 
 1. Stop Podsync.
 2. Decrypt and unpack the backup: `age -d -i podsync-recovery.txt backup-....age | tar -x management.sqlite`.
@@ -446,6 +452,50 @@ A rehearsal is refused before anything is written when the vault's filesystem ha
 4. Copy `management.sqlite` to the `[database] management_file` path, then start Podsync.
 
 If Podsync stops during a backup or a rehearsal, the next server start with the admin interface enabled, or the next `--backup`, removes the temporary files and decrypted databases left in the vault. Reports of passed rehearsals stay.
+
+## Destructive actions
+
+Every action that deletes or replaces data uses one safeguard (decision `0017`, `pkg/safeguard`):
+
+1. The server computes a **dry-run plan** of exactly what the action will do and returns it with a `token`, the SHA-256 of the plan's contents, and `confirm`, the text to type.
+2. The action is sent with that `token` and the `confirm` text typed exactly, case and spaces included.
+3. The server computes the plan again. It refuses with `422` when the token or the typed text is missing or wrong, and with `409` when the plan changed since it was shown. Nothing is changed by a refusal.
+
+| Action | Where | Text to type |
+| --- | --- | --- |
+| Storage cleanup | Media Archive, `POST /api/v1/feeds/{id}/archive/cleanup` | The feed ID |
+| Restore | Recovery Vault, `POST /api/v1/recovery/backups/{id}/restore` | `restore <backup ID>` |
+| Re-import removal | `podsync --reimport --apply` | The number of feeds to remove |
+
+A restore has no feed ID, so its text names the backup. A re-import removal can name many feeds, so its text is their count; the token covers each feed and its revision.
+
+Permanent deletion of a feed, with its media and episode records, does not exist yet. Ticket P7-5 builds it on this safeguard, after retirement and a Recovery Vault backup.
+
+**Consequential actions** use a plain confirmation: the request carries `"confirmed": true` and a token of the state it was confirmed against, and the server refuses a missing flag or token with `422` and a stale token with `409`.
+
+| Action | Token |
+| --- | --- |
+| Engine Room rollback, pin and unpin | `token` from `GET /api/v1/engine` |
+| Rebuild a feed's RSS | `token` from `GET /api/v1/publications?feed_id=...` |
+| Episode Ledger protect, unprotect, unpublish and undo | The episode's `revision` |
+
+### Storage cleanup
+
+In the Media Archive, choose a podcast. The cleanup plan uses the same selector as scheduled retention: episodes past the feed's `clean.keep_last`, never protected or unpublished ones, each with its file's size and checksum. Type the feed ID and choose **Delete N files**. Podsync recomputes the plan under the feed's lock, deletes exactly those files, marks the episodes cleaned, and rebuilds the feed. An update that ran in between changes the plan, so the cleanup is refused with `409` and the new plan is shown. Source files left by a storage migration are not part of a cleanup.
+
+### Re-import removal
+
+`podsync --reimport` lists the feeds the configuration file no longer has and prints a removal token:
+
+```
+  Feeds missing from the file, kept unless you confirm their removal (1): show
+  ...
+  To remove them too, apply with --removal-token 18bd... --confirm-removal <the number of feeds to remove>.
+```
+
+`podsync --reimport --apply --removal-token 18bd... --confirm-removal 1` applies the additions and changes and removes those feeds, in one transaction. Without both flags, `--apply` keeps them. A wrong count, a missing token, or a feed that changed since the preview refuses the whole re-import, and nothing is written.
+
+Removing a feed deletes its settings, import record, metadata overrides and review decisions, episode ledger entries and profile link from the management database. Its media files and episode records stay in storage, and the Media Archive inventory lists the files. Back up first if you may want them back.
 
 ## Engine Room
 
@@ -493,16 +543,19 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `POST /api/v1/media-archive/scan` | Start or follow a checksum scan. Returns `202` with an `operation_id`; poll operations, then reload the inventory after success. |
 | `GET /api/v1/recovery` | Recovery Vault state: `enabled`, `can_rehearse` (an identity file is configured), `backups` (newest first, with `id`, `size`, `created_at`) and the `rehearsals` that passed. |
 | `POST /api/v1/recovery/backups` | Start a backup. Returns `202` with an `operation_id`. `422` when no vault is configured. One vault operation runs at a time: asking again follows the running backup, and `409` refuses a backup while a rehearsal runs. |
-| `POST /api/v1/recovery/backups/{id}/rehearse` | Start a restore rehearsal of one backup. Returns `202` with an `operation_id`; if verification fails, the operation fails and its `error` says why. `404` for an unknown ID, `409` while another vault operation runs, `422` without an identity file, and `507` with `required_bytes` and `available_bytes` when free space is under twice the backup's size. No endpoint applies a restore. |
-| `GET /api/v1/engine` | The Engine Room: `self_update`, `custom_binary`, `keep`, `running` (a version or `system`), `versions` (kept versions newest first, then `system`, each with `active`, `pinned` and `available`) and the 50 newest `history` events. |
-| `POST /api/v1/engine/versions/{version}/rollback` | Run this kept version, or `system`. Returns the Engine Room. `404` for a version not kept; `409` when its binary is missing, another version is pinned, or `downloader.custom_binary` is set. |
+| `POST /api/v1/recovery/backups/{id}/rehearse` | Start a restore rehearsal of one backup. Returns `202` with an `operation_id`; if verification fails, the operation fails and its `error` says why. `404` for an unknown ID, `409` while another vault operation runs, `422` without an identity file, and `507` with `required_bytes` and `available_bytes` when free space is under twice the backup's size. |
+| `GET /api/v1/recovery/backups/{id}/restore-plan` | The restore's dry-run plan: `backup`, its latest passing `rehearsal`, the `effects` of a restore, `token`, and `confirm` (`restore <id>`). `422` when the backup has not passed a rehearsal or no identity file is configured, `404` for an unknown ID. |
+| `POST /api/v1/recovery/backups/{id}/restore` | Apply the backup with `{"token": ..., "confirm": "restore <id>"}`. Returns `202` with an `operation_id`. `422` without the token or the exact text, `409` when the plan changed or any operation is unfinished, `507` as for a rehearsal. While the database is swapped, every request gets `503` with `maintenance: true`. |
+| `GET /api/v1/engine` | The Engine Room: `self_update`, `custom_binary`, `keep`, `running` (a version or `system`), `versions` (kept versions newest first, then `system`, each with `active`, `pinned` and `available`), the 50 newest `history` events, and the `token` a change must send. |
+| `POST /api/v1/engine/versions/{version}/rollback` | Run this kept version, or `system`. Returns the Engine Room. `404` for a version not kept; `409` when its binary is missing, another version is pinned, or `downloader.custom_binary` is set. Rollback, pin and unpin need `{"confirmed": true, "token": ...}`: `422` without them, `409` for a stale token. |
 | `POST /api/v1/engine/versions/{version}/pin` | Run this version and hold it: never pruned, never replaced by self-update. Same answers as rollback. |
 | `DELETE /api/v1/engine/pin` | Release the pin; the same version keeps running. |
-| `GET /api/v1/feeds/{id}/archive/cleanup-preview` | Read-only retention plan with object checksums and bytes. No manual cleanup execution endpoint exists yet. |
-| `GET /api/v1/publications?kind=rss&feed_id={id}` | Retained RSS revision metadata, newest first. Use `kind=opml` without `feed_id` for global OPML. |
+| `GET /api/v1/feeds/{id}/archive/cleanup-preview` | The cleanup's dry-run plan: `candidates` with object checksums, `bytes`, `token`, and `confirm` (the feed ID). Changes nothing. |
+| `POST /api/v1/feeds/{id}/archive/cleanup` | Delete the plan's files with `{"token": ..., "confirm": "<feed ID>"}`. Returns `deleted` and `bytes`. `422` without the token or the exact feed ID, `409` when the plan changed. |
+| `GET /api/v1/publications?kind=rss&feed_id={id}` | Retained RSS revision metadata, newest first, and the `token` a rebuild must send. Use `kind=opml` without `feed_id` for global OPML. |
 | `GET /api/v1/publications/{revision}` | One retained snapshot including its exact XML, SHA-256 and storage outcome. |
 | `GET /api/v1/publications/compare?before={revision}&after={revision}` | Compare any two revisions of the same feed and kind; returns both snapshots and the changed region. |
-| `POST /api/v1/feeds/{id}/publications/rebuild` | Rebuild only this feed's RSS with `{"confirmed":true}`. Creates a new revision and returns after storage confirms publication. |
+| `POST /api/v1/feeds/{id}/publications/rebuild` | Rebuild only this feed's RSS with `{"confirmed": true, "token": ...}`; `409` when a revision was published since the token was read. Creates a new revision and returns after storage confirms publication. |
 | `POST /api/v1/publications/probe` | Probe `{"url":"https://allowed.example/feed.xml"}` under the outbound deployment policy. A blocked destination returns typed `422`; an unreachable permitted destination returns `503`. |
 | `PUT /api/v1/feeds/{id}/ledger/{episode}` | Apply `action` (`protect`, `unprotect`, `unpublish`, or `undo_unpublish`) with the current `revision` and `confirmed: true`. A stale revision gets `409`. The response includes the saved policy, `published` and an optional publication warning. Undo requires downloaded media to be available. |
 | `GET /api/v1/metadata-review` | Pending fields across feeds, each with feed and episode IDs, field, source and RSS values, and revision. |

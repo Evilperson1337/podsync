@@ -58,6 +58,8 @@ A long list, such as a feed's episodes, is drawn a page at a time with a Show mo
 
 Text from a source, such as show notes, is untrusted. Draw it as text with `h()`, which never parses markup, split into paragraphs at blank lines, and do not turn it into links. A link to a source address is drawn only when it is `http` or `https`, with `target="_blank"` and `rel="noopener noreferrer"`. Episode details does this (`paragraphs`, `sourceLink`).
 
+A destructive action (storage cleanup, restore) shows its server dry-run plan, then ends with `typedConfirmation({confirm, actionLabel, onConfirm})` from `typed-confirm.js`. It is built from native elements: a labelled field and a button that is enabled only while the field holds the plan's `confirm` text exactly. Send the plan's `token` with the typed text, and show a `409` or `422` in the server's words, then draw the plan again. A consequential action asks with `ps-confirm` and sends `confirmed: true` with the token of the state it showed. See "Destructive actions" in `docs/admin.md`.
+
 Mark administrator-only elements in the module's header comment and build them only when `role` is the administrator, so the listener version can drop them.
 
 Links to other workspaces use `href(name, params)` from `routes.js`. It encodes every ID, so IDs such as `news.daily` or `new` round-trip. The router takes over plain clicks on app links.

@@ -43,3 +43,21 @@ _Avoid_: Subscriber, viewer
 **Recovery administrator**:
 The local administrator account created on first run from `admin.password_hash`. It is the only account that can sign in when the identity provider is down. It follows `admin.password_hash` at each start until its password is first changed in Podsync.
 _Avoid_: Break-glass account, root
+
+## Safeguards
+
+**Destructive action**:
+An action that deletes or replaces data: storage cleanup, restore, re-import removal, and later permanent feed deletion. It runs only with its dry-run plan's token and its confirmation text typed exactly.
+_Avoid_: Dangerous action, irreversible action
+
+**Dry-run plan**:
+What a destructive action will do, computed by the server without changing anything, and sealed with a token over its contents. A plan that changes before the action runs makes the token stale.
+_Avoid_: Preview (for destructive actions), simulation
+
+**Typed confirmation**:
+The text a destructive action needs typed: the feed ID, or for a restore `restore <backup ID>`, or for a re-import removal the number of feeds removed.
+_Avoid_: Confirm dialog
+
+**Plain confirmation**:
+A confirm flag and the token of the state the user saw, for a consequential action that is not destructive, such as a rollback or an unpublish.
+_Avoid_: Soft confirmation

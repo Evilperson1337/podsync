@@ -54,7 +54,7 @@ All acceptance criteria are met, with re-import limited to adding and updating a
 
 Not done, or limits:
 
-- **Re-import removal** is P6-7's work (noted there).
+- **Re-import removal** was P6-7's work and is now wired: the preview lists the feeds the file no longer has with a removal token, and `--reimport --apply --removal-token <token> --confirm-removal <count>` removes them (see P6-7's Result). Without both flags a re-import still only adds and updates.
 - **Startup still loads the whole file first**, to find the database path. A file whose feed table no longer validates stops startup even though the store's copy is used. A reload ignores such a file feed.
 - **The literal-token warning repeats** at startup, once per load: the file, the first-start import, and the composed configuration.
 - **`--reimport --apply` from another process** relies on SQLite locking and the store's revision checks. The editor's save checks the version under its own lock, so an apply landing between an editor load and save makes that save a `409`, as intended. An apply landing inside the editor's own save transaction is not ruled out.

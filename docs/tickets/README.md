@@ -1,10 +1,10 @@
 # Implementation tickets
 
-Implementation tickets follow the work packages in `docs/wayfinder/PLAN.md`. P4-6 has seven workspace tickets, P4-6a to P4-6g, all closed. P5-5 has three focused tickets, P5-5a to P5-5c, all closed. Each ticket records its status in its front matter. P4-8 and P4-9, found while building P4-6, are closed too. P4-7 is closed: feeds run from the management store, and re-import only adds and updates until P6-7.
+Implementation tickets follow the work packages in `docs/wayfinder/PLAN.md`. P4-6 has seven workspace tickets, P4-6a to P4-6g, all closed. P5-5 has three focused tickets, P5-5a to P5-5c, all closed. Each ticket records its status in its front matter. P4-8 and P4-9, found while building P4-6, are closed too. P4-7 is closed: feeds run from the management store; since P6-7 a re-import also removes feeds, behind a typed confirmation.
 
 Each ticket lists its source section, the decisions it depends on, and its acceptance criteria. Decisions are in `docs/wayfinder/tickets/`.
 
-Phase 5 is closed: P5-1 through P5-6 and the P5-5a to P5-5c sub-tickets are merged. Phase 6 has P6-1 through P6-6 closed. P6-4 exposes cleanup previews, P6-5 encrypted backups with restore rehearsals, and P6-6 the Engine Room (kept downloader versions with pin and rollback, self-update off by default) and the enforced hook allow-list; manual cleanup execution, source deletion and applying a restore remain gated on P6-7.
+Phase 5 is closed: P5-1 through P5-6 and the P5-5a to P5-5c sub-tickets are merged. Phase 6 is closed: P6-1 through P6-7. P6-4 exposes cleanup previews, P6-5 encrypted backups with restore rehearsals, P6-6 the Engine Room (kept downloader versions with pin and rollback, self-update off by default) and the enforced hook allow-list, and P6-7 the shared dry-run and typed-confirmation safeguard behind storage cleanup, restore (with the Recovery Vault workspace) and re-import removal. Permanent feed deletion is P7-5's, on the same safeguard; source deletion after a storage migration is not built.
 
 ## Standard checks
 
