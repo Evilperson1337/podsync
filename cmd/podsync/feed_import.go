@@ -8,6 +8,7 @@ import (
 	"context"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/mxpv/podsync/pkg/configschema"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
+	"github.com/mxpv/podsync/pkg/safeguard"
 )
 
 var (
@@ -392,14 +394,17 @@ func importConfigFile(ctx context.Context, store *mgmtstore.Store, path string, 
 }
 
 // reimportPlan is a preview of what a re-import would change. Nothing is written until
-// applyReimport is called with it. A re-import adds and updates; it never removes a feed.
+// applyReimport is called with it. A re-import adds and updates; it removes feeds only with the
+// typed confirmation of the shared safeguard (see confirmRemoval).
 type reimportPlan struct {
 	Added     []string
 	Changed   map[string][]string // feed ID to the canonical key paths whose values differ
 	Unchanged []string
-	// NotInFile lists stored feeds the file does not have. They are kept: removing feeds by
-	// re-import waits for a typed confirmation (P6-7).
+	// NotInFile lists stored feeds the file does not have. They are kept unless their removal is
+	// confirmed with Removal's token and their count typed.
 	NotInFile []string
+	Removal   safeguard.Seal
+	revisions map[string]int64 // stored revision of every feed in NotInFile
 	// SettingsChanged lists the global management settings whose values differ.
 	SettingsChanged []string
 	changes         mgmtstore.ReimportChanges
@@ -459,9 +464,19 @@ func previewReimport(ctx context.Context, store *mgmtstore.Store, path string, d
 		plan.changes.Upsert = append(plan.changes.Upsert, f)
 		plan.changes.Expected[f.ID] = existing.Revision
 	}
+	plan.revisions = map[string]int64{}
 	for _, f := range stored {
 		if !seen[f.ID] {
 			plan.NotInFile = append(plan.NotInFile, f.ID)
+			plan.revisions[f.ID] = f.Revision
+		}
+	}
+	if len(plan.NotInFile) > 0 {
+		// The token covers each feed to remove at the revision shown, so a feed edited or
+		// removed since the preview makes it stale. The typed text is how many there are.
+		plan.Removal, err = safeguard.Typed(plan.revisions, strconv.Itoa(len(plan.NotInFile)))
+		if err != nil {
+			return nil, err
 		}
 	}
 	if fileSettings != settings.Settings {
@@ -478,6 +493,22 @@ func previewReimport(ctx context.Context, store *mgmtstore.Store, path string, d
 		plan.changes.ExpectedSettings = settings.Revision
 	}
 	return plan, nil
+}
+
+// confirmRemoval adds the feeds missing from the file to the plan's writes, only when req carries
+// the preview's removal token and the number of those feeds typed.
+func (p *reimportPlan) confirmRemoval(req safeguard.Request) error {
+	if len(p.NotInFile) == 0 {
+		return errors.New("no feed is missing from the file, so there is nothing to remove")
+	}
+	if err := p.Removal.Check(req); err != nil {
+		return err
+	}
+	p.changes.Remove = p.NotInFile
+	for id, revision := range p.revisions {
+		p.changes.Expected[id] = revision
+	}
+	return nil
 }
 
 // applyReimport writes a previewed re-import. It fails without writing anything if a feed changed

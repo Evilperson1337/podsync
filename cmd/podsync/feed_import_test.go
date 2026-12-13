@@ -240,7 +240,7 @@ func TestReimportPreviewsThenApplies(t *testing.T) {
 			assert.Equal(t, int64(2), f.Revision)
 		}
 	}
-	assert.Contains(t, ids, "feed01", "a re-import never removes a feed")
+	assert.Contains(t, ids, "feed01", "a re-import without the removal confirmation keeps every feed")
 	assert.Contains(t, ids, "feed16")
 
 	again, err := previewReimport(ctx, store, parityFixture, edited)

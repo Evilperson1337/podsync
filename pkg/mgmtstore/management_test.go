@@ -68,7 +68,7 @@ func TestSaveManagementKeepsImportRecords(t *testing.T) {
 	assert.Equal(t, SettingsRecord{Settings: "s2", Imported: "s1", Revision: 2}, settings)
 }
 
-func TestReimportNeverRemovesAndChecksSettingsRevision(t *testing.T) {
+func TestReimportWithoutRemovalsKeepsFeedsAndChecksSettingsRevision(t *testing.T) {
 	ctx := context.Background()
 	s, err := openTest(filepath.Join(t.TempDir(), "management.db"))
 	require.NoError(t, err)
@@ -88,8 +88,32 @@ func TestReimportNeverRemovesAndChecksSettingsRevision(t *testing.T) {
 	}))
 	stored, err := s.Feeds(ctx)
 	require.NoError(t, err)
-	assert.Len(t, stored, 2, "a re-import only adds and updates")
+	assert.Len(t, stored, 2, "a re-import without confirmed removals only adds and updates")
 	settings, _, err := s.Settings(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, SettingsRecord{Settings: "s2", Imported: "s2", Revision: 2}, settings)
+}
+
+func TestReimportRemovesOnlyFeedsAtTheirPreviewedRevision(t *testing.T) {
+	ctx := context.Background()
+	s, err := openTest(filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	require.NoError(t, s.Import(ctx, "config.toml", []ImportedFeed{{ID: "a", Settings: "a1"}, {ID: "b", Settings: "b1"}, {ID: "c", Settings: "c1"}}, "s1"))
+
+	for name, changes := range map[string]ReimportChanges{
+		"stale revision":    {Remove: []string{"b"}, Expected: map[string]int64{"b": 2}},
+		"no revision":       {Remove: []string{"b"}},
+		"already gone":      {Remove: []string{"z"}, Expected: map[string]int64{"z": 1}},
+		"stale beside good": {Upsert: []ImportedFeed{{ID: "a", Settings: "a2"}}, Remove: []string{"b"}, Expected: map[string]int64{"a": 1, "b": 9}},
+	} {
+		assert.ErrorIs(t, s.ApplyReimport(ctx, "config.toml", changes), ErrRevisionConflict, name)
+		assert.Equal(t, []string{"a", "b", "c"}, feedIDs(t, s), "%s: nothing is written", name)
+	}
+
+	require.NoError(t, s.ApplyReimport(ctx, "config.toml", ReimportChanges{Remove: []string{"b", "c"}, Expected: map[string]int64{"b": 1, "c": 1}}))
+	assert.Equal(t, []string{"a"}, feedIDs(t, s))
+	records, err := s.ImportRecords(ctx)
+	require.NoError(t, err)
+	assert.NotContains(t, records, "b", "the import record goes with the feed")
 }

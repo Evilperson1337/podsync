@@ -244,7 +244,7 @@ func (m *managedConfig) warnFileDrift(ctx context.Context, fileData []byte) {
 	}
 	sort.Strings(removed)
 	for _, id := range removed {
-		once(id, "feeds."+id+" was removed from the configuration file after it was imported; it is still served, because a re-import never removes feeds. Remove it in the admin interface instead.")
+		once(id, "feeds."+id+" was removed from the configuration file after it was imported; it is still served. Run podsync --reimport to remove it with a typed confirmation, or remove it in the admin interface.")
 	}
 
 	settings, ok, err := m.store.Settings(ctx)

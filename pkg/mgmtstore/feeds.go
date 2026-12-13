@@ -36,11 +36,15 @@ type ImportRecord struct {
 	Revision int64 // the feed revision this import produced
 }
 
-// ReimportChanges is a reviewed re-import: what to write, and the revisions the preview saw. A
-// re-import only adds and updates; removing feeds waits for the typed confirmation of P6-7.
+// ReimportChanges is a reviewed re-import: what to write, and the revisions the preview saw.
+// Remove is filled only after the typed confirmation of the shared safeguard (cmd/podsync).
 type ReimportChanges struct {
 	Upsert []ImportedFeed
-	// Expected maps each existing feed in Upsert to the revision the preview saw.
+	// Remove lists feeds the file no longer has, to delete with everything that cascades from
+	// them: import record, metadata overrides and reviews, episode ledger and profile link.
+	Remove []string
+	// Expected maps each existing feed in Upsert and every feed in Remove to the revision the
+	// preview saw.
 	Expected map[string]int64
 	// Settings, when set, replaces the global management settings, which must still be at
 	// ExpectedSettings.
@@ -187,6 +191,18 @@ func (s *Store) ApplyReimport(ctx context.Context, source string, changes Reimpo
 			`UPDATE feed_import_records SET raw = ?, present = ?, revision = (SELECT revision FROM feeds WHERE id = ?), imported_at = ? WHERE feed_id = ?`,
 			f.Raw, string(present), f.ID, now, f.ID); err != nil {
 			return errors.Wrapf(err, "update import record of %s", f.ID)
+		}
+	}
+	for _, id := range changes.Remove {
+		exists, err := check(id)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return errors.Wrapf(ErrRevisionConflict, "feed %s", id)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM feeds WHERE id = ?`, id); err != nil {
+			return errors.Wrapf(err, "remove feed %s", id)
 		}
 	}
 	if changes.Settings != nil {
