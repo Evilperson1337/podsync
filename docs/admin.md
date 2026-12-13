@@ -447,6 +447,38 @@ A rehearsal is refused before anything is written when the vault's filesystem ha
 
 If Podsync stops during a backup or a rehearsal, the next server start with the admin interface enabled, or the next `--backup`, removes the temporary files and decrypted databases left in the vault. Reports of passed rehearsals stay.
 
+## Engine Room
+
+The **Engine Room** workspace (`/app/engine-room`, administrators only) manages the downloader binary and lists the hooks feeds may run.
+
+**Versions.** Podsync keeps up to three yt-dlp binaries that self-update fetched, in `engines/` beside the management database, one directory per version. The deployment's own binary (`downloader.custom_binary`, or `yt-dlp` then `youtube-dl` on `PATH`) is always available as **Deployment binary** and is not one of the three. A new install, and an upgraded one, runs the deployment's binary until self-update installs a version or an administrator rolls back to one.
+
+- **Roll back** makes a kept version, or the deployment binary, the one every later download runs. Downloads already running finish with the binary they started with. A version whose binary is missing from disk is refused with `409`.
+- **Pin** makes a version run and holds it there: it is never pruned, and self-update does not replace it. New releases are still fetched and kept for a later rollback, and the oldest unpinned ones are pruned. Rolling back to another version, or pinning one, is refused with `409` until you **Unpin**. Unpinning leaves the same version running.
+- Every install, prune, rollback, pin and unpin is recorded with who made it. The history follows the 90-day history retention.
+- When `downloader.custom_binary` is set, that binary always runs, self-update is off, and rollback and pin are refused.
+
+**Self-update** is off by default, for new and upgraded installs. While it is off, Podsync fetches nothing. An administrator turns it on with the management setting `downloader.self_update` (in the editor, or a configuration file that has not been imported yet); it applies after a restart. When on, Podsync checks the latest yt-dlp release on GitHub at start and every 24 hours. It downloads the release's `SHA2-256SUMS`, skips a release it already keeps, checks the binary's SHA-256, runs it with `--version`, and keeps it under that version. The new version runs at once unless a version is pinned. An install that already had `self_update = true` in its imported settings keeps it on: that was an administrator's choice. The shipped `config.toml.example` now has it off.
+
+**Hooks.** A feed's `post_episode_download` and `on_episode_download_error` hooks run commands on the Podsync host, so the admin interface can only choose them from the deployment's allow-list:
+
+```toml
+[[hooks.allow]]
+name = "notify"
+command = ["curl", "-X", "POST", "-d", "New episode: $EPISODE_TITLE", "https://webhook.example.com/notify"]
+timeout = 30
+
+[feeds.news]
+  [[feeds.news.post_episode_download]]
+  name = "notify"
+```
+
+- `[hooks]` is a deployment setting: edit it in the configuration file. The Engine Room lists it, and Feed configuration offers only its names.
+- The server enforces the list on every admin save (`PUT /api/config`, which the editor's import also goes through). A name that is not on the list, a new command, or a changed command is refused with `422`, and nothing is stored. `POST /api/config/validate` reports the same issues.
+- Commands written in the configuration file itself (`command = [...]` in a feed's hook) still run, and an admin save that keeps them unchanged is accepted. The interface shows them read-only and can remove them, but cannot add or change one.
+- A feed hook that names an entry missing from the list stops the configuration from loading, with the feed and hook in the error.
+- The editor at `/` is driven by the schema, which offers the list's names for `name`. It still shows a free-text command field for hooks; the server refuses anything typed there.
+
 ## API
 
 The dashboard is backed by a small JSON API on the admin port (all endpoints require authentication):
@@ -462,6 +494,10 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `GET /api/v1/recovery` | Recovery Vault state: `enabled`, `can_rehearse` (an identity file is configured), `backups` (newest first, with `id`, `size`, `created_at`) and the `rehearsals` that passed. |
 | `POST /api/v1/recovery/backups` | Start a backup. Returns `202` with an `operation_id`. `422` when no vault is configured. One vault operation runs at a time: asking again follows the running backup, and `409` refuses a backup while a rehearsal runs. |
 | `POST /api/v1/recovery/backups/{id}/rehearse` | Start a restore rehearsal of one backup. Returns `202` with an `operation_id`; if verification fails, the operation fails and its `error` says why. `404` for an unknown ID, `409` while another vault operation runs, `422` without an identity file, and `507` with `required_bytes` and `available_bytes` when free space is under twice the backup's size. No endpoint applies a restore. |
+| `GET /api/v1/engine` | The Engine Room: `self_update`, `custom_binary`, `keep`, `running` (a version or `system`), `versions` (kept versions newest first, then `system`, each with `active`, `pinned` and `available`) and the 50 newest `history` events. |
+| `POST /api/v1/engine/versions/{version}/rollback` | Run this kept version, or `system`. Returns the Engine Room. `404` for a version not kept; `409` when its binary is missing, another version is pinned, or `downloader.custom_binary` is set. |
+| `POST /api/v1/engine/versions/{version}/pin` | Run this version and hold it: never pruned, never replaced by self-update. Same answers as rollback. |
+| `DELETE /api/v1/engine/pin` | Release the pin; the same version keeps running. |
 | `GET /api/v1/feeds/{id}/archive/cleanup-preview` | Read-only retention plan with object checksums and bytes. No manual cleanup execution endpoint exists yet. |
 | `GET /api/v1/publications?kind=rss&feed_id={id}` | Retained RSS revision metadata, newest first. Use `kind=opml` without `feed_id` for global OPML. |
 | `GET /api/v1/publications/{revision}` | One retained snapshot including its exact XML, SHA-256 and storage outcome. |

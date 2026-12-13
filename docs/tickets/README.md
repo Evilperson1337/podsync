@@ -4,7 +4,7 @@ Implementation tickets follow the work packages in `docs/wayfinder/PLAN.md`. P4-
 
 Each ticket lists its source section, the decisions it depends on, and its acceptance criteria. Decisions are in `docs/wayfinder/tickets/`.
 
-Phase 5 is closed: P5-1 through P5-6 and the P5-5a to P5-5c sub-tickets are merged. Phase 6 has P6-1 through P6-5 closed. P6-4 exposes cleanup previews and P6-5 encrypted backups with restore rehearsals; manual cleanup execution, source deletion and applying a restore remain gated on P6-7.
+Phase 5 is closed: P5-1 through P5-6 and the P5-5a to P5-5c sub-tickets are merged. Phase 6 has P6-1 through P6-6 closed. P6-4 exposes cleanup previews, P6-5 encrypted backups with restore rehearsals, and P6-6 the Engine Room (kept downloader versions with pin and rollback, self-update off by default) and the enforced hook allow-list; manual cleanup execution, source deletion and applying a restore remain gated on P6-7.
 
 ## Standard checks
 

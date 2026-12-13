@@ -16,7 +16,7 @@ Each row links a settled decision to the tests that check it. Existing test name
 | Literal TOML tokens load with a warning; existing env token names still work (`0008`) | `TestLoadConfig_LegacyAPIKeyEnvWins` (env names); warning not tested | partial | P2-1 |
 | Secret values never exported (`0008` Q3) | `TestExportConfigRedactsSecrets`, `TestGetConfigMasksSecrets`, `TestParityFixtureEffectiveSettings` (redaction) | exists | P2-3 (keep) |
 | Named roots: relative directory under `podcast_root`, traversal rejected (`0008` Q9) | `TestAudiobookshelfDirectories`, `TestLoadConfig_Audiobookshelf`; traversal case not tested | partial | P2-1 |
-| Hook commands come from a deployment allow-list (`0008`) | `TestExecuteHook_*` cover execution, not selection | not written | P2-1 (format), P6-6 (enforcement) |
+| Hook commands come from a deployment allow-list (`0008`) | `TestEveryAllowedHookCanBeChosen`, `TestHooksOffTheAllowListAreRefused`, `TestFileHooksMayNameOrWriteCommands`, `TestServedSchemaLimitsHookNamesToTheAllowList`; `feed-config_test.js` "every allowed hook can be chosen, and nothing else" | exists | P6-6 (done) |
 | Import keeps explicit false, zero, and empty with presence (`0008` Q5) | none; `TestParityFixtureEffectiveSettings` records effective values, not presence | not written | P2-3 |
 | Export writes canonical keys; unchanged feed exported verbatim (`0008` Q5) | `TestConfigStoreRenderAndParse` (TOML only) | partial | P2-3 |
 | Later file edits to feeds are ignored, with a warning (`0008` Q6) | `TestConfigReloaderAppliesStoreFeedsAndFileTokens`, `TestWatchConfigFileReloadsDeploymentSettings`, `TestFirstStartImportsTheGlobalManagementSettings` | exists | P4-7 (done) |
@@ -101,6 +101,9 @@ Each row links a settled decision to the tests that check it. Existing test name
 | Restores rehearse in a separate directory, verify checksums and schema, and apply only after the rehearsal passes | `TestRehearsalRefusesSchemaMismatch`, `TestRehearsalRefusesChecksumMismatch`, `TestRehearsalAuthenticatesTheWholeStream`, `TestRestoreAppliesOnlyAfterAPassingRehearsal` | exists | P6-5 (rehearsal and apply done); P6-7 (typed confirmation before apply) |
 | A corrupted backup fails in the rehearsal and live data is unchanged | `TestCorruptedBackupFailsRehearsalAndLiveDataIsUnchanged`, `TestRunRecoveryBacksUpThenRehearses` | exists | P6-5 (done) |
 | A restore with less than twice the backup's size free is refused with a typed error stating the space needed (`0020`) | `TestRestoreNeedsTwiceTheBackupSizeFree`, `TestDiskFreeMeasuresTheVaultFilesystem`, `TestRehearsalWithoutTwiceTheBackupSizeIsATypedRefusal` | exists | P6-5 (done) |
+| The last three downloader binaries are kept; a pinned one is never pruned or replaced (`0017`) | `TestSelfUpdateKeepsTheThreeNewest`, `TestPinnedVersionIsNeverPrunedOrReplaced`, `TestPinDuringADownloadWins`, `TestUpdatesRaceRollbacksAndPins` | exists | P6-6 (done) |
+| Rollback switches the running binary, records it, and refuses a missing binary (`0017`) | `TestRollbackSwitchesTheBinaryAndRecordsIt`, `TestRollbackToAMissingBinaryIsRefused`, `TestEngineRoomRollbackPinAndUnpin`, `TestEngineRoomRefusesAMissingBinary`, `TestUseBinaryDoesNotWaitForDownloads` | exists | P6-6 (done) |
+| Self-update is off by default and fetches nothing until an administrator enables it (`0017`) | `TestSelfUpdateOffFetchesNothing`, `TestSelfUpdateIsOffForANewInstall`, `TestSelfUpdateStaysOffAfterUpgradeUntilAnAdministratorEnablesIt`, `TestUpgradeKeepsSettingsAndRunsTheDeploymentBinary` | exists | P6-6 (done) |
 
 ## Conflicts to resolve
 
