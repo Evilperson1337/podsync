@@ -264,3 +264,9 @@ max_age = 30 # days
 max_backups = 7
 compress = true
 debug = false
+[outbound]
+# Additional HTTP(S) origins allowed for publication probes. server.hostname is allowed already.
+allowed_origins = []
+# Private, loopback and link-local probes are denied unless a matching CIDR is listed here.
+# The destination origin must also be allowed. Example for a local service: ["127.0.0.1/32"].
+private_cidrs = []

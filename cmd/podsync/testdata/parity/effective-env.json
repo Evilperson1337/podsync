@@ -1,5 +1,9 @@
 {
   "settings": {
+    "Outbound": {
+      "AllowedOrigins": null,
+      "PrivateCIDRs": null
+    },
     "Server": {
       "Hostname": "https://podcasts.example.test",
       "Port": 9000,

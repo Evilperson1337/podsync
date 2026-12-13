@@ -30,6 +30,29 @@ type PublicationService struct {
 	hostname  string
 	overrides override.Reader
 	policies  EpisodePolicies
+	snapshots PublicationSnapshots
+}
+
+// PublicationSnapshots journals rendered bytes and the storage outcome.
+type PublicationSnapshots interface {
+	BeginPublication(context.Context, string, string, string) (int64, error)
+	FinishPublication(context.Context, int64, bool) error
+}
+
+// SetPublicationSnapshots enables revision capture for RSS and OPML.
+func (u *Manager) SetPublicationSnapshots(store PublicationSnapshots) {
+	u.publicationService().snapshots = store
+}
+
+// RebuildPublication rebuilds only the chosen feed's RSS, without discovery or downloads.
+func (u *Manager) RebuildPublication(ctx context.Context, feedID string) error {
+	unlock := u.lockFeed(feedID)
+	defer unlock()
+	config := u.currentFeeds()[feedID]
+	if config == nil {
+		return model.ErrNotFound
+	}
+	return u.publicationService().PublishFeedXML(ctx, config)
 }
 
 // SetFeeds replaces the feeds included in OPML, e.g. after a configuration reload.
@@ -107,9 +130,8 @@ func (p *PublicationService) publishFeedXML(ctx context.Context, feedConfig *fee
 		return err
 	}
 
-	reader := bytes.NewReader([]byte(xmlText))
 	xmlName := fmt.Sprintf("%s.xml", feedConfig.ID)
-	if _, err := p.publisher.Publish(ctx, xmlName, reader, fs.PublishOptions{MinSize: 1}); err != nil {
+	if err := p.publishSnapshot(ctx, feedConfig.ID, "rss", xmlName, xmlText); err != nil {
 		return errors.Wrap(err, "failed to upload new XML feed")
 	}
 	metricPublicationXMLBuilds.Add(1)
@@ -157,9 +179,8 @@ func (p *PublicationService) PublishOPML(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	reader := bytes.NewReader([]byte(opmlText))
 	xmlName := fmt.Sprintf("%s.opml", "podsync")
-	if _, err := p.publisher.Publish(ctx, xmlName, reader, fs.PublishOptions{MinSize: 1}); err != nil {
+	if err := p.publishSnapshot(ctx, "", "opml", xmlName, opmlText); err != nil {
 		return errors.Wrap(err, "failed to upload OPML")
 	}
 	metricPublicationOPMLBuilds.Add(1)
@@ -175,6 +196,27 @@ func (p *PublicationService) PublishOPML(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (p *PublicationService) publishSnapshot(ctx context.Context, feedID, kind, name, content string) error {
+	var id int64
+	if p.snapshots != nil {
+		var err error
+		id, err = p.snapshots.BeginPublication(ctx, feedID, kind, content)
+		if err != nil {
+			return errors.Wrap(err, "snapshot publication before storage write")
+		}
+	}
+	_, publishErr := p.publisher.Publish(ctx, name, bytes.NewBufferString(content), fs.PublishOptions{MinSize: 1})
+	if p.snapshots != nil {
+		if err := p.snapshots.FinishPublication(context.WithoutCancel(ctx), id, publishErr == nil); err != nil {
+			if publishErr == nil {
+				return errors.Wrap(err, "storage published, but snapshot outcome could not be confirmed")
+			}
+			log.WithError(err).WithField("revision", id).Error("could not record failed publication outcome")
+		}
+	}
+	return publishErr
 }
 
 func (p *PublicationService) readStorage() db.Storage {

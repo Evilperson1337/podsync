@@ -25,6 +25,7 @@ import (
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/fs"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/pkg/netpolicy"
 	"github.com/mxpv/podsync/pkg/ytdl"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
@@ -33,6 +34,7 @@ import (
 
 // Config is the top-level structure of Podsync's TOML configuration file.
 type Config struct {
+	Outbound netpolicy.Config `toml:"outbound" doc:"Deployment policy for outbound publication probes: allowed origins and explicit private network exceptions."`
 	// Server is the web server configuration
 	Server web.Config `toml:"server" doc:"Podcast web server: port, public hostname and TLS."`
 	// S3 is the optional configuration for S3-compatible storage provider
@@ -164,6 +166,9 @@ func loadConfigData(path string, data []byte) (*Config, error) {
 
 func (c *Config) validate() error {
 	var result *multierror.Error
+	if err := c.Outbound.Validate(); err != nil {
+		result = multierror.Append(result, configschema.NewFieldError(err, "outbound"))
+	}
 
 	if c.Server.DataDir != "" {
 		log.Warnf(`server.data_dir is deprecated, and will be removed in a future release. Use the following config instead:

@@ -69,6 +69,7 @@ test("an administrator gets every section, grouped", () => {
     { id: "publishing", label: "Publishing Studio", href: "/app/publishing", group: "Manage" },
     { id: "metadata-review", label: "Metadata Review", href: "/app/metadata-review", group: "Manage" },
     { id: "ledger", label: "Episode Ledger", href: "/app/ledger", group: "Manage" },
+    { id: "publication-inspector", label: "Publication Inspector", href: "/app/publication-inspector", group: "Manage" },
     { id: "account", label: "Account", href: "/app/account", group: "You" },
   ]);
 });

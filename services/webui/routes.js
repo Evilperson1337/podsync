@@ -86,6 +86,27 @@ export const ROUTES = [
     nav: { label: "Episode Ledger", group: "Manage" },
   },
   {
+    name: "publication-inspector",
+    pattern: "/app/publication-inspector",
+    title: "Publication Inspector",
+    roles: ADMINISTRATORS,
+    nav: { label: "Publication Inspector", group: "Manage" },
+  },
+  {
+    name: "publication-feed",
+    pattern: "/app/publication-inspector/:feedId",
+    title: "Publication Inspector",
+    roles: ADMINISTRATORS,
+    parent: "publication-inspector",
+  },
+  {
+    name: "publication-opml",
+    pattern: "/app/publication-inspector/opml",
+    title: "Publication Inspector",
+    roles: ADMINISTRATORS,
+    parent: "publication-inspector",
+  },
+  {
     name: "ledger-feed",
     pattern: "/app/ledger/:feedId",
     title: "Episode Ledger",

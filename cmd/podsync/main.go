@@ -26,6 +26,7 @@ import (
 	"github.com/mxpv/podsync/pkg/audiobookshelf"
 	"github.com/mxpv/podsync/pkg/audiosig"
 	"github.com/mxpv/podsync/pkg/configschema"
+	"github.com/mxpv/podsync/pkg/netpolicy"
 	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/pkg/override"
 	"github.com/mxpv/podsync/pkg/session"
@@ -258,6 +259,7 @@ func main() {
 	manager.SetHistoryStore(management)
 	manager.SetFinishedJobStore(management)
 	manager.SetEpisodePolicies(management)
+	manager.SetPublicationSnapshots(management)
 	if err := management.PruneHistory(ctx); err != nil {
 		log.WithError(err).Error("history retention failed at startup")
 	}
@@ -375,6 +377,10 @@ func main() {
 
 	// The admin interface has its own listener, so it runs with local and S3 storage alike.
 	if cfg.Admin.Enabled {
+		probeClient, err := netpolicy.NewProbeClient(cfg.Server.Hostname, cfg.Outbound)
+		if err != nil {
+			log.WithError(err).Fatal("invalid outbound probe policy")
+		}
 		schema := configschema.Generate(reflect.TypeOf(Config{}))
 		validateRuntime := func(next *Config) error { return validateRuntimeDependencies(ctx, next) }
 		adminServer, err := admin.New(admin.Options{
@@ -394,14 +400,17 @@ func main() {
 			OIDC:       oidcClient,
 			Groups:     cfg.Access.Mapping(),
 			// Runtime metrics are diagnostics, so they are served here, behind admin sign-in.
-			DebugEndpoints:    cfg.Server.DebugEndpoints,
-			Operations:        operations,
-			Reviews:           management,
-			HistoryRetention:  management,
-			History:           management,
-			MetadataPublisher: manager,
-			Profiles:          management,
-			Ledger:            manager,
+			DebugEndpoints:       cfg.Server.DebugEndpoints,
+			Operations:           operations,
+			Reviews:              management,
+			HistoryRetention:     management,
+			History:              management,
+			MetadataPublisher:    manager,
+			Profiles:             management,
+			Ledger:               manager,
+			Publications:         management,
+			PublicationRebuilder: manager,
+			PublicationProber:    probeClient,
 		})
 		if err != nil {
 			log.WithError(err).Fatal("failed to create admin interface")

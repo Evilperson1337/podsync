@@ -118,7 +118,7 @@ func (s *Store) SetHistoryRetentionDays(ctx context.Context, days int) error {
 }
 
 // PruneHistory removes records strictly older than the configured retention period.
-// Its cutoff is calculated once so both tables have the same boundary.
+// Its cutoff is calculated once so all retained history and snapshots share the same boundary.
 func (s *Store) PruneHistory(ctx context.Context) error {
 	days, err := s.HistoryRetentionDays(ctx)
 	if err != nil {
@@ -137,6 +137,9 @@ func (s *Store) PruneHistory(ctx context.Context) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM finished_signature_jobs WHERE finished_at < ?`, cutoff); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM publication_snapshots WHERE created_at < ?`, cutoff); err != nil {
 		return err
 	}
 	return tx.Commit()

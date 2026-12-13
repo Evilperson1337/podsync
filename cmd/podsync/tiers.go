@@ -20,6 +20,7 @@ const (
 // listed here, so "admin" is deployment-owned except "admin.password_hash", which is a secret.
 var settingTiers = map[string]settingTier{
 	"server":                        tierDeployment,
+	"outbound":                      tierDeployment,
 	"storage":                       tierDeployment,
 	"database":                      tierDeployment,
 	"log":                           tierDeployment,

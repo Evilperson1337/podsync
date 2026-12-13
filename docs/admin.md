@@ -201,6 +201,18 @@ The new interface is at `/app/` on the admin port, beside the current one. It ha
 
 The **Publishing Studio** (`/app/publishing`) lists the feeds. A feed's studio (`/app/publishing/<feed ID>`) shows how its last update went, its schedule and episode counts, the updates and jobs running for it, its newest episodes, and links to its configuration, its episodes and audio processing. **Update now** queues an update. The studio is for administrators; it reads the same data as the Library and Podcast details, so it needs no endpoint of its own.
 
+The **Publication Inspector** (`/app/publication-inspector`) keeps the rendered RSS and global OPML bytes as revisions in the management database. Retention uses the history setting, 90 days by default. Each revision has a checksum and a storage outcome: confirmed published, failed, or outcome unknown if publication was interrupted. Snapshots start with the first publication after upgrading; existing files are not imported retroactively. Choose any two retained revisions of the same publication to compare their changed region, or expand the full XML and checksums. The comparison trims equal leading and trailing lines; separate edits can include unchanged lines between them. **Rebuild this feed's RSS** asks for confirmation and rebuilds only that feed from stored episodes and current settings, without syncing, downloading media, or rebuilding other feeds or OPML.
+
+**Probe URL** makes an administrator-triggered GET and reports its HTTP status, content type, bytes read and response checksum. It sends no Podsync sign-in credentials or cookies. Requests have a 10-second timeout, at most three redirects and a 2 MB response limit; an oversized response has no full-body checksum. Every redirect must pass the same origin and address checks. The configured `server.hostname` origin is allowed automatically. Additional origins and private-address exceptions are deployment settings in `[outbound]`, read-only in the editor and applied after restart:
+
+```toml
+[outbound]
+allowed_origins = ["https://cdn.example.com"]
+private_cidrs = []
+```
+
+An origin includes its scheme and port. Private, loopback and link-local addresses are refused by default, including when DNS changes or a redirect points at one. To probe an internal service, explicitly permit its origin and its address range, for example `private_cidrs = ["127.0.0.1/32"]` for loopback. A CIDR exception does not allow additional origins.
+
 The **Metadata Review Studio** (`/app/metadata-review`) lists RSS metadata fields awaiting a decision. Review is off for each feed until an administrator enables it there, so existing feeds keep their automatic RSS metadata behavior. After review is enabled, run an update to collect suggestions. Title, description, artwork and author each have their own source value, proposed RSS value and decision: approve the RSS value, keep the source value, or return to pending. Approving one field leaves the others untouched. Approved values are stored as manual overrides; the source values remain underneath. A later RSS or source change asks for a new decision. Turning review off removes overrides made by review and restores automatic RSS metadata on the next update; unrelated manual overrides remain. A saved decision republishes the feed and OPML immediately. If publication fails, the screen says the decision was saved but publication needs attention.
 
 Feed runs and episode decisions are recorded in the management database with an execution ID. History survives a restart. A retention job runs at startup and once a day, deleting records older than 90 days by default; the boundary day stays. Administrators can change the period with the history settings API. This setting is held in the management database and does not remove episode records or media.
@@ -331,7 +343,7 @@ Each setting has one owner (decision `0008` in `docs/wayfinder/tickets/`):
 | --- | --- | --- |
 | `[feeds]`, `[cleanup]`, `downloader.self_update`, `downloader.timeout` | Management database | Editable |
 | `[tokens]`, `admin.password_hash`, `oidc.client_secret`, `providers.rumble.cookies_file` | Configuration file (secret references) | Write-only |
-| Everything else: `[server]`, `[storage]`, `[database]`, `[log]`, `[admin]`, `[signatures]`, `[audiobookshelf]`, `[hooks]`, `[access]`, `[oidc]`, `downloader.custom_binary` | Configuration file or environment (deployment settings) | Read-only |
+| Everything else: `[server]`, `[storage]`, `[database]`, `[log]`, `[admin]`, `[signatures]`, `[audiobookshelf]`, `[hooks]`, `[access]`, `[oidc]`, `[outbound]`, `downloader.custom_binary` | Configuration file or environment (deployment settings) | Read-only |
 
 On its first start, Podsync imports the feeds and global settings from the configuration file into the management database. An existing installation keeps the same feeds and settings. After that:
 
@@ -399,6 +411,11 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `GET /api/status` | Every configured feed with schedule, next run, last success/failure, episode counts by state, Audiobookshelf link count and skipped Premium episodes, plus the Rumble session status. |
 | `GET /api/v1/library` | Every configured feed as the Library shows it: `id`, `title` (the configured title, else the source's, else the ID), `author`, `category`, `url`, `provider` (`youtube`, `vimeo`, `soundcloud`, `twitch` or `rumble`; absent when the URL is not recognised), `format`, `schedule`, `next_run`, `last_success_at`, `last_failure_at`, `last_failure` (URLs in it lose their query, which can hold an API key), `episodes` (counts by state), `artwork_url` when the feed has artwork, `rss_url`, the feed's public RSS address under `server.hostname`, `audiobookshelf` (`directory` and `linked`, the episodes hardlinked there) when the feed exports to Audiobookshelf, and `premium_skipped`, the episodes waiting on an entitled Rumble session. |
 | `GET /api/v1/feeds/{id}/ledger` | Administrator episode inventory with lifecycle, reason code, `protected`, `unpublished` and policy `revision`. All known episodes are returned; the browser renders 50 at a time. |
+| `GET /api/v1/publications?kind=rss&feed_id={id}` | Retained RSS revision metadata, newest first. Use `kind=opml` without `feed_id` for global OPML. |
+| `GET /api/v1/publications/{revision}` | One retained snapshot including its exact XML, SHA-256 and storage outcome. |
+| `GET /api/v1/publications/compare?before={revision}&after={revision}` | Compare any two revisions of the same feed and kind; returns both snapshots and the changed region. |
+| `POST /api/v1/feeds/{id}/publications/rebuild` | Rebuild only this feed's RSS with `{"confirmed":true}`. Creates a new revision and returns after storage confirms publication. |
+| `POST /api/v1/publications/probe` | Probe `{"url":"https://allowed.example/feed.xml"}` under the outbound deployment policy. A blocked destination returns typed `422`; an unreachable permitted destination returns `503`. |
 | `PUT /api/v1/feeds/{id}/ledger/{episode}` | Apply `action` (`protect`, `unprotect`, `unpublish`, or `undo_unpublish`) with the current `revision` and `confirmed: true`. A stale revision gets `409`. The response includes the saved policy, `published` and an optional publication warning. Undo requires downloaded media to be available. |
 | `GET /api/v1/metadata-review` | Pending fields across feeds, each with feed and episode IDs, field, source and RSS values, and revision. |
 | `GET /api/v1/history/settings` | Current execution and decision history retention period, as `retention_days` (default 90). |

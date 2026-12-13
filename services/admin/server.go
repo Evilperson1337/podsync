@@ -32,6 +32,9 @@ var uiFiles embed.FS
 
 // Options configures the admin server.
 type Options struct {
+	Publications         PublicationArchive
+	PublicationRebuilder PublicationRebuilder
+	PublicationProber    PublicationProber
 	// Ledger inventories episodes and applies their administrator choices.
 	Ledger     EpisodeLedger
 	Config     Config
@@ -122,6 +125,9 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("GET /api/feeds/{id}/episodes", srv.handleEpisodes)
 	mux.HandleFunc("GET /api/v1/feeds/{id}/episodes/{episode}", srv.handleEpisode)
 	mux.HandleFunc("GET /api/v1/library", srv.handleLibrary)
+	if opts.Publications != nil {
+		srv.registerPublicationRoutes(mux)
+	}
 	if opts.Ledger != nil {
 		srv.registerLedgerRoutes(mux)
 	}
