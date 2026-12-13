@@ -123,4 +123,4 @@ Nothing in phases 2 and 3 is left unowned. Every row above names an owner.
 |---|---|---|---|
 | Events use a fixed catalogue and durable outbox pointer (`0018`) | `TestSignalEmissionMatchesFeedAndCommitsOutbox`, `TestSignalRulesAPIRejectsExpressionsAndUnknownTypes` | exists | P7-1 (done) |
 | Rules filter by feed and minimum severity without expressions (`0018`) | `TestFeedRuleCannotMatchOtherFeedOrGlobalEvent`, `TestSignalEmissionMatchesFeedAndCommitsOutbox` | exists | P7-1 (done) |
-| Webhook delivery retries and records attempts (`0018`) | not written | pending | P7-2 |
+| Webhook delivery retries and records attempts (`0018`) | `TestWebhookRetryBackoffCapAndRestart`, `TestWebhookCrashAfterAcceptanceRetriesUnknownOutcome`, `TestWebhookClaimIsExclusiveAndRetentionHasExactBoundary`, `TestWorkerRecordsPrivateDestinationRefusal`, `TestWebhookPostChecksEveryAttemptAndNeverRedirects` | exists | P7-2 (done) |

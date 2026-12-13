@@ -72,3 +72,18 @@ func TestSignalOutboxFailureRollsBackHistory(t *testing.T) {
 	require.Zero(t, events)
 	require.Zero(t, pointers)
 }
+
+func TestSignalListUsesInsertionOrderAcrossOldTimestampFormats(t *testing.T) {
+	ctx := context.Background()
+	store, _, err := Open(ctx, filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+	for _, row := range [][2]string{{"old", "2026-01-01T12:00:00Z"}, {"new", "2026-01-01T12:00:00.000000001Z"}} {
+		_, err := store.db().ExecContext(ctx, `INSERT INTO signal_events (id, type, severity, feed_id, occurred_at) VALUES (?, 'update_failed', 'warning', 'feed', ?)`, row[0], row[1])
+		require.NoError(t, err)
+	}
+	events, err := store.ListSignals(ctx, 10)
+	require.NoError(t, err)
+	require.Equal(t, "new", events[0].ID)
+	require.Equal(t, "old", events[1].ID)
+}

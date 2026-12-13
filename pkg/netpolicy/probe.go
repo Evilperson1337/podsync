@@ -2,6 +2,7 @@
 package netpolicy
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -198,4 +199,32 @@ func (p *ProbeClient) Probe(ctx context.Context, target string) (ProbeResult, er
 		result.SHA256 = hex.EncodeToString(hash[:])
 	}
 	return result, nil
+}
+
+// PostWebhook sends a bounded JSON payload through the same origin and connect-time IP policy as
+// publication probes. Redirects are refused so a 301/302/303 cannot turn the POST into a GET.
+func (p *ProbeClient) PostWebhook(ctx context.Context, target string, eventID string, body []byte) (int, error) {
+	if len(body) > 64<<10 {
+		return 0, fmt.Errorf("webhook payload is too large")
+	}
+	u, err := url.Parse(target)
+	if err != nil || p.checkURL(u) != nil {
+		return 0, ErrDenied
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	if err != nil {
+		return 0, ErrDenied
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Podsync-Webhook")
+	req.Header.Set("X-Podsync-Event-ID", eventID)
+	client := *p.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1024))
+	return response.StatusCode, nil
 }

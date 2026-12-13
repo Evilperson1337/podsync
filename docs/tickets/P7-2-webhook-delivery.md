@@ -2,8 +2,8 @@
 id: P7-2
 title: Webhook delivery with retries and per-attempt records
 phase: 7
-status: open
-assignee: unassigned
+status: closed
+assignee: Codex
 depends_on: P7-1, P6-3
 source: docs/wayfinder/PLAN.md, Phase 7, work package 7.2
 ---
@@ -19,3 +19,15 @@ Deliver alerts at least once, safely, as decided in `0018` and `0020`.
 - Each attempt is recorded and kept for 90 days.
 - A webhook to a private address is refused on every attempt, with a typed error, using the phase 6 destination check.
 - Gotify, ntfy, Discord, email, and in-app are not built in this ticket.
+
+## Result
+
+Migration 0018 adds destination references, the management-owned attempt limit (8 by default), event-time destination targets, deliveries and per-attempt records. Destinations accept only `env:NAME` or `file:PATH`; the resolved URL stays outside the management database and never appears in the API. A matching event snapshots enabled destination references in the same transaction as P7-1's event and outbox pointer. The worker turns each pointer into delivery rows and marks it done in one transaction. An edit cannot redirect an already queued event. Disabling or removing a destination stops queued deliveries.
+
+The worker claims and records an attempt before POST. A 2xx response alone marks it delivered. Failures retry with durable exponential backoff, up to the configured cap of 1–32 attempts. A claim left open by a crash becomes `outcome_unknown` after its one-minute lease; the next attempt uses the same event ID in both JSON and `X-Podsync-Event-ID`. After the cap, the delivery is exhausted. The phase 6 outbound policy checks the URL origin and resolved IP on every send. Webhook POST refuses all redirects, so no redirect can change its method or escape the policy. A refused private address records `destination_denied`; stored errors are safe codes and never contain the URL, query or response body.
+
+Attempts are pruned after 90 days at startup and daily, retaining the exact boundary. Signal Desk now manages destinations and the attempt limit and shows recent deliveries and their attempts. Tests cover retry and cap across restart, uncertain crash outcome, an exclusive claim under concurrency, event-time destination snapshots, private-address refusal, redirects, safe records and the retention boundary.
+
+## Limits
+
+No delivery runs during `--headless`; the queued event is processed on the next normal start. A destination disabled while an HTTP request is already in progress cannot cancel that request. As with any at-least-once delivery, a receiver may get the same event twice after a crash and should deduplicate by event ID.

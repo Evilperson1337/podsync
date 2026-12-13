@@ -104,3 +104,33 @@ func TestProbeBlocksSpecialAddresses(t *testing.T) {
 		require.Error(t, config.Validate())
 	}
 }
+
+func TestWebhookPostChecksEveryAttemptAndNeverRedirects(t *testing.T) {
+	hits := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "stable-event", r.Header.Get("X-Podsync-Event-ID"))
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, "/secret", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	client, err := NewProbeClient(server.URL, Config{})
+	require.NoError(t, err)
+	_, err = client.PostWebhook(t.Context(), server.URL, "stable-event", []byte(`{}`))
+	require.ErrorIs(t, err, ErrDenied)
+	assert.Zero(t, hits)
+	client, err = NewProbeClient(server.URL, Config{PrivateCIDRs: []string{"127.0.0.1/32"}})
+	require.NoError(t, err)
+	status, err := client.PostWebhook(t.Context(), server.URL+"/redirect", "stable-event", []byte(`{}`))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusFound, status)
+	assert.Equal(t, 1, hits, "redirect target is never requested")
+	status, err = client.PostWebhook(t.Context(), server.URL, "stable-event", []byte(`{}`))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusNoContent, status)
+	assert.Equal(t, 2, hits)
+}

@@ -13,6 +13,7 @@ test("rule builder offers only catalogue events and sends the chosen feed", asyn
   const api = { request: async (path, options = {}) => {
     if (options.method === "POST") { sent.push(options.body); return { ok: true, status: 201, body: { id: 1 } }; }
     if (path === "/api/v1/library") return { ok: true, status: 200, body: { feeds: [{ id: "one", title: "One" }, { id: "two", title: "Two" }] } };
+    if (path === "/api/v1/webhooks") return { ok: true, status: 200, body: { destinations: [], deliveries: [], max_attempts: 8 } };
     return { ok: true, status: 200, body: { catalogue: [{ type: "update_failed", label: "Update failed", severity: "warning" }], rules: [], events: [] } };
   } };
   const shell = mount("ps-app-shell");
@@ -37,6 +38,7 @@ test("editing a rule keeps its ID and can disable it", async () => {
   const api = { request: async (path, options = {}) => {
     if (options.method === "PUT") { sent.push({ path, body: options.body }); return { ok: true, status: 200, body: { id: 7 } }; }
     if (path === "/api/v1/library") return { ok: true, status: 200, body: { feeds: [{ id: "one", title: "One" }] } };
+    if (path === "/api/v1/webhooks") return { ok: true, status: 200, body: { destinations: [], deliveries: [], max_attempts: 8 } };
     return { ok: true, status: 200, body: {
       catalogue: [{ type: "update_failed", label: "Update failed", severity: "warning" }], events: [],
       rules: [{ id: 7, name: "Old", types: ["update_failed"], feed_id: "one", min_severity: "warning", enabled: true }],
@@ -49,11 +51,36 @@ test("editing a rule keeps its ID and can disable it", async () => {
   await settle();
   [...view.page.querySelectorAll("button")].find((node) => node.textContent === "Edit Old").click();
   assert.equal(view.page.querySelector("#signal-name").value, "Old");
-  const checkboxes = [...view.page.querySelectorAll('input[type="checkbox"]')];
+  const checkboxes = [...view.page.querySelector("form").querySelectorAll('input[type="checkbox"]')];
   checkboxes.at(-1).checked = false;
   view.page.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }));
   await settle();
   assert.equal(sent[0].path, "/api/v1/signals/rules/7");
   assert.equal(sent[0].body.enabled, false);
+  view.unmount();
+});
+
+test("webhook form sends only an external URL reference", async () => {
+  const sent = [];
+  const api = { request: async (path, options = {}) => {
+    if (path === "/api/v1/library") return { ok: true, body: { feeds: [] } };
+    if (path === "/api/v1/webhooks" && options.method === "POST") {
+      sent.push(options.body);
+      return { ok: true, status: 201, body: { id: 1 } };
+    }
+    if (path === "/api/v1/webhooks") return { ok: true, body: { destinations: [], deliveries: [], max_attempts: 8 } };
+    return { ok: true, body: { catalogue: [{ type: "update_failed", label: "Update failed", severity: "warning" }], rules: [], events: [] } };
+  } };
+  const shell = mount("ps-app-shell");
+  const states = createStateView({ shell, location: { pathname: "/app/signals", search: "" } });
+  const view = mountSignalDesk({ api, states });
+  shell.stage.append(view.page);
+  await settle();
+  view.page.querySelector("#webhook-name").value = "Operations";
+  view.page.querySelector("#webhook-reference").value = "env:PODSYNC_WEBHOOK_URL";
+  view.page.querySelectorAll("form")[1].dispatchEvent(new Event("submit", { cancelable: true }));
+  await settle();
+  assert.deepEqual(sent, [{ name: "Operations", url_ref: "env:PODSYNC_WEBHOOK_URL", enabled: true }]);
+  assert.doesNotMatch(view.page.textContent, /token=secret/);
   view.unmount();
 });

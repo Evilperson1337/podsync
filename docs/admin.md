@@ -531,6 +531,12 @@ timeout = 30
 - A feed hook that names an entry missing from the list stops the configuration from loading, with the feed and hook in the error.
 - The editor at `/` is driven by the schema, which offers the list's names for `name`. It still shows a free-text command field for hooks; the server refuses anything typed there.
 
+## Signal Desk webhooks
+
+Signal Desk sends matching events to enabled webhook destinations. Create a rule for the event types, feed and minimum severity, then add a destination. Put the webhook URL in an environment variable or a file outside the management database and enter only `env:NAME` or `file:PATH` in Signal Desk. Literal URLs are refused. The resolved URL never appears in the management database or API. Allow its origin under deployment-owned `[outbound] allowed_origins`; private, loopback and link-local addresses also need an explicit `[outbound] private_cidrs` exception. The destination is checked again on every attempt. Redirects are not followed.
+
+Podsync sends a JSON event with `X-Podsync-Event-ID` set to the stable event ID. A 2xx response confirms delivery. Failures retry after 1, 2, 4, 8 and later growing minute gaps, up to eight attempts by default. Signal Desk's maximum-attempt setting is management-owned and accepts 1 to 32. Each attempt records its time, HTTP status or safe error code for 90 days. After a crash during a request, the attempt is marked `outcome_unknown` when the worker recovers, and the next request uses the same event ID; receivers should deduplicate by that ID. A disabled or removed destination stops queued work. Editing a destination does not redirect events already queued for its previous URL reference.
+
 ## API
 
 The dashboard is backed by a small JSON API on the admin port (all endpoints require authentication):
@@ -548,10 +554,15 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `POST /api/v1/recovery/backups/{id}/rehearse` | Start a restore rehearsal of one backup. Returns `202` with an `operation_id`; if verification fails, the operation fails and its `error` says why. `404` for an unknown ID, `409` while another vault operation runs, `422` without an identity file, and `507` with `required_bytes` and `available_bytes` when free space is under twice the backup's size. |
 | `GET /api/v1/recovery/backups/{id}/restore-plan` | The restore's dry-run plan: `backup`, its latest passing `rehearsal`, the `effects` of a restore, `token`, and `confirm` (`restore <id>`). `422` when the backup has not passed a rehearsal or no identity file is configured, `404` for an unknown ID. |
 | `POST /api/v1/recovery/backups/{id}/restore` | Apply the backup with `{"token": ..., "confirm": "restore <id>"}`. Returns `202` with an `operation_id`. `422` without the token or the exact text, `409` when the plan changed or any operation is unfinished, `507` as for a rehearsal. While the database is swapped, every request gets `503` with `maintenance: true`. |
-| `GET /api/v1/signals` | Signal Desk catalogue, the 100 newest durable events, and rules. Each event has a stable ID, canonical severity and optional feed ID. Update success and failure are recorded after each completed update. Delivery is added in P7-2. |
+| `GET /api/v1/signals` | Signal Desk catalogue, the 100 newest durable events, and rules. Each event has a stable ID, canonical severity and optional feed ID. Update success and failure are recorded after each completed update. |
 | `POST /api/v1/signals/rules` | Create a rule with `name`, `types` (from the fixed catalogue), optional `feed_id`, `min_severity` (`info`, `warning`, or `critical`), and `enabled`. Expressions and unknown fields get `422`. |
-| `PUT /api/v1/signals/rules/{id}` | Replace a rule with the same fixed fields. Changes affect only later events; each event retains its original matched rule snapshots for delivery after P7-2. |
+| `PUT /api/v1/signals/rules/{id}` | Replace a rule with the same fixed fields. Changes affect only later events; each event retains its original matched rule snapshots. |
 | `DELETE /api/v1/signals/rules/{id}` | Remove a rule from future matching. Past match snapshots remain. |
+| `GET /api/v1/webhooks` | Configured destination references, the management-owned attempt limit and the 100 newest deliveries. Resolved URLs and response bodies are never returned. |
+| `POST /api/v1/webhooks`, `PUT /api/v1/webhooks/{id}` | Create or replace a destination with `name`, `url_ref` (`env:` or `file:` only), and `enabled`. Literal URLs and unknown fields get `422`. |
+| `DELETE /api/v1/webhooks/{id}` | Remove a destination and stop its queued deliveries. |
+| `PUT /api/v1/webhooks/settings` | Set `max_attempts` from 1 to 32; the default is 8. |
+| `GET /api/v1/webhooks/attempts/{id}` | Attempt times, HTTP statuses and safe error codes for one delivery. The retention period is 90 days. |
 | `GET /api/v1/engine` | The Engine Room: `self_update`, `custom_binary`, `keep`, `running` (a version or `system`), `versions` (kept versions newest first, then `system`, each with `active`, `pinned` and `available`), the 50 newest `history` events, and the `token` a change must send. |
 | `POST /api/v1/engine/versions/{version}/rollback` | Run this kept version, or `system`. Returns the Engine Room. `404` for a version not kept; `409` when its binary is missing, another version is pinned, or `downloader.custom_binary` is set. Rollback, pin and unpin need `{"confirmed": true, "token": ...}`: `422` without them, `409` for a stale token. |
 | `POST /api/v1/engine/versions/{version}/pin` | Run this version and hold it: never pruned, never replaced by self-update. Same answers as rollback. |

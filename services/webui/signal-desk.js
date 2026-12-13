@@ -1,4 +1,4 @@
-// Signal Desk uses the server's fixed catalogue. Delivery and destinations arrive in P7-2.
+// Signal Desk uses the server's fixed catalogue and shows durable webhook attempts.
 import { h } from "./components/base.js";
 import { fromOutcome, stateOf } from "./states.js";
 
@@ -13,9 +13,70 @@ export function mountSignalDesk({ api, states }) {
   const editor = h("section", { "aria-labelledby": "signal-rule-heading" });
   const rulesHost = h("section", { "aria-labelledby": "signal-rules-heading" });
   const eventsHost = h("section", { "aria-labelledby": "signal-events-heading" });
+  const webhooksHost = h("section", { "aria-labelledby": "signal-webhooks-heading" });
   const page = h("div", { class: "ps-page" }, heading,
-    h("p", {}, "Choose which events matter. Webhook delivery will be available when destinations are configured."),
-    status, notice, editor, rulesHost, eventsHost);
+    h("p", {}, "Choose which events matter and where their webhooks go."),
+    status, notice, editor, rulesHost, webhooksHost, eventsHost);
+
+  function drawWebhooks(data) {
+    const name = h("input", { id: "webhook-name", required: true, maxlength: "120" });
+    const reference = h("input", { id: "webhook-reference", required: true, placeholder: "env:PODSYNC_WEBHOOK_URL", autocomplete: "off" });
+    const enabled = h("input", { type: "checkbox", checked: true });
+    let editingID = 0;
+    const save = h("button", { type: "submit" }, "Add webhook");
+    const form = h("form", { onsubmit: async (event) => {
+      event.preventDefault();
+      save.disabled = true;
+      const result = await api.request(editingID ? `/api/v1/webhooks/${editingID}` : "/api/v1/webhooks", { method: editingID ? "PUT" : "POST", body: {
+        name: name.value.trim(), url_ref: reference.value.trim(), enabled: enabled.checked,
+      } });
+      save.disabled = false;
+      if (!mounted) return;
+      if (!result.ok) { states.render(fromOutcome(result) ?? stateOf("failure", { message: "Webhook could not be saved." }), { host: status }); return; }
+      notice.textContent = "Webhook saved.";
+      load();
+    } }, h("label", { for: "webhook-name" }, "Name"), name,
+      h("label", { for: "webhook-reference" }, "URL reference"), reference,
+      h("p", {}, "Use env:NAME or file:PATH. The URL stays outside the management database. Its origin must be allowed by the deployment outbound policy."),
+      h("label", {}, enabled, " Enabled"), save);
+    const attempts = h("div", { role: "status" });
+    webhooksHost.replaceChildren(h("h2", { id: "signal-webhooks-heading" }, "Webhook delivery"), form,
+      h("label", {}, "Maximum attempts", h("input", { type: "number", min: "1", max: "32", value: String(data.max_attempts), onchange: async (event) => {
+        const value = Number(event.target.value);
+        if (!Number.isInteger(value) || value < 1 || value > 32) { notice.textContent = "Choose 1 to 32 attempts."; return; }
+        const result = await api.request("/api/v1/webhooks/settings", { method: "PUT", body: { max_attempts: value } });
+        if (!mounted) return;
+        if (!result.ok) { states.render(fromOutcome(result) ?? stateOf("failure"), { host: status }); return; }
+        notice.textContent = "Attempt limit saved.";
+      } })),
+      h("h3", {}, "Destinations"),
+      data.destinations.length ? h("ul", {}, data.destinations.map((destination) => h("li", {},
+        `${destination.name} · ${destination.enabled ? "on" : "off"} · ${destination.url_ref}`,
+        h("button", { type: "button", onclick: () => {
+          editingID = destination.id;
+          name.value = destination.name;
+          reference.value = destination.url_ref;
+          enabled.checked = destination.enabled;
+          save.textContent = "Save webhook";
+          name.focus();
+        } }, `Edit ${destination.name}`),
+        h("button", { type: "button", onclick: async () => {
+          const result = await api.request(`/api/v1/webhooks/${destination.id}`, { method: "DELETE" });
+          if (!mounted) return;
+          if (result.ok) { notice.textContent = "Webhook removed."; load(); }
+          else states.render(fromOutcome(result) ?? stateOf("failure"), { host: status });
+        } }, `Remove ${destination.name}`)))) : h("p", {}, "No webhook destinations yet."),
+      h("h3", {}, "Recent deliveries"),
+      data.deliveries.length ? h("ul", {}, data.deliveries.map((delivery) => h("li", {},
+        `${delivery.event.type} · ${delivery.event.id} · ${delivery.status} · ${delivery.attempts} attempts${delivery.last_error_code ? ` · ${delivery.last_error_code}` : ""}`,
+        h("button", { type: "button", onclick: async () => {
+          const result = await api.request(`/api/v1/webhooks/attempts/${delivery.id}`);
+          if (!mounted) return;
+          if (result.ok) attempts.replaceChildren(h("h4", {}, "Attempts"), h("ul", {}, result.body.map((item) => h("li", {},
+            `${item.number} · ${item.started_at} · ${item.finished_at || "outcome unknown"} · ${item.http_status || item.error_code || "pending"}`))));
+          else states.render(fromOutcome(result) ?? stateOf("failure"), { host: attempts });
+        } }, `Show attempts for ${delivery.event.id}`)))) : h("p", {}, "No deliveries yet."), attempts);
+  }
 
   function draw(data, feeds) {
     const name = h("input", { id: "signal-name", type: "text", maxlength: "120", required: true });
@@ -76,11 +137,13 @@ export function mountSignalDesk({ api, states }) {
   }
 
   async function load() {
-    const [signals, library] = await Promise.all([api.request(PATH), api.request("/api/v1/library")]);
+    const [signals, library, webhooks] = await Promise.all([api.request(PATH), api.request("/api/v1/library"), api.request("/api/v1/webhooks")]);
     if (!mounted) return;
     if (!signals.ok) { states.render(fromOutcome(signals) ?? stateOf("failure", { message: "Signal Desk could not be loaded." }), { host: status, onAction: () => load() }); return; }
     status.replaceChildren();
     draw(signals.body, library.ok ? library.body?.feeds ?? [] : []);
+    if (webhooks.ok) drawWebhooks(webhooks.body);
+    else states.render(fromOutcome(webhooks) ?? stateOf("failure", { message: "Webhook delivery could not be loaded." }), { host: webhooksHost });
   }
   states.render(stateOf("loading"), { host: status });
   load();

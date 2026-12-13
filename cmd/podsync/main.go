@@ -32,6 +32,7 @@ import (
 	"github.com/mxpv/podsync/pkg/recovery"
 	"github.com/mxpv/podsync/pkg/safeguard"
 	"github.com/mxpv/podsync/pkg/session"
+	"github.com/mxpv/podsync/pkg/webhook"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
 	"github.com/mxpv/podsync/services/web"
@@ -311,6 +312,9 @@ func main() {
 	if err := management.PruneHistory(ctx); err != nil {
 		log.WithError(err).Error("history retention failed at startup")
 	}
+	if err := management.PruneWebhookAttempts(ctx); err != nil {
+		log.WithError(err).Error("webhook attempt retention failed at startup")
+	}
 	opmlPublisher := update.NewOPMLPublisher(func(buildCtx context.Context) error {
 		return manager.BuildOPMLNow(buildCtx)
 	}, time.Second)
@@ -345,6 +349,14 @@ func main() {
 	}
 
 	group, ctx := errgroup.WithContext(ctx)
+	webhookClient, err := netpolicy.NewProbeClient(cfg.Server.Hostname, cfg.Outbound)
+	if err != nil {
+		log.WithError(err).Fatal("invalid outbound webhook policy")
+	}
+	group.Go(func() error {
+		(webhook.Worker{Store: management, Sender: webhookClient}).Run(ctx)
+		return ctx.Err()
+	})
 	group.Go(func() error {
 		engineRoom.Run(ctx) // returns at once while self-update is off
 		return nil
@@ -433,10 +445,7 @@ func main() {
 
 	// The admin interface has its own listener, so it runs with local and S3 storage alike.
 	if cfg.Admin.Enabled {
-		probeClient, err := netpolicy.NewProbeClient(cfg.Server.Hostname, cfg.Outbound)
-		if err != nil {
-			log.WithError(err).Fatal("invalid outbound probe policy")
-		}
+		probeClient := webhookClient
 		schema := configschema.Generate(reflect.TypeOf(Config{}))
 		limitHookSchema(schema, cfg.Hooks)
 		validateRuntime := func(next *Config) error { return validateRuntimeDependencies(ctx, next) }
@@ -480,6 +489,7 @@ func main() {
 			MetadataPublisher:    manager,
 			Profiles:             management,
 			Signals:              management,
+			Webhooks:             management,
 			Ledger:               manager,
 			Publications:         management,
 			PublicationRebuilder: manager,

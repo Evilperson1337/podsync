@@ -35,6 +35,7 @@ var uiFiles embed.FS
 type Options struct {
 	Recovery RecoveryVault
 	Signals  Signals
+	Webhooks Webhooks
 	// StoreReplacing reports whether a restore has the management store closed. While it does,
 	// every request is answered 503 with the maintenance flag. Nil means never.
 	StoreReplacing       func() bool
@@ -131,6 +132,9 @@ func New(opts Options) (*Server, error) {
 	srv.registerRecoveryRoutes(mux)
 	if opts.Signals != nil {
 		srv.registerSignalRoutes(mux)
+	}
+	if opts.Webhooks != nil {
+		srv.registerWebhookRoutes(mux)
 	}
 	mux.HandleFunc("GET /api/me", srv.handleMe)
 	mux.HandleFunc("GET /api/status", srv.handleStatus)
