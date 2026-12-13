@@ -107,6 +107,13 @@ export const ROUTES = [
     nav: { label: "Engine Room", group: "Manage" },
   },
   {
+    name: "recovery-vault",
+    pattern: "/app/recovery-vault",
+    title: "Recovery Vault",
+    roles: ADMINISTRATORS,
+    nav: { label: "Recovery Vault", group: "Manage" },
+  },
+  {
     name: "publication-feed",
     pattern: "/app/publication-inspector/:feedId",
     title: "Publication Inspector",

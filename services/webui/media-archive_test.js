@@ -9,21 +9,32 @@ beforeEach(reset);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const button = (root, label) => root.querySelectorAll("button").find((node) => node.textContent === label);
 
-function setup({ search = "" } = {}) {
+// PLAN is GET .../archive/cleanup-preview as services/admin/archive_api.go gives it.
+const PLAN = { feed_id: "show", candidates: [{ episode_id: "old", title: "Old episode", name: "show/old.mp3", size: 5, sha256: "checksum" }], bytes: 5,
+  warning: "Dry run: nothing is deleted until the feed ID is typed to confirm.", token: "t-plan", confirm: "show" };
+
+function setup({ search = "", cleanup = { ok: true, status: 200, body: { deleted: 1, bytes: 5 } } } = {}) {
   let snapshot = { objects: [], bytes: 0 };
-  const calls = [], paths = [], followed = [];
+  let plan = PLAN;
+  const calls = [], paths = [], followed = [], announced = [];
   const finish = new Set();
   const api = { request: async (path, options = {}) => {
     calls.push({ path, ...options });
     if (path.endsWith("/scan")) return { ok: true, status: 202, body: { operation_id: "scan-1" } };
-    if (path.endsWith("/cleanup-preview")) return { ok: true, status: 200, body: { candidates: [{ episode_id: "old", title: "Old episode", name: "show/old.mp3", size: 5, sha256: "checksum" }], bytes: 5, warning: "Preview only; no files are deleted here." } };
+    if (path.endsWith("/cleanup-preview")) return { ok: true, status: 200, body: plan };
+    if (path.endsWith("/archive/cleanup")) {
+      if (cleanup.ok) plan = { ...PLAN, candidates: [], bytes: 0, token: "t-empty" };
+      return cleanup;
+    }
     return { ok: true, status: 200, body: snapshot };
   } };
   const shell = mount("ps-app-shell"), states = createStateView({ shell, location: { pathname: "/app/media-archive", search } });
   const view = mountMediaArchive({ api, states, feeds: { load: async () => ({ ok: true, body: { feeds: [{ id: "show", title: "Show" }] } }) },
     operations: { track: (...args) => followed.push(args), onFinish: (fn) => { finish.add(fn); return () => finish.delete(fn); } }, search, replace: (path) => paths.push(path) });
   shell.stage.append(view.page);
-  return { page: view.page, calls, paths, followed, view, complete: () => {
+  const announce = states.announce;
+  states.announce = (text) => { announced.push(text); announce(text); };
+  return { page: view.page, calls, paths, followed, announced, view, complete: () => {
     snapshot = { objects: [{ name: "show/old.mp3", size: 5, sha256: "checksum" }], bytes: 5, scanned_at: "2026-12-12T00:00:00Z" };
     for (const fn of finish) fn();
   } };
@@ -42,14 +53,49 @@ test("the scan is tracked and only a completed inventory shows checksums", async
   assert.match(page.textContent, /checksum/);
 });
 
-test("cleanup is a preview without a destructive request or button", async () => {
-  const { page, calls } = setup({ search: "?feed=show" });
+// type puts text in the typed confirmation's field as a user would.
+function type(page, text) {
+  const input = page.querySelector(".ps-typed-confirm input");
+  input.value = text;
+  input.dispatchEvent(new Event("input"));
+}
+
+test("cleanup shows its dry-run plan and deletes only after the feed ID is typed exactly", async () => {
+  const { page, calls, announced } = setup({ search: "?feed=show" });
   await settle();
   assert.ok(calls.some((call) => call.path === "/api/v1/feeds/show/archive/cleanup-preview"));
   assert.match(page.textContent, /Old episode/);
-  assert.match(page.textContent, /no files are deleted/);
-  assert.equal(calls.some((call) => call.method), false);
-  assert.equal(page.querySelectorAll("button").some((node) => /delete|apply cleanup/i.test(node.textContent)), false);
+  assert.match(page.textContent, /Dry run: nothing is deleted/);
+  assert.match(page.querySelector(".ps-typed-confirm label").textContent, /Type show to confirm/);
+  const remove = button(page, "Delete 1 files");
+  assert.equal(remove.disabled, true, "nothing typed yet");
+  for (const near of ["Show", "show ", "sho", "show2"]) {
+    type(page, near);
+    assert.equal(remove.disabled, true, near);
+  }
+  page.querySelector(".ps-typed-confirm").dispatchEvent(new Event("submit"));
+  await settle();
+  assert.equal(calls.some((call) => call.method), false, "a near miss sends nothing");
+
+  type(page, "show");
+  assert.equal(remove.disabled, false);
+  page.querySelector(".ps-typed-confirm").dispatchEvent(new Event("submit"));
+  await settle(); await settle();
+  assert.deepEqual(calls.find((call) => call.method === "POST"), { path: "/api/v1/feeds/show/archive/cleanup", method: "POST", body: { token: "t-plan", confirm: "show" } });
+  assert.deepEqual(announced, ["Deleted 1 files, 5 bytes."]);
+  assert.match(page.textContent, /Nothing to clean up/, "the plan is drawn again after the cleanup");
+});
+
+test("a changed plan is refused and drawn again", async () => {
+  const conflict = { ok: false, status: 409, method: "POST", body: { error: { kind: "conflict", message: "The plan changed since it was shown. Review it again. Nothing was changed." }, correlation_id: "c-1" } };
+  const { page, calls } = setup({ search: "?feed=show", cleanup: conflict });
+  await settle();
+  type(page, "show");
+  page.querySelector(".ps-typed-confirm").dispatchEvent(new Event("submit"));
+  await settle(); await settle();
+  assert.equal(calls.filter((call) => call.path.endsWith("/cleanup-preview")).length, 2, "the plan is read again");
+  assert.match(page.textContent, /Old episode/);
+  assert.match(page.textContent, /changed/i, "the refusal is shown");
 });
 
 test("inventory search stays in the URL and unmount stops refreshes", async () => {

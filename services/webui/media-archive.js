@@ -1,5 +1,6 @@
 import { h } from "./components/base.js";
 import { fromOutcome, stateOf } from "./states.js";
+import { typedConfirmation } from "./typed-confirm.js";
 
 export function mountMediaArchive({ api, states, feeds, operations, search = "", replace }) {
   const query = new URLSearchParams(search);
@@ -14,13 +15,14 @@ export function mountMediaArchive({ api, states, feeds, operations, search = "",
   const notice = h("div", { role: "status" });
   const objectsHost = h("div", {});
   const previewHost = h("div", {});
+  const cleanupNotice = h("div", { role: "status" });
   const feedHost = h("div", {});
   const scan = h("button", { type: "button", class: "ps-primary", onclick: scanStorage }, "Scan checksums");
   const searchInput = h("input", { type: "search", value: filter, "aria-label": "Search storage objects", oninput: (event) => { filter = event.target.value; limit = 50; keepQuery(); drawInventory(); } });
   const page = h("div", { class: "ps-page ps-media-archive" }, heading,
     h("p", { class: "ps-muted" }, "Read the storage inventory and its SHA-256 checksums. A scan reads every object and may take time; it changes no media."), scan, notice,
     h("label", {}, "Search storage objects", searchInput), objectsHost,
-    h("section", {}, h("h2", {}, "Cleanup preview"), feedHost, previewHost),
+    h("section", {}, h("h2", {}, "Storage cleanup"), feedHost, cleanupNotice, previewHost),
     h("section", {}, h("h2", {}, "Move local storage to S3"), h("p", {}, "Stop Podsync and prepare a copy of its configuration with the destination S3 storage section and serve = podsync. The offline command copies, verifies and switches storage last. It keeps all source files."),
       h("pre", {}, "podsync --config config.toml --migrate-storage destination.toml\npodsync --config config.toml --migrate-storage destination.toml --apply"),
       h("p", { class: "ps-muted" }, "Repeat the same command to resume after an interruption. This flow keeps all source files; source deletion is not available here.")));
@@ -66,9 +68,34 @@ export function mountMediaArchive({ api, states, feeds, operations, search = "",
     if (!mounted || mine !== previewGeneration) return;
     if (!outcome.ok) return showFailure(outcome, previewHost, previewCleanup);
     const plan = outcome.body;
-    previewHost.replaceChildren(h("p", {}, `${plan.candidates.length} candidates · ${plan.bytes} bytes of media`),
+    const count = plan.candidates.length;
+    previewHost.replaceChildren(h("p", {}, `${count} candidates · ${plan.bytes} bytes of media`),
       h("p", { class: "ps-muted" }, plan.warning),
-      h("ul", { class: "ps-archive-objects" }, plan.candidates.map((item) => h("li", {}, h("strong", {}, item.title || item.episode_id), h("span", {}, item.name), h("span", {}, item.missing ? "Already missing" : `${item.size} bytes`), item.sha256 ? h("code", {}, item.sha256) : null))));
+      h("ul", { class: "ps-archive-objects" }, plan.candidates.map((item) => h("li", {}, h("strong", {}, item.title || item.episode_id), h("span", {}, item.name), h("span", {}, item.missing ? "Already missing" : `${item.size} bytes`), item.sha256 ? h("code", {}, item.sha256) : null))),
+      count
+        ? h("section", { class: "ps-archive-cleanup" }, h("h3", {}, "Delete these files"),
+          h("p", {}, `This deletes the media of the ${count} episodes above, ${plan.bytes} bytes, and rebuilds the feed. The episodes stay in its history as cleaned. It cannot be undone.`),
+          typedConfirmation({ confirm: plan.confirm, actionLabel: `Delete ${count} files`, onConfirm: (typed) => runCleanup(plan, typed) }))
+        : h("p", {}, "Nothing to clean up."));
+  }
+
+  // runCleanup sends the plan's token and the typed feed ID. A changed plan (409) is drawn again.
+  async function runCleanup(plan, typed) {
+    cleanupNotice.replaceChildren();
+    const outcome = await api.request(`/api/v1/feeds/${encodeURIComponent(plan.feed_id)}/archive/cleanup`, { method: "POST", body: { token: plan.token, confirm: typed } });
+    if (!mounted) return;
+    if (!outcome.ok) {
+      await previewCleanup();
+      if (!mounted) return;
+      if (outcome.status === 409 || outcome.status === 422) {
+        return states.render(stateOf("failure", { message: outcome.body?.error?.message ?? "The cleanup was refused.", correlationId: outcome.body?.correlation_id ?? "" }), { host: cleanupNotice });
+      }
+      return showFailure(outcome, cleanupNotice, previewCleanup);
+    }
+    const done = `Deleted ${outcome.body.deleted} files, ${outcome.body.bytes} bytes.`;
+    await previewCleanup();
+    cleanupNotice.replaceChildren(h("p", {}, done));
+    states.announce(done);
   }
 
   async function load() {
@@ -78,7 +105,7 @@ export function mountMediaArchive({ api, states, feeds, operations, search = "",
     if (!snapshot.ok || !library.ok) return showFailure(!snapshot.ok ? snapshot : library, notice, load);
     inventory = snapshot.body;
     drawInventory();
-    const select = h("select", { "aria-label": "Preview cleanup for podcast", onchange: (event) => { feedId = event.target.value; keepQuery(); previewCleanup(); } },
+    const select = h("select", { "aria-label": "Preview cleanup for podcast", onchange: (event) => { feedId = event.target.value; keepQuery(); cleanupNotice.replaceChildren(); previewCleanup(); } },
       h("option", { value: "", selected: !feedId }, "Choose a podcast"),
       (library.body?.feeds ?? []).map((feed) => h("option", { value: feed.id, selected: feed.id === feedId }, feed.title || feed.id)));
     feedHost.replaceChildren(h("label", {}, "Preview cleanup for podcast", select));
