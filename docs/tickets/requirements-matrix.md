@@ -97,6 +97,10 @@ Each row links a settled decision to the tests that check it. Existing test name
 | Probes require an allowed origin and explicit permission for private destinations, including redirects and DNS changes | `TestProbeRequiresOriginAndPrivateAddressPermission`, `TestProbeRechecksDNSAtEveryConnection`, `TestProbeRedirectsCannotEscapeOriginOrIPPolicy` | exists | P6-3 (done) |
 | Storage migration resumes, verifies copies and retains its source | `TestMigrationResumesFromDurableCheckpointsWithoutRemovingSource`, `TestMigrationRefusesUnrelatedDestinationCollision`, `TestRealS3StorageMigrationVerifiesThenSwitchesAndKeepsSource` (opt-in) | exists | P6-4 (done) |
 | Cleanup preview changes no media and honors protection | `TestCleanupPreviewMatchesRetentionAndWritesNothing` | exists | P6-4 (preview done); P6-7 (execution) |
+| Backups hold the management store, import records and a media checksum manifest, encrypted to an operator key held outside the store; only that key decrypts them | `TestBackupRoundTripsThroughRehearsal`, `TestBackupDecryptsOnlyWithOperatorKey`, `TestConfigValidation` | exists | P6-5 (done) |
+| Restores rehearse in a separate directory, verify checksums and schema, and apply only after the rehearsal passes | `TestRehearsalRefusesSchemaMismatch`, `TestRehearsalRefusesChecksumMismatch`, `TestRehearsalAuthenticatesTheWholeStream`, `TestRestoreAppliesOnlyAfterAPassingRehearsal` | exists | P6-5 (rehearsal and apply done); P6-7 (typed confirmation before apply) |
+| A corrupted backup fails in the rehearsal and live data is unchanged | `TestCorruptedBackupFailsRehearsalAndLiveDataIsUnchanged`, `TestRunRecoveryBacksUpThenRehearses` | exists | P6-5 (done) |
+| A restore with less than twice the backup's size free is refused with a typed error stating the space needed (`0020`) | `TestRestoreNeedsTwiceTheBackupSizeFree`, `TestDiskFreeMeasuresTheVaultFilesystem`, `TestRehearsalWithoutTwiceTheBackupSizeIsATypedRefusal` | exists | P6-5 (done) |
 
 ## Conflicts to resolve
 

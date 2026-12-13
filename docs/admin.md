@@ -405,6 +405,48 @@ Every save that rewrites the configuration file first keeps the replaced file ne
 
 Every save is logged with the admin user name.
 
+## Recovery Vault
+
+The Recovery Vault writes encrypted backups of the management database. A backup holds a consistent snapshot of that database (users, settings, feeds, import records and history) and a manifest with the name, size and SHA-256 of every media object. Media files stay in storage and are not copied. The episode database (`[database] dir`) is not part of a backup.
+
+Backups are encrypted with [age](https://age-encryption.org) to an operator key that Podsync never stores:
+
+1. Create a key pair on a machine you trust: `age-keygen -o podsync-recovery.txt`. It prints the public key (`age1...`).
+2. Keep `podsync-recovery.txt` off Podsync's data volumes. Only this file can decrypt a backup.
+3. Configure the vault and restart Podsync:
+
+   ```toml
+   [recovery]
+   directory = "/backups/podsync"
+   recipient = "age1..."
+   # Optional. Needed only to rehearse a restore.
+   identity_file = "/secure/podsync-recovery.txt"
+   ```
+
+`directory` is created with mode `0700` and must be outside media storage; the management database must not be inside it. `identity_file` must be outside both. These are deployment settings, so a change needs a restart.
+
+**Create a backup** with `podsync --config config.toml --backup` while Podsync is stopped, or through the admin API while it runs (the vault is available there only when the admin interface is enabled). The command prints the new backup's ID, such as `backup-20261213T080000Z-123.age`.
+
+**Rehearse a restore** with `podsync --config config.toml --rehearse-backup <id>`. A rehearsal opens no database, so it can run while Podsync runs. It checks free space first, decrypts the backup into a new `rehearsal-*` directory inside the vault, and verifies, in order:
+
+- that the backup decrypts with `identity_file`, and that the encrypted stream is complete and unmodified;
+- that the archive holds exactly the manifest and the database, and that the database matches the manifest's size and SHA-256;
+- that the database passes SQLite's integrity and foreign key checks, and that its schema is exactly the one its version defines and not newer than this Podsync;
+- that every media object in the manifest is still in storage with the same size and SHA-256.
+
+A rehearsal never writes the live database or media. When it fails, it removes everything it decrypted and says why. When it passes, it keeps only `report.json` in its directory and deletes the decrypted database.
+
+A rehearsal is refused before anything is written when the vault's filesystem has less free space than twice the backup's size. The error states both numbers, for example `restore rehearsal requires 2048 free bytes; 1000 bytes are available`. The command prints it as JSON with `kind: "insufficient_storage"`, `required_bytes` and `available_bytes`; the API returns the same body with status `507`.
+
+**Applying a restore** is not available yet. Decision `0017` requires a dry-run plan and a typed confirmation before any restore, and that shared flow is ticket P6-7. Until then, restore by hand after a passing rehearsal:
+
+1. Stop Podsync.
+2. Decrypt and unpack the backup: `age -d -i podsync-recovery.txt backup-....age | tar -x management.sqlite`.
+3. Move the current management database and any `-wal` and `-shm` files beside it out of the way.
+4. Copy `management.sqlite` to the `[database] management_file` path, then start Podsync.
+
+If Podsync stops during a backup or a rehearsal, the next server start with the admin interface enabled, or the next `--backup`, removes the temporary files and decrypted databases left in the vault. Reports of passed rehearsals stay.
+
 ## API
 
 The dashboard is backed by a small JSON API on the admin port (all endpoints require authentication):
@@ -417,6 +459,9 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `GET /api/v1/feeds/{id}/ledger` | Administrator episode inventory with lifecycle, reason code, `protected`, `unpublished` and policy `revision`. All known episodes are returned; the browser renders 50 at a time. |
 | `GET /api/v1/media-archive` | Latest completed process-local inventory (`objects`, `bytes`, `scanned_at`). Each object has its relative name, size, modification time and SHA-256. No timestamp means no completed scan. |
 | `POST /api/v1/media-archive/scan` | Start or follow a checksum scan. Returns `202` with an `operation_id`; poll operations, then reload the inventory after success. |
+| `GET /api/v1/recovery` | Recovery Vault state: `enabled`, `can_rehearse` (an identity file is configured), `backups` (newest first, with `id`, `size`, `created_at`) and the `rehearsals` that passed. |
+| `POST /api/v1/recovery/backups` | Start a backup. Returns `202` with an `operation_id`. `422` when no vault is configured. One vault operation runs at a time: asking again follows the running backup, and `409` refuses a backup while a rehearsal runs. |
+| `POST /api/v1/recovery/backups/{id}/rehearse` | Start a restore rehearsal of one backup. Returns `202` with an `operation_id`; if verification fails, the operation fails and its `error` says why. `404` for an unknown ID, `409` while another vault operation runs, `422` without an identity file, and `507` with `required_bytes` and `available_bytes` when free space is under twice the backup's size. No endpoint applies a restore. |
 | `GET /api/v1/feeds/{id}/archive/cleanup-preview` | Read-only retention plan with object checksums and bytes. No manual cleanup execution endpoint exists yet. |
 | `GET /api/v1/publications?kind=rss&feed_id={id}` | Retained RSS revision metadata, newest first. Use `kind=opml` without `feed_id` for global OPML. |
 | `GET /api/v1/publications/{revision}` | One retained snapshot including its exact XML, SHA-256 and storage outcome. |
