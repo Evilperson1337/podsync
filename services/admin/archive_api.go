@@ -12,12 +12,25 @@ import (
 	"github.com/mxpv/podsync/pkg/archive"
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/pkg/operation"
+	"github.com/mxpv/podsync/pkg/safeguard"
 	"github.com/mxpv/podsync/services/update"
 )
 
 type MediaArchive interface {
 	ArchiveInventory(context.Context, func(int, int)) ([]archive.Object, error)
 	ArchiveCleanupPreview(context.Context, string) (update.CleanupPreview, error)
+	ArchiveCleanup(context.Context, string, func(update.CleanupPreview) error) (update.CleanupResult, error)
+}
+
+// cleanupPlan is a storage cleanup's dry-run plan, sealed for the shared safeguard: running it needs
+// the token and the feed ID typed.
+type cleanupPlan struct {
+	update.CleanupPreview
+	safeguard.Seal
+}
+
+func sealCleanup(preview update.CleanupPreview) (safeguard.Seal, error) {
+	return safeguard.Typed(preview, preview.FeedID)
 }
 
 // ArchiveInventory is the last completed checksum scan in this process. A restart loses the cache.
@@ -31,6 +44,7 @@ func (s *Server) registerArchiveRoutes(mux *routeMux) {
 	mux.HandleFunc("GET /api/v1/media-archive", s.handleArchiveInventory)
 	mux.HandleFunc("POST /api/v1/media-archive/scan", s.handleArchiveScan)
 	mux.HandleFunc("GET /api/v1/feeds/{id}/archive/cleanup-preview", s.handleArchiveCleanupPreview)
+	mux.HandleFunc("POST /api/v1/feeds/{id}/archive/cleanup", s.handleArchiveCleanup)
 }
 
 func (s *Server) handleArchiveInventory(w http.ResponseWriter, r *http.Request) {
@@ -82,19 +96,56 @@ func (s *Server) handleArchiveScan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleArchiveCleanupPreview(w http.ResponseWriter, r *http.Request) {
-	plan, err := s.opts.Archive.ArchiveCleanupPreview(r.Context(), r.PathValue("id"))
+	preview, err := s.opts.Archive.ArchiveCleanupPreview(r.Context(), r.PathValue("id"))
 	if err != nil {
-		var request *update.AudioRequestError
-		switch {
-		case errors.Is(err, model.ErrNotFound):
-			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindNotFound, Message: "Feed not found."})
-		case errors.As(err, &request):
-			apierror.Write(w, r, apierror.Invalid(request.Message, nil))
-		default:
-			apierror.Write(w, r, err)
-		}
+		writeArchiveError(w, r, err)
+		return
+	}
+	seal, err := sealCleanup(preview)
+	if err != nil {
+		apierror.Write(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, plan)
+	writeJSON(w, cleanupPlan{CleanupPreview: preview, Seal: seal})
+}
+
+// handleArchiveCleanup deletes the media of the plan's candidates, behind the shared safeguard. The
+// plan is recomputed under the feed's lock and must still match the token the client saw.
+func (s *Server) handleArchiveCleanup(w http.ResponseWriter, r *http.Request) {
+	var req safeguard.Request
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	var seal safeguard.Seal
+	result, err := s.opts.Archive.ArchiveCleanup(r.Context(), r.PathValue("id"), func(preview update.CleanupPreview) error {
+		var err error
+		if seal, err = sealCleanup(preview); err != nil {
+			return err
+		}
+		return seal.Check(req)
+	})
+	if refusal := safeguardRefusal(seal, err); refusal != nil {
+		apierror.Write(w, r, refusal)
+		return
+	}
+	if err != nil {
+		writeArchiveError(w, r, err)
+		return
+	}
+	log.WithFields(log.Fields{"user": UserFromContext(r.Context()), "feed": r.PathValue("id"), "deleted": result.Deleted}).Warn("admin: storage cleanup confirmed")
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, result)
+}
+
+func writeArchiveError(w http.ResponseWriter, r *http.Request, err error) {
+	var request *update.AudioRequestError
+	switch {
+	case errors.Is(err, model.ErrNotFound):
+		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindNotFound, Message: "Feed not found."})
+	case errors.As(err, &request):
+		apierror.Write(w, r, apierror.Invalid(request.Message, nil))
+	default:
+		apierror.Write(w, r, err)
+	}
 }

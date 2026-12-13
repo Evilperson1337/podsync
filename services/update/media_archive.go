@@ -6,6 +6,9 @@ import (
 	"os"
 	"sort"
 
+	"github.com/hashicorp/go-multierror"
+	"github.com/pkg/errors"
+
 	"github.com/mxpv/podsync/pkg/archive"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/fs"
@@ -72,34 +75,70 @@ type CleanupPreview struct {
 	Warning    string          `json:"warning"`
 }
 
-// ArchiveCleanupPreview uses the same candidate selector as scheduled retention, but changes no
-// files or records. Manual execution remains unavailable until typed confirmation in P6-7.
+// cleanupWarning is what every cleanup plan says beside its candidates.
+const cleanupWarning = "Dry run: nothing is deleted until the feed ID is typed to confirm. Protected and unpublished episodes are retained. Scheduled retention continues under its configured policy."
+
+// ArchiveCleanupPreview is the dry-run plan of a storage cleanup. It uses the same candidate
+// selector as scheduled retention and changes no files or records.
 func (u *Manager) ArchiveCleanupPreview(ctx context.Context, feedID string) (CleanupPreview, error) {
 	unlock := u.lockFeed(feedID)
 	defer unlock()
+	plan, _, _, err := u.planCleanupLocked(ctx, feedID)
+	return plan, err
+}
+
+// CleanupResult is what a storage cleanup deleted.
+type CleanupResult struct {
+	Deleted int   `json:"deleted"`
+	Bytes   int64 `json:"bytes"`
+}
+
+// ArchiveCleanup deletes the media of exactly the candidates in the plan it computes, and only if
+// accept approves that plan. The plan is computed and carried out under the feed's lock, so an
+// update cannot change the candidates in between; the caller's token check covers any change
+// before it. The feed's RSS is rebuilt afterwards.
+func (u *Manager) ArchiveCleanup(ctx context.Context, feedID string, accept func(CleanupPreview) error) (CleanupResult, error) {
+	unlock := u.lockFeed(feedID)
+	defer unlock()
+	plan, config, candidates, err := u.planCleanupLocked(ctx, feedID)
+	if err != nil {
+		return CleanupResult{}, err
+	}
+	if err := accept(plan); err != nil {
+		return CleanupResult{}, err
+	}
+	removed := u.removeCleanupCandidates(ctx, config, candidates)
+	if err := u.buildXML(ctx, config); err != nil {
+		removed = multierror.Append(removed, errors.Wrap(err, "rebuild feed after cleanup"))
+	}
+	result := CleanupResult{Deleted: len(candidates), Bytes: plan.Bytes}
+	return result, removed.ErrorOrNil()
+}
+
+func (u *Manager) planCleanupLocked(ctx context.Context, feedID string) (CleanupPreview, *feed.Config, []*model.Episode, error) {
 	config := u.currentFeeds()[feedID]
 	if config == nil {
-		return CleanupPreview{}, model.ErrNotFound
+		return CleanupPreview{}, nil, nil, model.ErrNotFound
 	}
 	storage, ok := u.fs.(fs.ArchiveStorage)
 	if !ok {
-		return CleanupPreview{}, &AudioRequestError{Message: "this storage backend does not support archive previews"}
+		return CleanupPreview{}, nil, nil, &AudioRequestError{Message: "this storage backend does not support archive previews"}
 	}
 	candidates, err := u.cleanupCandidates(ctx, config)
 	if err != nil {
-		return CleanupPreview{}, err
+		return CleanupPreview{}, nil, nil, err
 	}
-	plan := CleanupPreview{FeedID: feedID, Candidates: []CleanupObject{}, Warning: "Preview only; no files are deleted here. Protected and unpublished episodes are retained. Scheduled retention continues under its configured policy."}
+	plan := CleanupPreview{FeedID: feedID, Candidates: []CleanupObject{}, Warning: cleanupWarning}
 	for _, episode := range candidates {
 		item := CleanupObject{EpisodeID: episode.ID, Title: episode.Title, Name: fmt.Sprintf("%s/%s", feedID, feed.EpisodeName(config, episode))}
 		item.SHA256, item.Size, err = archive.Checksum(ctx, storage, item.Name)
 		if os.IsNotExist(err) {
 			item.Missing = true
 		} else if err != nil {
-			return CleanupPreview{}, err
+			return CleanupPreview{}, nil, nil, err
 		}
 		plan.Candidates = append(plan.Candidates, item)
 		plan.Bytes += item.Size
 	}
-	return plan, nil
+	return plan, config, candidates, nil
 }

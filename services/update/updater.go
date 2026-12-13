@@ -1038,15 +1038,21 @@ func (u *Manager) FlushOPML(ctx context.Context) error {
 }
 
 func (u *Manager) cleanup(ctx context.Context, feedConfig *feed.Config) error {
+	list, err := u.cleanupCandidates(ctx, feedConfig)
+	if err != nil {
+		return err
+	}
+	return u.removeCleanupCandidates(ctx, feedConfig, list).ErrorOrNil()
+}
+
+// removeCleanupCandidates deletes each episode's media and marks it cleaned. A failure for one
+// episode is collected and the rest go on.
+func (u *Manager) removeCleanupCandidates(ctx context.Context, feedConfig *feed.Config, list []*model.Episode) *multierror.Error {
 	var (
 		feedID = feedConfig.ID
 		logger = log.WithField("feed_id", feedID)
 		result *multierror.Error
 	)
-	list, err := u.cleanupCandidates(ctx, feedConfig)
-	if err != nil {
-		return err
-	}
 	for _, episode := range list {
 		logger.WithField("episode_id", episode.ID).Infof("deleting %q", episode.Title)
 
@@ -1078,7 +1084,7 @@ func (u *Manager) cleanup(ctx context.Context, feedConfig *feed.Config) error {
 		}
 	}
 
-	return result.ErrorOrNil()
+	return result
 }
 
 func (u *Manager) audiobookshelfEnabled(feedConfig *feed.Config) bool {
