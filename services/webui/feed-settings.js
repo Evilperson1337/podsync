@@ -1,7 +1,7 @@
 // What Feed configuration edits, with no DOM: its sections (TABS) and every feed option in them
 // (SETTINGS, built on Add feed's FIELDS so a shared option reads the same in both), the feed table
 // rewritten without its older spellings (canonicalFeed), and what a change does beyond the file
-// (retentionDrop, newCommands, scheduleChanged).
+// (retentionDrop, scheduleChanged).
 //
 // Every option the server's schema has for a feed is a field here or is folded by canonicalFeed
 // (FOLDED); feed-settings_test.js checks that against a copy of the schema, which a Go test keeps
@@ -47,11 +47,16 @@ const SHELLS = [
   ["pwsh", "pwsh"],
   ["none", "none (run the first word directly)"],
 ];
+// A hook entry names a command from the deployment's [[hooks.allow]] list (withHookChoices fills
+// the choices). The other options belong to commands written in the configuration file: the page
+// shows them read-only, and keeps them unchanged, but never offers them for a new entry.
 const HOOK = [
-  own("command", "", "Command", "list", { placeholder: "One argument per line, or one line for the shell" }),
-  own("shell", "", "Shell", "select", { options: SHELLS }),
-  own("timeout", "", "Time limit (seconds)", "integer", { placeholder: "60" }),
+  own("name", "", "Hook", "select", { options: [["", "Choose a hook"]] }),
+  own("command", "", "Command", "list", { fileOnly: true }),
+  own("shell", "", "Shell", "select", { options: SHELLS, fileOnly: true }),
+  own("timeout", "", "Time limit (seconds)", "integer", { fileOnly: true }),
 ];
+const HOOK_LISTS = ["post_episode_download", "on_episode_download_error"];
 
 /** @type {Field[]} */
 export const SETTINGS = [
@@ -130,8 +135,8 @@ export const SETTINGS = [
   own("audiobookshelf.directory", "publishing", "Audiobookshelf folder", "text", { group: "audiobookshelf" }),
 
   own("youtube_dl_args", "advanced", "Downloader arguments", "list", { placeholder: "One argument per line" }),
-  own("post_episode_download", "advanced", "After each download", "items", { group: "hooks", itemLabel: "Command after download", item: HOOK }),
-  own("on_episode_download_error", "advanced", "When a download fails", "items", { group: "hooks", itemLabel: "Command on failure", item: HOOK }),
+  own("post_episode_download", "advanced", "After each download", "items", { group: "hooks", itemLabel: "Hook after download", item: HOOK }),
+  own("on_episode_download_error", "advanced", "When a download fails", "items", { group: "hooks", itemLabel: "Hook on failure", item: HOOK }),
 ];
 
 // Options the page does not show because canonicalFeed moves them into the ones it does, with the
@@ -253,17 +258,31 @@ export function retentionDrop(before, after, { document, feed }) {
 }
 
 /**
- * newCommands is the commands that will run on the Podsync host after the change and did not
- * before: each hook entry whose command changed and is not empty.
- * @param {Record<string, any>} before
- * @param {Record<string, any>} after
- * @returns {string[]}
+ * allowedHooks is the deployment's [[hooks.allow]] list from GET /api/config: the only commands a
+ * hook may run. The server refuses any other, so the page offers no other.
+ * @param {any} document
+ * @returns {{name: string, command: string}[]}
  */
-export function newCommands(before, after) {
-  return Object.keys(after)
-    .filter((name) => /^(post_episode_download|on_episode_download_error)\.\d+\.command$/.test(name))
-    .filter((name) => String(after[name] ?? "").trim() !== "" && String(after[name]).trim() !== String(before[name] ?? "").trim())
-    .map((name) => String(after[name]).trim().split("\n").join(" "));
+export function allowedHooks(document) {
+  const list = Array.isArray(document?.hooks?.allow) ? document.hooks.allow : [];
+  return list
+    .filter((hook) => typeof hook?.name === "string" && hook.name !== "")
+    .map((hook) => ({ name: hook.name, command: [].concat(hook.command ?? []).join(" ") }));
+}
+
+/**
+ * withHookChoices is the fields with each hook list's choice limited to the allow-list.
+ * @param {Field[]} fields
+ * @param {any} document GET /api/config's document
+ * @returns {Field[]}
+ */
+export function withHookChoices(fields, document) {
+  const choices = [["", "Choose a hook"], ...allowedHooks(document).map((hook) => [hook.name, hook.name])];
+  return fields.map((field) =>
+    HOOK_LISTS.includes(field.name)
+      ? { ...field, hookChoices: choices.length - 1, item: field.item.map((option) => (option.name === "name" ? { ...option, options: choices } : option)) }
+      : field,
+  );
 }
 
 /**

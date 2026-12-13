@@ -365,6 +365,10 @@
                     "type": "string"
                   }
                 },
+                "name": {
+                  "type": "string",
+                  "description": "Name of a [[hooks.allow]] entry to run. The admin interface can only choose from that list."
+                },
                 "shell": {
                   "type": "string",
                   "description": "Shell for single-string commands: \"sh\", \"cmd\", \"powershell\" or \"pwsh\" (default: the platform shell)."
@@ -375,6 +379,7 @@
                 }
               },
               "x-order": [
+                "name",
                 "command",
                 "shell",
                 "timeout"
@@ -410,6 +415,10 @@
                     "type": "string"
                   }
                 },
+                "name": {
+                  "type": "string",
+                  "description": "Name of a [[hooks.allow]] entry to run. The admin interface can only choose from that list."
+                },
                 "shell": {
                   "type": "string",
                   "description": "Shell for single-string commands: \"sh\", \"cmd\", \"powershell\" or \"pwsh\" (default: the platform shell)."
@@ -420,6 +429,7 @@
                 }
               },
               "x-order": [
+                "name",
                 "command",
                 "shell",
                 "timeout"

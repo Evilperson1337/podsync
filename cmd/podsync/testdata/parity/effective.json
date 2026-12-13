@@ -741,6 +741,7 @@
         "YouTubeDLArgs": null,
         "PostEpisodeDownload": [
           {
+            "Name": "",
             "Command": [
               "echo",
               "downloaded"
@@ -749,6 +750,7 @@
             "Timeout": 30
           },
           {
+            "Name": "",
             "Command": [
               "echo second-hook"
             ],
@@ -758,6 +760,7 @@
         ],
         "OnEpisodeDownloadError": [
           {
+            "Name": "",
             "Command": [
               "echo",
               "failed"

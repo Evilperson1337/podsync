@@ -24,6 +24,11 @@ import (
 //   - FEED_NAME: The feed identifier
 //   - EPISODE_TITLE: The episode title
 type ExecHook struct {
+	// Name selects a command from the deployment's [[hooks.allow]] list. The configuration
+	// loader fills Command, Shell and Timeout from that entry. The admin interface can only set
+	// Name; a literal Command comes only from the configuration file.
+	Name string `toml:"name" doc:"Name of a [[hooks.allow]] entry to run. The admin interface can only choose from that list."`
+
 	// Command is the command and arguments to execute.
 	// For single commands, use shell parsing: ["echo hello"]
 	// For multiple args, pass directly: ["curl", "-X", "POST", "url"]

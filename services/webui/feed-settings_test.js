@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FOLDED, SETTINGS, TABS, canonicalFeed, coveredPaths, newCommands, optionPaths, retentionDrop, scheduleChanged } from "./feed-settings.js";
+import { FOLDED, SETTINGS, TABS, allowedHooks, canonicalFeed, coveredPaths, optionPaths, retentionDrop, scheduleChanged, withHookChoices } from "./feed-settings.js";
 import { applyChanges, draftValue, expandItems, fieldsFor, itemCount, placeIssues, valuesOf } from "./feed-form.js";
 
 // The server's feed schema, kept current by TestFeedSchemaFixtureIsCurrent (cmd/podsync).
@@ -139,10 +139,21 @@ test("a retention change that keeps fewer episodes is caught, against the server
   assert.deepEqual(retentionDrop({ "clean.keep_last": "" }, { "clean.keep_last": "5" }, { document, feed: { clean: {} } }), { from: Infinity, to: 5 });
 });
 
-test("new host commands and schedule changes are noticed", () => {
-  const before = { "post_episode_download.0.command": "echo a" };
-  assert.deepEqual(newCommands(before, { ...before }), []);
-  assert.deepEqual(newCommands(before, { "post_episode_download.0.command": "curl\n-X\nPOST", "on_episode_download_error.0.command": "" }), ["curl -X POST"]);
+test("hook choices are the allow-list's names, for both hook lists", () => {
+  const document = { hooks: { allow: [{ name: "notify", command: ["curl", "x"] }, { name: "" }, { command: ["no name"] }, { name: "archive", command: "tar" }] } };
+  assert.deepEqual(allowedHooks(document), [{ name: "notify", command: "curl x" }, { name: "archive", command: "tar" }]);
+  assert.deepEqual(allowedHooks({}), []);
+  const fields = withHookChoices(FIELDS, document);
+  for (const list of ["post_episode_download", "on_episode_download_error"]) {
+    const field = fields.find((f) => f.name === list);
+    assert.equal(field.hookChoices, 2);
+    assert.deepEqual(field.item.find((option) => option.name === "name").options, [["", "Choose a hook"], ["notify", "notify"], ["archive", "archive"]]);
+    assert.deepEqual(field.item.filter((option) => option.fileOnly).map((option) => option.name), ["command", "shell", "timeout"]);
+  }
+  assert.equal(fields.find((f) => f.name === "signature_rules"), FIELDS.find((f) => f.name === "signature_rules"), "other lists are untouched");
+});
+
+test("schedule changes are noticed", () => {
   const base = valuesOf({ update_period: "6h" }, FIELDS);
   assert.equal(scheduleChanged(base, { ...base, "custom.title": "x" }, FIELDS), false);
   assert.equal(scheduleChanged(base, { ...base, update_period: "12h" }, FIELDS), true);

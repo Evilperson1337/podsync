@@ -401,18 +401,56 @@ test("keeping fewer episodes asks first, stating the deletion; Cancel saves noth
   assert.deepEqual(puts(calls)[0].body.document.feeds["my show"].clean, { keep_last: 5 });
 });
 
-test("a new command for the host asks first", async () => {
-  const { page, calls } = setup({ search: "?section=advanced" });
+// --- Hooks: only the deployment's allow-list. ---
+
+const ALLOWED = [
+  { name: "notify", command: ["curl", "https://hooks.example"] },
+  { name: "archive", command: ["echo archive"], shell: "sh" },
+];
+const withHooks = (feed = FEED) => ({ "GET /api/config": [ok({ ...CONFIG, document: { ...DOCUMENT, hooks: { allow: ALLOWED }, feeds: { ...DOCUMENT.feeds, "my show": feed } } })] });
+const optionValues = (select) => [...select.querySelectorAll("option")].map((option) => option.value);
+
+test("every allowed hook can be chosen, and nothing else", async () => {
+  const { page, calls } = setup({ search: "?section=advanced", answers: withHooks() });
   await settle();
-  button(page, "Add command after download").click();
-  fill(page, "post_episode_download.0.command", "curl\nhttps://hooks.example");
+  button(page, "Add hook after download").click();
+  const select = control(page, "post_episode_download.0.name");
+  assert.deepEqual(optionValues(select), ["", "notify", "archive"], "the allow-list, in its order, and no other command");
+  assert.equal(control(page, "post_episode_download.0.command"), undefined, "a new hook cannot be given a command");
+  assert.equal(control(page, "post_episode_download.0.shell"), undefined);
+  for (const { name } of ALLOWED) {
+    fill(page, "post_episode_download.0.name", name);
+    assert.equal(select.value, name);
+  }
   submit(page);
   await settle();
-  const question = pageDialog(page);
-  assert.ok(question.textContent.includes("“curl https://hooks.example”"));
-  button(question, "Save commands").click();
+  assert.equal(pageDialog(page)?.hasAttribute("open") ?? false, false, "choosing an allowed hook asks nothing more");
+  assert.deepEqual(puts(calls)[0].body.document.feeds["my show"].post_episode_download, [{ name: "archive" }]);
+});
+
+test("a command from the configuration file is shown read-only and kept", async () => {
+  const feed = { ...FEED, post_episode_download: [{ command: ["echo", "from the file"], timeout: 30 }] };
+  const { page, calls } = setup({ search: "?section=advanced", answers: withHooks(feed) });
   await settle();
-  assert.deepEqual(puts(calls)[0].body.document.feeds["my show"].post_episode_download, [{ command: ["curl", "https://hooks.example"] }]);
+  const command = control(page, "post_episode_download.0.command");
+  assert.equal(command.value, "echo\nfrom the file");
+  assert.equal(command.disabled, true);
+  assert.equal(control(page, "post_episode_download.0.timeout").disabled, true);
+  assert.equal(control(page, "post_episode_download.0.name"), undefined, "it is not offered the allow-list either");
+  assert.ok(page.textContent.includes("Written in the configuration file"));
+
+  button(page, "Add hook after download").click();
+  fill(page, "post_episode_download.1.name", "notify");
+  submit(page);
+  await settle();
+  assert.deepEqual(puts(calls)[0].body.document.feeds["my show"].post_episode_download, [{ command: ["echo", "from the file"], timeout: 30 }, { name: "notify" }]);
+});
+
+test("with no allowed hooks there is nothing to add", async () => {
+  const { page } = setup({ search: "?section=advanced" });
+  await settle();
+  assert.equal(button(page, "Add hook after download"), undefined);
+  assert.ok(page.textContent.includes("No hooks are allowed"));
 });
 
 // --- Lists of tables. ---

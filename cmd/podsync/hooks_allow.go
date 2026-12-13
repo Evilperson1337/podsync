@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"regexp"
 	"strconv"
 
@@ -8,6 +10,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/mxpv/podsync/pkg/configschema"
+	"github.com/mxpv/podsync/services/admin"
 )
 
 // HooksConfig is the [hooks] TOML section: the commands a feed may select by name. Feeds choose
@@ -54,4 +57,97 @@ func validateAllowedHooks(hooks HooksConfig) error {
 		}
 	}
 	return result.ErrorOrNil()
+}
+
+// lookup returns the allow-list entry with this name.
+func (h HooksConfig) lookup(name string) (AllowedHook, bool) {
+	for _, hook := range h.Allowed {
+		if hook.Name == name {
+			return hook, true
+		}
+	}
+	return AllowedHook{}, false
+}
+
+// hookLists are the feed options that hold hooks.
+var hookLists = []string{"post_episode_download", "on_episode_download_error"}
+
+// hookCommandEdits enforces the allow-list on writes from the admin interface. A hook there names
+// an [[hooks.allow]] entry (the loader refuses a name that is not on the list). A hook with a
+// literal command is accepted only when the same feed and list already hold exactly that hook,
+// so commands written in the configuration file survive an edit but the interface can never add
+// or change one.
+func hookCommandEdits(before, after map[string]interface{}) []admin.ValidationIssue {
+	var issues []admin.ValidationIssue
+	feeds, _ := after["feeds"].(map[string]interface{})
+	oldFeeds, _ := before["feeds"].(map[string]interface{})
+	for id, value := range feeds {
+		table, _ := value.(map[string]interface{})
+		oldTable, _ := oldFeeds[id].(map[string]interface{})
+		for _, list := range hookLists {
+			existing := map[string]bool{}
+			for _, entry := range hookEntries(oldTable[list]) {
+				existing[literalHook(entry)] = true
+			}
+			for idx, entry := range hookEntries(table[list]) {
+				key := literalHook(entry)
+				if key == "" || existing[key] {
+					continue
+				}
+				issues = append(issues, admin.Issue(fmt.Sprintf("feeds.%s.%s[%d]: choose a hook from the [[hooks.allow]] list. "+
+					"A command can only be added in the configuration file.", id, list, idx), "feeds", id, list, strconv.Itoa(idx), "command"))
+			}
+		}
+	}
+	return issues
+}
+
+func hookEntries(value interface{}) []map[string]interface{} {
+	var entries []map[string]interface{}
+	switch list := value.(type) {
+	case []interface{}:
+		for _, item := range list {
+			if entry, ok := item.(map[string]interface{}); ok {
+				entries = append(entries, entry)
+			}
+		}
+	case []map[string]interface{}:
+		entries = list
+	}
+	return entries
+}
+
+// literalHook is a comparable form of a hook that sets a command, or "" for one that only names
+// an allow-list entry. A one-string command reads the same as a one-item list.
+func literalHook(entry map[string]interface{}) string {
+	command, ok := entry["command"]
+	if !ok {
+		return ""
+	}
+	if text, isText := command.(string); isText {
+		command = []interface{}{text}
+	}
+	key, _ := json.Marshal([]interface{}{entry["name"], command, fmt.Sprint(entry["shell"]), fmt.Sprint(entry["timeout"])})
+	return string(key)
+}
+
+// limitHookSchema makes each feed hook's name a choice of the allow-list's names in the schema
+// the admin interface is served, so a schema-driven editor offers nothing else. The empty choice
+// is kept for an entry that is still being filled in.
+func limitHookSchema(schema *configschema.Schema, hooks HooksConfig) {
+	names := make([]string, 1, 1+len(hooks.Allowed))
+	for _, hook := range hooks.Allowed {
+		names = append(names, hook.Name)
+	}
+	feeds := schema.Properties["feeds"]
+	if feeds == nil || feeds.AdditionalProperties == nil {
+		return
+	}
+	for _, list := range hookLists {
+		if option := feeds.AdditionalProperties.Properties[list]; option != nil && option.Items != nil {
+			if name := option.Items.Properties["name"]; name != nil {
+				name.Enum = names
+			}
+		}
+	}
 }

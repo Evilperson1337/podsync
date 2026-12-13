@@ -153,6 +153,9 @@ func (s *configEditorStore) check(state editorState, document map[string]interfa
 	if issues := deploymentEdits(state.fileDocument, values); len(issues) > 0 {
 		return nil, admin.Validation{Errors: issues}
 	}
+	if issues := hookCommandEdits(state.document, values); len(issues) > 0 {
+		return nil, admin.Validation{Errors: issues}
+	}
 	rendered, err := renderConfig(s.format(), values, s.schema)
 	if err != nil {
 		return nil, admin.Validation{Errors: []admin.ValidationIssue{admin.Issue(err.Error())}}

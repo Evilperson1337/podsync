@@ -22,7 +22,7 @@ import { ADMINISTRATOR, href } from "./routes.js";
 import { CONFIG_PATH, VALIDATE_PATH, comparison, conflictState, latestConfiguration, loadConfiguration, saveFailure, short } from "./config-file.js";
 import { drawField, showError } from "./feed-fields.js";
 import { applyChanges, changedFields, draftValue, expandItems, fieldsFor, itemCount, optionLabel, placeIssues, readAt, shown, validate, valuesOf, withFeed } from "./feed-form.js";
-import { GROUPS, SETTINGS, TABS, canonicalFeed, newCommands, retentionDrop, scheduleChanged } from "./feed-settings.js";
+import { GROUPS, SETTINGS, TABS, canonicalFeed, retentionDrop, scheduleChanged, withHookChoices } from "./feed-settings.js";
 import { mountFeedProfiles } from "./feed-profiles.js";
 import { describeSchedule } from "./schedule.js";
 
@@ -192,7 +192,7 @@ export function mountFeedConfig(ctx) {
     }
     const feeds = libraryOutcome?.ok ? (libraryOutcome.body?.feeds ?? []) : [];
     library = feeds.find((feed) => feed.id === feedId) ?? null;
-    const built = fieldsFor(answer.schema, SETTINGS);
+    const built = withHookChoices(fieldsFor(answer.schema, SETTINGS), answer.snapshot.document);
     if (built.length === 0) {
       states.render(stateOf("failure", { message: "This server does not describe its feed options, so this feed cannot be changed here." }), { host: status });
       return;
@@ -310,7 +310,7 @@ export function mountFeedConfig(ctx) {
     const message = {
       schedule: `Set an interval or a cron schedule, not both. Leave Episodes to keep empty to follow the server's setting (${keepDefault().replace("Server setting: ", "")}). Keeping fewer deletes older episodes at the next update.`,
       processing: "These apply to episodes downloaded from now on. Episodes already downloaded change only when they are reprocessed.",
-      advanced: "Commands run on the Podsync host with its permissions. Podsync asks before saving a new one.",
+      advanced: "Hooks run on the Podsync host with its permissions. They can only be chosen from the commands the deployment allows in [[hooks.allow]].",
     }[id];
     return message ? h("p", { class: "ps-feed-config-note" }, message) : null;
   }
@@ -329,7 +329,7 @@ export function mountFeedConfig(ctx) {
       id,
       name,
       notes: envNote ? [envNote.id] : [],
-      disabled: Boolean(variable),
+      disabled: Boolean(variable) || Boolean(field.fileOnly),
       placeholder: secretSet ? "Set (hidden). Type a new value to replace it." : field.placeholder,
     });
     if (envNote) entry.wrap.append(envNote);
@@ -342,18 +342,26 @@ export function mountFeedConfig(ctx) {
   // and Add at the end.
   function itemsNode(field, shownValues) {
     const list = h("ol", { class: "ps-feed-config-entries" });
-    const add = h("button", { type: "button", onclick: () => changeItems(field, (entries) => [...entries, {}], { focus: "new" }) }, `Add ${field.itemLabel.toLowerCase()}`);
+    // A hook list offers only the allow-list's names, and none at all when the list is empty.
+    const hooks = field.hookChoices !== undefined;
+    const add =
+      hooks && field.hookChoices === 0
+        ? h("p", { class: "ps-muted" }, "No hooks are allowed. An administrator adds commands to [[hooks.allow]] in the configuration file.")
+        : h("button", { type: "button", onclick: () => changeItems(field, (entries) => [...entries, {}], { focus: "new" }) }, `Add ${field.itemLabel.toLowerCase()}`);
     const count = itemCount(shownValues, field.name);
     for (let index = 0; index < count; index++) {
       const n = index + 1;
       const name = `${field.itemLabel} ${n}`;
-      const options = field.item.map((option) => ({ ...option, name: `${field.name}.${index}.${option.name}` }));
+      // A hook with a command was written in the configuration file: shown read-only, kept as is.
+      const fromFile = hooks && text(shownValues[`${field.name}.${index}.command`]) !== "";
+      const item = hooks ? field.item.filter((option) => Boolean(option.fileOnly) === fromFile) : field.item;
+      const options = item.map((option) => ({ ...option, name: `${field.name}.${index}.${option.name}` }));
       const placed = new Set();
-      const nodes = [];
-      for (const option of field.item) {
+      const nodes = fromFile ? [h("p", { class: "ps-field-help" }, "Written in the configuration file. It can be moved or removed here, not changed.")] : [];
+      for (const option of item) {
         if (placed.has(option.name)) continue;
         const row = ROWS.find((names) => names.includes(option.name));
-        const members = row ? field.item.filter((other) => row.includes(other.name)) : [option];
+        const members = row ? item.filter((other) => row.includes(other.name)) : [option];
         members.forEach((member) => placed.add(member.name));
         const drawn = members.map((member) => fieldNode(options.find((o) => o.name === `${field.name}.${index}.${member.name}`), `${field.name}.${index}.${member.name}`));
         nodes.push(drawn.length > 1 ? h("div", { class: "ps-field-row" }, drawn) : drawn[0]);
@@ -575,7 +583,7 @@ export function mountFeedConfig(ctx) {
     states.announce(message);
   }
 
-  // consent asks before a save that deletes episodes or runs new commands on the host.
+  // consent asks before a save that deletes episodes.
   async function consent(current) {
     const drop = retentionDrop(initial, current, loaded);
     if (drop) {
@@ -583,16 +591,6 @@ export function mountFeedConfig(ctx) {
       const impact = `${title()} keeps ${kept} now. After its next update it keeps only its newest ${drop.to}, and Podsync deletes the older episodes from storage.`;
       const { answer } = states.render(stateOf("destructive", { action: "Keep fewer episodes", impact }));
       if (!(await answer)) return false;
-    }
-    const commands = newCommands(initial, current);
-    if (commands.length) {
-      const yes = await confirm.open({
-        title: "Run new commands on the Podsync host?",
-        message: `Podsync will run ${commands.map((command) => `“${command}”`).join(" and ")} on its host, with its own permissions. Save only commands you trust.`,
-        confirmLabel: "Save commands",
-        cancelLabel: "Cancel",
-      });
-      if (!yes) return false;
     }
     return true;
   }

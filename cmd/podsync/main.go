@@ -430,6 +430,7 @@ func main() {
 			log.WithError(err).Fatal("invalid outbound probe policy")
 		}
 		schema := configschema.Generate(reflect.TypeOf(Config{}))
+		limitHookSchema(schema, cfg.Hooks)
 		validateRuntime := func(next *Config) error { return validateRuntimeDependencies(ctx, next) }
 		var vault *recovery.Vault
 		if cfg.Recovery.Directory != "" {

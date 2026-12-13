@@ -159,6 +159,11 @@ podcast_root = "/data/media/podcasts"
   # Execute commands after each episode is downloaded
   # Available environment variables: EPISODE_FILE, FEED_NAME, EPISODE_TITLE
 
+  # Run a command from the [[hooks.allow]] list (below) by name. This is the only kind of hook the
+  # admin interface can add. The commands written out after it also work, but only from this file.
+  [[feeds.ID1.post_episode_download]]
+  name = "notify"
+
   # Webhook notification example
   [[feeds.ID1.post_episode_download]]
   command = ["curl", "-X", "POST", "-d", "New episode: $EPISODE_TITLE", "https://webhook.example.com/notify"]
@@ -247,6 +252,13 @@ user_header = "Remote-User"          # e.g. "X-Forwarded-User" or "X-Auth-Reques
   # Defaults to a "db" directory next to this file.
   dir = "/app/db"
   badger = { truncate = true, file_io = true }
+
+# Commands a feed's hooks may run, by name. This is a deployment setting: the admin interface
+# shows the list and can only choose from it, so it never runs a command that is not here.
+[[hooks.allow]]
+name = "notify"
+command = ["curl", "-X", "POST", "-d", "New episode: $EPISODE_TITLE", "https://webhook.example.com/notify"]
+timeout = 30
 
 # Youtube-dl specific configuration.
 [downloader]

@@ -236,10 +236,10 @@ func (c *Config) validate() error {
 		if err := validateCustomFormat(id, f); err != nil {
 			result = multierror.Append(result, err)
 		}
-		if err := validateHooks(id, f.PostEpisodeDownload, "post_episode_download"); err != nil {
+		if err := validateHooks(id, f.PostEpisodeDownload, "post_episode_download", c.Hooks); err != nil {
 			result = multierror.Append(result, err)
 		}
-		if err := validateHooks(id, f.OnEpisodeDownloadError, "on_episode_download_error"); err != nil {
+		if err := validateHooks(id, f.OnEpisodeDownloadError, "on_episode_download_error", c.Hooks); err != nil {
 			result = multierror.Append(result, err)
 		}
 
@@ -638,13 +638,25 @@ func validateCustomFormat(feedID string, cfg *feed.Config) error {
 	return result.ErrorOrNil()
 }
 
-func validateHooks(feedID string, hooks []*feed.ExecHook, field string) error {
+// validateHooks checks a feed's hooks. A hook that names an allow-list entry takes that entry's
+// command, shell and timeout; a name that is not on the list is refused.
+func validateHooks(feedID string, hooks []*feed.ExecHook, field string, allowed HooksConfig) error {
 	for idx, hook := range hooks {
 		at := func(err error, key ...string) error {
 			return configschema.NewFieldError(err, append([]string{"feeds", feedID, field, strconv.Itoa(idx)}, key...)...)
 		}
 		if hook == nil {
 			return at(errors.Errorf("%s[%d] for %q cannot be nil", field, idx, feedID))
+		}
+		if hook.Name != "" {
+			entry, ok := allowed.lookup(hook.Name)
+			if !ok {
+				return at(errors.Errorf("%s[%d] for %q names hook %q, which is not in the [[hooks.allow]] list", field, idx, feedID, hook.Name), "name")
+			}
+			if len(hook.Command) > 0 && !slices.Equal(hook.Command, entry.Command) {
+				return at(errors.Errorf("%s[%d] for %q sets both name and command; set one", field, idx, feedID), "command")
+			}
+			hook.Command, hook.Shell, hook.Timeout = entry.Command, entry.Shell, entry.Timeout
 		}
 		if len(hook.Command) == 0 {
 			return at(errors.Errorf("%s[%d] for %q must define command", field, idx, feedID), "command")
