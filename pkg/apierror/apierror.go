@@ -20,27 +20,29 @@ import (
 type Kind string
 
 const (
-	KindUnauthenticated    Kind = "unauthenticated"     // 401: sign in first
-	KindForbidden          Kind = "forbidden"           // 403: signed in, but not allowed
-	KindNotFound           Kind = "not_found"           // 404
-	KindConflict           Kind = "conflict"            // 409: the resource changed; see CurrentRevision
-	KindPreconditionFailed Kind = "precondition_failed" // 412: If-Match did not match; see CurrentRevision
-	KindInvalid            Kind = "invalid"             // 422: see Fields
-	KindUnavailable        Kind = "unavailable"         // 503: see Maintenance
-	KindRateLimited        Kind = "rate_limited"        // 429: too many attempts; try later
-	KindInternal           Kind = "internal"            // 500
+	KindUnauthenticated     Kind = "unauthenticated"      // 401: sign in first
+	KindForbidden           Kind = "forbidden"            // 403: signed in, but not allowed
+	KindNotFound            Kind = "not_found"            // 404
+	KindConflict            Kind = "conflict"             // 409: the resource changed; see CurrentRevision
+	KindPreconditionFailed  Kind = "precondition_failed"  // 412: If-Match did not match; see CurrentRevision
+	KindInvalid             Kind = "invalid"              // 422: see Fields
+	KindUnavailable         Kind = "unavailable"          // 503: see Maintenance
+	KindRateLimited         Kind = "rate_limited"         // 429: too many attempts; try later
+	KindInsufficientStorage Kind = "insufficient_storage" // 507: restore rehearsal space check
+	KindInternal            Kind = "internal"             // 500
 )
 
 var statusByKind = map[Kind]int{
-	KindUnauthenticated:    http.StatusUnauthorized,
-	KindForbidden:          http.StatusForbidden,
-	KindNotFound:           http.StatusNotFound,
-	KindConflict:           http.StatusConflict,
-	KindPreconditionFailed: http.StatusPreconditionFailed,
-	KindInvalid:            http.StatusUnprocessableEntity,
-	KindUnavailable:        http.StatusServiceUnavailable,
-	KindRateLimited:        http.StatusTooManyRequests,
-	KindInternal:           http.StatusInternalServerError,
+	KindUnauthenticated:     http.StatusUnauthorized,
+	KindForbidden:           http.StatusForbidden,
+	KindNotFound:            http.StatusNotFound,
+	KindConflict:            http.StatusConflict,
+	KindPreconditionFailed:  http.StatusPreconditionFailed,
+	KindInvalid:             http.StatusUnprocessableEntity,
+	KindUnavailable:         http.StatusServiceUnavailable,
+	KindRateLimited:         http.StatusTooManyRequests,
+	KindInternal:            http.StatusInternalServerError,
+	KindInsufficientStorage: http.StatusInsufficientStorage,
 }
 
 // Status returns the HTTP status for a kind. Unknown kinds are internal errors.
@@ -61,6 +63,10 @@ type Error struct {
 	CurrentRevision string `json:"current_revision,omitempty"`
 	// Maintenance is true when the service is unavailable for planned maintenance.
 	Maintenance bool `json:"maintenance,omitempty"`
+	// RequiredBytes and AvailableBytes are the free space an insufficient_storage refusal needs
+	// and what was found.
+	RequiredBytes  uint64  `json:"required_bytes,omitempty"`
+	AvailableBytes *uint64 `json:"available_bytes,omitempty"`
 }
 
 func (e *Error) Error() string { return string(e.Kind) + ": " + e.Message }
