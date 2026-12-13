@@ -30,6 +30,7 @@ import { mountSetup } from "./setup.js";
 import { mountStudio } from "./studio.js";
 import { mountLedger } from "./ledger.js";
 import { mountMediaArchive } from "./media-archive.js";
+import { mountEngineRoom } from "./engine-room.js";
 import { mountPublicationInspector } from "./publication-inspector.js";
 import { mountMetadataReview } from "./metadata-review.js";
 import { mountAccount, signOut as endSession } from "./account.js";
@@ -196,6 +197,9 @@ function viewFor({ status, route, params, path, draft }, router) {
   }
   if (route.name === "media-archive") {
     return mountMediaArchive({ api, states, feeds, operations, search, replace: router.replace });
+  }
+  if (route.name === "engine-room") {
+    return mountEngineRoom({ api, states });
   }
   if (route.name.startsWith("publication-")) {
     return mountPublicationInspector({ api, states, feeds, params, kind: route.name === "publication-opml" ? "opml" : "rss", search, replace: router.replace });

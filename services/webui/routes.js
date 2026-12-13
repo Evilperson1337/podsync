@@ -100,6 +100,13 @@ export const ROUTES = [
     nav: { label: "Publication Inspector", group: "Manage" },
   },
   {
+    name: "engine-room",
+    pattern: "/app/engine-room",
+    title: "Engine Room",
+    roles: ADMINISTRATORS,
+    nav: { label: "Engine Room", group: "Manage" },
+  },
+  {
     name: "publication-feed",
     pattern: "/app/publication-inspector/:feedId",
     title: "Publication Inspector",
