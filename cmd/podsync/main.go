@@ -329,6 +329,7 @@ func main() {
 		var summaries []*update.FeedSyncSummary
 		for _, _feed := range cfg.Feeds {
 			summary, err := manager.UpdateWithSummary(ctx, _feed)
+			emitUpdateSignal(ctx, management, _feed.ID, err)
 			if summary != nil {
 				summaries = append(summaries, summary)
 			}
@@ -369,7 +370,7 @@ func main() {
 		log.Info("gracefully stopped")
 	}()
 
-	scheduler := update.NewScheduler(manager, 4, 64)
+	scheduler := update.NewScheduler(notifyingUpdater{inner: manager, events: management}, 4, 64)
 	scheduler.Start(ctx)
 	defer scheduler.Stop()
 
@@ -478,6 +479,7 @@ func main() {
 			History:              management,
 			MetadataPublisher:    manager,
 			Profiles:             management,
+			Signals:              management,
 			Ledger:               manager,
 			Publications:         management,
 			PublicationRebuilder: manager,

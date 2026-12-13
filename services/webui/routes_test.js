@@ -71,6 +71,7 @@ test("an administrator gets every section, grouped", () => {
     { id: "ledger", label: "Episode Ledger", href: "/app/ledger", group: "Manage" },
     { id: "media-archive", label: "Media Archive", href: "/app/media-archive", group: "Manage" },
     { id: "publication-inspector", label: "Publication Inspector", href: "/app/publication-inspector", group: "Manage" },
+    { id: "signal-desk", label: "Signal Desk", href: "/app/signals", group: "Manage" },
     { id: "engine-room", label: "Engine Room", href: "/app/engine-room", group: "Manage" },
     { id: "recovery-vault", label: "Recovery Vault", href: "/app/recovery-vault", group: "Manage" },
     { id: "account", label: "Account", href: "/app/account", group: "You" },

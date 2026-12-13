@@ -34,6 +34,7 @@ var uiFiles embed.FS
 // Options configures the admin server.
 type Options struct {
 	Recovery RecoveryVault
+	Signals  Signals
 	// StoreReplacing reports whether a restore has the management store closed. While it does,
 	// every request is answered 503 with the maintenance flag. Nil means never.
 	StoreReplacing       func() bool
@@ -128,6 +129,9 @@ func New(opts Options) (*Server, error) {
 	srv := &Server{opts: opts, auth: auth, ops: ops, artwork: newArtworkCache(nil)}
 	mux := &routeMux{ServeMux: http.NewServeMux()}
 	srv.registerRecoveryRoutes(mux)
+	if opts.Signals != nil {
+		srv.registerSignalRoutes(mux)
+	}
 	mux.HandleFunc("GET /api/me", srv.handleMe)
 	mux.HandleFunc("GET /api/status", srv.handleStatus)
 	mux.HandleFunc("GET /api/schema", srv.handleSchema)

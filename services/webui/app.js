@@ -31,6 +31,7 @@ import { mountStudio } from "./studio.js";
 import { mountLedger } from "./ledger.js";
 import { mountMediaArchive } from "./media-archive.js";
 import { mountEngineRoom } from "./engine-room.js";
+import { mountSignalDesk } from "./signal-desk.js";
 import { mountRecoveryVault } from "./recovery-vault.js";
 import { mountPublicationInspector } from "./publication-inspector.js";
 import { mountMetadataReview } from "./metadata-review.js";
@@ -198,6 +199,9 @@ function viewFor({ status, route, params, path, draft }, router) {
   }
   if (route.name === "media-archive") {
     return mountMediaArchive({ api, states, feeds, operations, search, replace: router.replace });
+  }
+  if (route.name === "signal-desk") {
+    return mountSignalDesk({ api, states });
   }
   if (route.name === "engine-room") {
     return mountEngineRoom({ api, states });
