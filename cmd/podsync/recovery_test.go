@@ -3,7 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,19 +89,34 @@ func TestRunningVaultRestoresUnderTheOpenStoreAndReloads(t *testing.T) {
 	require.NoError(t, err)
 	backup, err := vault.Create(ctx)
 	require.NoError(t, err)
+	backupData, err := os.ReadFile(filepath.Join(dir, "vault", backup.ID))
+	require.NoError(t, err)
+	backupSum := sha256.Sum256(backupData)
+	expectedBackupSHA256 := hex.EncodeToString(backupSum[:])
 	require.NoError(t, store.CreateUser(ctx, "bob", "hash", "administrator"))
 
 	var reloads []string
 	running := recoveryVaultOption(vault, store, func(reason string) (feedChanges, error) {
+		assert.True(t, store.Replacing(), "requests stay in maintenance through the settings reload")
 		reloads = append(reloads, reason)
 		return feedChanges{}, nil
 	})
-	report, err := running.Restore(ctx, backup.ID)
+	report, err := running.Restore(ctx, backup.ID, expectedBackupSHA256)
 	require.NoError(t, err)
 	assert.Equal(t, backup.ID, report.BackupID)
 	assert.Equal(t, []string{"restore"}, reloads, "the restored feeds and settings are loaded once")
+	assert.False(t, store.Replacing(), "successful reload resumes the admin API")
 	_, err = store.UserByName(ctx, "alice")
 	require.NoError(t, err)
 	_, err = store.UserByName(ctx, "bob")
 	require.Error(t, err, "the open store reads the backup's database")
+
+	failedReload := recoveryVaultOption(vault, store, func(string) (feedChanges, error) {
+		return feedChanges{}, errors.New("settings invalid")
+	})
+	_, err = failedReload.Restore(ctx, backup.ID, expectedBackupSHA256)
+	require.ErrorIs(t, err, recovery.ErrAppliedReloadFailed)
+	assert.True(t, store.Replacing(), "the API stays in maintenance mode until restart")
+	_, err = store.UserByName(ctx, "alice")
+	require.NoError(t, err, "the database was applied despite the reload failure")
 }

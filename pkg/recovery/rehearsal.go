@@ -3,6 +3,7 @@ package recovery
 import (
 	"archive/tar"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -108,12 +109,18 @@ func (v *Vault) Rehearse(ctx context.Context, id string) (Rehearsal, error) {
 // opens it again. *mgmtstore.Store's Replace is one.
 type Swap func(ctx context.Context, replace func(path string) error) error
 
+// ErrRestoreOutcomeUnknown means a database swap may have happened but the store could not reopen.
+var ErrRestoreOutcomeUnknown = errors.New("restore outcome needs inspection")
+
+// ErrAppliedReloadFailed means the database was restored but runtime settings did not reload.
+var ErrAppliedReloadFailed = errors.New("restore applied but runtime reload failed")
+
 // Restore replaces the management database with the backup's, and only after a fresh rehearsal of
 // that backup passes; a failed rehearsal leaves the database untouched. The rehearsal runs with
 // the database open; swap closes it only for the file replacement. The previous database and any
 // WAL files are kept beside it with a ".pre-restore-<time>" suffix. Callers put the typed
 // confirmation of decision 0017 before it (services/admin, P6-7).
-func (v *Vault) Restore(ctx context.Context, id string, swap Swap) (Rehearsal, error) {
+func (v *Vault) Restore(ctx context.Context, id, expectedBackupSHA256 string, swap Swap) (Rehearsal, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	report, stage, err := v.rehearse(ctx, id)
@@ -122,8 +129,14 @@ func (v *Vault) Restore(ctx context.Context, id string, swap Swap) (Rehearsal, e
 	}
 	candidate := filepath.Join(stage, candidateName)
 	defer os.Remove(candidate)
+	if expectedBackupSHA256 == "" || report.BackupSHA256 != expectedBackupSHA256 {
+		return report, fmt.Errorf("backup changed since the confirmed rehearsal; review a new restore plan")
+	}
 	if err := swap(ctx, func(target string) error { return replaceDatabase(ctx, candidate, target) }); err != nil {
-		return report, fmt.Errorf("restore was not applied: %w", err)
+		if errors.Is(err, mgmtstore.ErrReplaceOutcomeUnknown) {
+			return report, fmt.Errorf("%w: %v", ErrRestoreOutcomeUnknown, err)
+		}
+		return report, fmt.Errorf("restore could not finish: %w", err)
 	}
 	return report, nil
 }
@@ -148,7 +161,18 @@ func replaceDatabase(ctx context.Context, candidate, target string) error {
 	if err := errors.Join(copyErr, syncErr, closeErr, ctx.Err()); err != nil {
 		return err
 	}
-	suffix := ".pre-restore-" + time.Now().UTC().Format("20060102T150405Z")
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	suffix := ".pre-restore-" + time.Now().UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(nonce[:])
+	for _, name := range []string{target, target + "-wal", target + "-shm"} {
+		if _, err := os.Lstat(name + suffix); err == nil {
+			return fmt.Errorf("preserved restore path already exists")
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
 	moved := []string{}
 	for _, name := range []string{target, target + "-wal", target + "-shm"} {
 		if err := os.Rename(name, name+suffix); err == nil {

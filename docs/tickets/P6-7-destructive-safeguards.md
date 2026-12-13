@@ -56,5 +56,7 @@ Per action: `TestStorageCleanupRunsOnlyThroughItsPlanAndTheTypedFeedID` and `Tes
 
 - Feed updates the schedule starts while a restore rehearses keep running; a management write that lands in the seconds the store is closed fails and is logged. The `503` window was not observed in the binary run because it lasted under a poll interval; it is covered by `TestEveryRequestWaitsWhileTheStoreIsClosedForRestore`.
 - The public listener is not gated during the swap; a listener session check in that window fails like any store error.
+- Preserved databases use a timestamp and random suffix, so rapid restores cannot overwrite an earlier copy. Reopening ignores cancellation after the swap; if it still fails, the admin API remains in maintenance mode and reports an uncertain outcome. A restored database whose settings fail to reload also stays in maintenance mode and requires a restart. Operation errors never send raw server errors to the browser.
+- Restore rechecks the encrypted backup's checksum against the rehearsal in the confirmed plan after decrypting it. A backup replaced after the plan was shown is refused before the database swap.
 - Plain-confirmation tokens are checked just before the change, not under the Engine Room's own lock, so a change landing between check and change is not ruled out.
 - The browser pass covered the Recovery Vault and the restore flow. The Media Archive typed cleanup was checked with Node tests and curl, not in the browser, because the scratch feed had no downloaded episodes.

@@ -57,7 +57,7 @@ func (f *fakeVault) Rehearse(_ context.Context, id string) (recovery.Rehearsal, 
 	f.rehearsed = append(f.rehearsed, id)
 	return recovery.Rehearsal{BackupID: id}, f.failure
 }
-func (f *fakeVault) Restore(_ context.Context, id string) (recovery.Rehearsal, error) {
+func (f *fakeVault) Restore(_ context.Context, id, _ string) (recovery.Rehearsal, error) {
 	if f.block != nil {
 		<-f.block
 	}
@@ -204,8 +204,8 @@ func TestRecoveryVaultRunsOneOperationAtATime(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(rehearse.Body.Bytes(), &body))
 	op := serve(srv, requestFor("GET /api/v1/operations/"+body.OperationID, cookie))
-	assert.Contains(t, op.Body.String(), "media checksum verification failed")
-	assert.Contains(t, op.Body.String(), "Live data was unchanged")
+	assert.NotContains(t, op.Body.String(), "media checksum verification failed", "raw server errors stay in the log")
+	assert.Contains(t, op.Body.String(), "Check the server log")
 }
 
 func rehearsedVault() *fakeVault {

@@ -7,6 +7,7 @@ package mgmtstore
 import (
 	"context"
 	"database/sql"
+	stderrors "errors"
 	"net/url"
 	"sync"
 	"sync/atomic"
@@ -24,9 +25,14 @@ type Store struct {
 	now    func() time.Time
 
 	// replaceMu serializes Replace; replacing is true while the database is closed for it.
-	replaceMu sync.Mutex
-	replacing atomic.Bool
+	replaceMu   sync.Mutex
+	replacing   atomic.Bool
+	maintenance atomic.Bool
 }
+
+// ErrReplaceOutcomeUnknown means the files may have changed but the database could not reopen.
+// Operators must inspect the preserved database before restarting the service.
+var ErrReplaceOutcomeUnknown = stderrors.New("management database replacement outcome needs inspection")
 
 // db is the open database. During Replace it is the closed one, so calls fail rather than reach a
 // file that is being swapped.
@@ -85,23 +91,41 @@ func (s *Store) Close() error {
 	return s.db().Close()
 }
 
-// Replacing reports whether Replace has the database closed.
-func (s *Store) Replacing() bool { return s.replacing.Load() }
+// Replacing reports whether the store is closed for replacement or a failed reload requires restart.
+func (s *Store) Replacing() bool { return s.replacing.Load() || s.maintenance.Load() }
+
+// HoldMaintenance keeps the admin API unavailable across a database swap and runtime reload.
+// A failed reload leaves this set until the process restarts.
+func (s *Store) HoldMaintenance() { s.maintenance.Store(true) }
+
+// ResumeService ends the restore's maintenance window after runtime settings have reloaded.
+func (s *Store) ResumeService() { s.maintenance.Store(false) }
 
 // Replace closes the database, waits until no connection is open, lets replace swap the database
 // file at its path, and opens the file again, migrating it if it is older. It reopens even when
 // replace fails, since replace is expected to put the old file back. While it runs, Replacing
 // reports true and every other call fails with sql.ErrConnDone or "database is closed".
 //
-// If the database cannot be opened again, the store stays closed and the error says so.
+// If the database cannot be opened again, the store stays in maintenance mode until restart.
 func (s *Store) Replace(ctx context.Context, replace func(path string) error) error {
 	s.replaceMu.Lock()
 	defer s.replaceMu.Unlock()
 	s.replacing.Store(true)
-	defer s.replacing.Store(false)
+	reopened := false
+	defer func() {
+		if reopened {
+			s.replacing.Store(false)
+		}
+	}()
 
 	closed := s.db()
 	if err := closed.Close(); err != nil {
+		// Reopening is still necessary: Close may have closed some connections.
+		if reopenErr := s.reopenAfterSwap(); reopenErr == nil {
+			reopened = true
+		} else {
+			return stderrors.Join(ErrReplaceOutcomeUnknown, err, reopenErr)
+		}
 		return errors.Wrap(err, "close management store for replacement")
 	}
 	// Close does not wait for a connection that is in use: it is closed when released. SQLite
@@ -110,19 +134,29 @@ func (s *Store) Replace(ctx context.Context, replace func(path string) error) er
 	for closed.Stats().OpenConnections > 0 {
 		select {
 		case <-ctx.Done():
-			_ = s.reopen(context.Background())
+			if reopenErr := s.reopenAfterSwap(); reopenErr != nil {
+				return stderrors.Join(ErrReplaceOutcomeUnknown, ctx.Err(), reopenErr)
+			}
+			reopened = true
 			return errors.Wrap(ctx.Err(), "wait for management store connections")
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
 	replaceErr := replace(s.path)
-	if err := s.reopen(ctx); err != nil {
+	if err := s.reopenAfterSwap(); err != nil {
 		if replaceErr != nil {
-			return errors.Wrapf(err, "%v; reopen management store", replaceErr)
+			return stderrors.Join(ErrReplaceOutcomeUnknown, replaceErr, err)
 		}
-		return errors.Wrap(err, "reopen management store")
+		return stderrors.Join(ErrReplaceOutcomeUnknown, err)
 	}
+	reopened = true
 	return replaceErr
+}
+
+func (s *Store) reopenAfterSwap() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return s.reopen(ctx)
 }
 
 func (s *Store) reopen(ctx context.Context) error {

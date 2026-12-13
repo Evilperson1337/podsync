@@ -103,24 +103,31 @@ func runRecovery(ctx context.Context, path string, backup bool, rehearse string,
 }
 
 // runningVault is the Recovery Vault of a running Podsync. A restore swaps the database under the
-// open management store, which every part of Podsync shares, so nothing needs a restart; the
-// restored feeds and settings are then loaded like a SIGHUP.
+// open management store, which every part of Podsync shares. The restored feeds and settings
+// are loaded like a SIGHUP; a failed reload requires an operator restart.
 type runningVault struct {
 	*recovery.Vault
 	store  *mgmtstore.Store
 	reload func(reason string) (feedChanges, error)
 }
 
-func (v runningVault) Restore(ctx context.Context, id string) (recovery.Rehearsal, error) {
-	report, err := v.Vault.Restore(ctx, id, v.store.Replace)
-	if err != nil {
-		return report, err
+func (v runningVault) Restore(ctx context.Context, id, expectedBackupSHA256 string) (recovery.Rehearsal, error) {
+	swapAndReload := func(ctx context.Context, replace func(string) error) error {
+		v.store.HoldMaintenance()
+		if err := v.store.Replace(ctx, replace); err != nil {
+			if !errors.Is(err, mgmtstore.ErrReplaceOutcomeUnknown) {
+				v.store.ResumeService()
+			}
+			return err
+		}
+		if _, err := v.reload("restore"); err != nil {
+			log.WithError(err).Error("the backup was restored, but its feeds and settings could not be loaded; restart Podsync")
+			return recovery.ErrAppliedReloadFailed
+		}
+		v.store.ResumeService()
+		return nil
 	}
-	// The database is already replaced, so a failed reload is not a failed restore.
-	if _, err := v.reload("restore"); err != nil {
-		log.WithError(err).Error("the backup was restored, but its feeds and settings could not be loaded; fix them and send SIGHUP, or restart Podsync")
-	}
-	return report, nil
+	return v.Vault.Restore(ctx, id, expectedBackupSHA256, swapAndReload)
 }
 
 // recoveryVaultOption avoids a typed nil pointer in the optional admin interface.

@@ -36,6 +36,14 @@ type fixture struct {
 	vault      *Vault
 }
 
+func backupSHA(t *testing.T, f *fixture, id string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.config.Directory, id))
+	require.NoError(t, err)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 // newFixture builds a live installation: a management store with one user, two media files in
 // local storage, and a vault with the operator's identity kept outside both.
 func newFixture(t *testing.T) *fixture {
@@ -336,7 +344,7 @@ func TestCorruptedBackupFailsRehearsalAndLiveDataIsUnchanged(t *testing.T) {
 			before := f.liveState(t)
 			_, err = f.vault.Rehearse(ctx, backup.ID)
 			require.Error(t, err)
-			_, err = f.vault.Restore(ctx, backup.ID, stopped(f.management))
+			_, err = f.vault.Restore(ctx, backup.ID, backupSHA(t, f, backup.ID), stopped(f.management))
 			require.Error(t, err)
 			assert.Equal(t, before, f.liveState(t), "live database and media are byte-for-byte unchanged")
 			assert.Empty(t, f.rehearsalDirs(t), "a failed rehearsal leaves no decrypted files")
@@ -444,7 +452,7 @@ func TestRehearsalRefusesChecksumMismatch(t *testing.T) {
 			before := f.liveState(t)
 			_, err = f.vault.Rehearse(ctx, backup.ID)
 			require.ErrorContains(t, err, "media checksum verification failed")
-			_, err = f.vault.Restore(ctx, backup.ID, stopped(f.management))
+			_, err = f.vault.Restore(ctx, backup.ID, backupSHA(t, f, backup.ID), stopped(f.management))
 			require.ErrorContains(t, err, "media checksum verification failed")
 			assert.Equal(t, before, f.liveState(t))
 			assert.Empty(t, f.rehearsalDirs(t))
@@ -464,7 +472,10 @@ func TestRestoreNeedsTwiceTheBackupSizeFree(t *testing.T) {
 	for name, run := range map[string]func() error{
 		"check":    func() error { return f.vault.CheckSpace(backup.ID) },
 		"rehearse": func() error { _, err := f.vault.Rehearse(ctx, backup.ID); return err },
-		"restore":  func() error { _, err := f.vault.Restore(ctx, backup.ID, stopped(f.management)); return err },
+		"restore": func() error {
+			_, err := f.vault.Restore(ctx, backup.ID, backupSHA(t, f, backup.ID), stopped(f.management))
+			return err
+		},
 	} {
 		err := run()
 		var space *SpaceError
@@ -495,14 +506,14 @@ func TestRestoreAppliesOnlyAfterAPassingRehearsal(t *testing.T) {
 	require.NoError(t, f.store.CreateUser(ctx, "bob", "hash", "administrator"))
 
 	bad := writeBackup(t, f, manifestFor(t, f, []byte("not a database")), []byte("not a database"))
-	_, err = f.vault.Restore(ctx, bad, stopped(f.management))
+	_, err = f.vault.Restore(ctx, bad, backupSHA(t, f, bad), stopped(f.management))
 	require.ErrorContains(t, err, "file is not a database")
 	_, err = f.store.UserByName(ctx, "bob")
 	require.NoError(t, err, "a failed rehearsal leaves the live store as it was")
 
 	require.NoError(t, f.store.Close())
 	before := f.liveState(t)
-	report, err := f.vault.Restore(ctx, good.ID, stopped(f.management))
+	report, err := f.vault.Restore(ctx, good.ID, backupSHA(t, f, good.ID), stopped(f.management))
 	require.NoError(t, err)
 	assert.Equal(t, good.ID, report.BackupID)
 
@@ -537,7 +548,7 @@ func TestRestoreSwapsTheOpenStore(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f.store.CreateUser(ctx, "bob", "hash", "administrator"))
 
-	report, err := f.vault.Restore(ctx, backup.ID, f.store.Replace)
+	report, err := f.vault.Restore(ctx, backup.ID, backupSHA(t, f, backup.ID), f.store.Replace)
 	require.NoError(t, err)
 	assert.Equal(t, backup.ID, report.BackupID)
 	_, err = f.store.UserByName(ctx, "alice")
@@ -545,6 +556,45 @@ func TestRestoreSwapsTheOpenStore(t *testing.T) {
 	_, err = f.store.UserByName(ctx, "bob")
 	require.Error(t, err, "changes made after the backup are gone")
 	require.NoError(t, f.store.CreateUser(ctx, "carol", "hash", "administrator"), "the reopened store takes writes")
+}
+
+func TestRapidRestoresPreserveEveryPreviousDatabase(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "management.db")
+	candidate := filepath.Join(dir, "candidate.db")
+	require.NoError(t, os.WriteFile(candidate, []byte("replacement"), 0600))
+	for _, previous := range []string{"first", "second"} {
+		require.NoError(t, os.WriteFile(target, []byte(previous), 0600))
+		require.NoError(t, replaceDatabase(context.Background(), candidate, target))
+	}
+	kept, err := filepath.Glob(target + ".pre-restore-*")
+	require.NoError(t, err)
+	require.Len(t, kept, 2)
+	values := make([]string, 0, 2)
+	for _, name := range kept {
+		data, err := os.ReadFile(name)
+		require.NoError(t, err)
+		values = append(values, string(data))
+	}
+	assert.ElementsMatch(t, []string{"first", "second"}, values)
+}
+
+func TestRestoreRejectsBackupChangedAfterConfirmedRehearsal(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	first, err := f.vault.Create(ctx)
+	require.NoError(t, err)
+	expected := backupSHA(t, f, first.ID)
+	require.NoError(t, f.store.CreateUser(ctx, "bob", "hash", "administrator"))
+	second, err := f.vault.Create(ctx)
+	require.NoError(t, err)
+	other, err := os.ReadFile(filepath.Join(f.config.Directory, second.ID))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(f.config.Directory, first.ID), other, 0600))
+	_, err = f.vault.Restore(ctx, first.ID, expected, f.store.Replace)
+	require.ErrorContains(t, err, "backup changed since the confirmed rehearsal")
+	_, err = f.store.UserByName(ctx, "bob")
+	require.NoError(t, err, "a changed backup never reaches the live store")
 }
 
 func TestRemoveAbandonedKeepsOnlyReports(t *testing.T) {

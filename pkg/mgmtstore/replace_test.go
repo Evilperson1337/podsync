@@ -75,6 +75,27 @@ func TestReplaceReopensTheOldDatabaseWhenTheSwapFails(t *testing.T) {
 	assert.Equal(t, []string{"live"}, feedIDs(t, s))
 }
 
+func TestReplaceReopensAfterOperationCancellation(t *testing.T) {
+	dir := t.TempDir()
+	live := filepath.Join(dir, "management.db")
+	other := filepath.Join(dir, "replacement.db")
+	storeWithFeeds(t, live, "before")
+	storeWithFeeds(t, other, "after")
+	store, err := openTest(live)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	ctx, cancel := context.WithCancel(context.Background())
+	require.NoError(t, store.Replace(ctx, func(path string) error {
+		if err := os.Rename(other, path); err != nil {
+			return err
+		}
+		cancel()
+		return nil
+	}))
+	assert.False(t, store.Replacing())
+	assert.Equal(t, []string{"after"}, feedIDs(t, store))
+}
+
 func TestReplaceRacesWithReaders(t *testing.T) {
 	dir := t.TempDir()
 	live := filepath.Join(dir, "management.db")

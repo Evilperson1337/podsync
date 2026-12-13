@@ -16,15 +16,15 @@ import (
 )
 
 // RecoveryVault is the Recovery Vault as the admin API uses it. Restore applies a backup to the
-// running Podsync: it closes the management store only while the database file is swapped, and
-// returns an error only when the database was not replaced
+// running Podsync: it closes the management store only while the database file is swapped. An
+// error after the swap can mean a reload failed or the replacement needs operator inspection
 // (cmd/podsync wires *recovery.Vault and Store.Replace).
 type RecoveryVault interface {
 	List(context.Context) ([]recovery.Backup, error)
 	Create(context.Context) (recovery.Backup, error)
 	Rehearsals(context.Context) ([]recovery.Rehearsal, error)
 	Rehearse(context.Context, string) (recovery.Rehearsal, error)
-	Restore(context.Context, string) (recovery.Rehearsal, error)
+	Restore(context.Context, string, string) (recovery.Rehearsal, error)
 	CheckSpace(string) error
 	CanRehearse() bool
 }
@@ -43,7 +43,7 @@ var restoreEffects = []string{
 	"Changes made after the backup are lost. The replaced database is kept beside it with a .pre-restore suffix.",
 	"Media files and episode records are not changed.",
 	"Feeds are rescheduled from the restored settings. Anyone whose session is not in the backup is signed out, possibly you.",
-	"The admin interface answers 503 for the few seconds the database is closed.",
+	"The admin interface answers 503 while the database is closed. If restored settings cannot reload, it stays in maintenance mode until Podsync restarts.",
 }
 
 // restorePlan is the dry-run plan of a restore: the backup and the rehearsal that passed for it.
@@ -140,7 +140,7 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	log.WithFields(log.Fields{"user": spec.Owner, "backup": id, "operation": op.ID}).Warn("admin: restore confirmed")
 	s.runRecoveryOperation(op, func(ctx context.Context) error {
-		_, err := s.opts.Recovery.Restore(ctx, id)
+		_, err := s.opts.Recovery.Restore(ctx, id, plan.Rehearsal.BackupSHA256)
 		return err
 	})
 	w.Header().Set("Content-Type", "application/json")
@@ -232,8 +232,7 @@ func (s *Server) startRecoveryOperation(w http.ResponseWriter, r *http.Request, 
 }
 
 // runRecoveryOperation runs a vault job in the background and moves its operation. A failed
-// backup, rehearsal or restore leaves live data as it was: a restore that fails before or during
-// the swap puts the previous database back.
+// backup or rehearsal leaves live data as it was. Restore errors can require operator inspection.
 func (s *Server) runRecoveryOperation(op operation.Operation, run func(context.Context) error) {
 	go func() {
 		base := s.opts.WorkContext
@@ -245,7 +244,15 @@ func (s *Server) runRecoveryOperation(op operation.Operation, run func(context.C
 		logTransition(op.ID, s.ops.Running(op.ID))
 		if err := run(ctx); err != nil {
 			log.WithError(err).WithField("operation", op.ID).Error("recovery operation failed")
-			message := "Recovery operation failed: " + err.Error() + ". Live data was unchanged."
+			message := "Recovery operation failed. Check the server log."
+			switch {
+			case errors.Is(err, recovery.ErrAppliedReloadFailed):
+				message = "Backup restored, but running settings did not reload. Restart Podsync and inspect the restored settings."
+			case errors.Is(err, recovery.ErrRestoreOutcomeUnknown):
+				message = "Restore outcome needs inspection. Podsync is in maintenance mode; inspect the management database before restarting."
+			case op.Kind == "recovery-restore":
+				message = "Restore failed. Check the server log and inspect the management database before trying again."
+			}
 			logTransition(op.ID, s.ops.Fail(op.ID, message))
 			return
 		}

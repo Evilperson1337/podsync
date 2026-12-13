@@ -221,13 +221,13 @@ func New(opts Options) (*Server, error) {
 }
 
 // closedForRestore answers 503 with the maintenance flag while a restore has the management store
-// closed. Sessions, users and settings live there, so nothing, sign-in included, can be served
-// correctly until it reopens a few seconds later.
+// closed or its restored settings failed to reload. Sessions, users and settings live there, so
+// nothing, sign-in included, can be served safely until it reopens or the process restarts.
 func (s *Server) closedForRestore(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.opts.StoreReplacing != nil && s.opts.StoreReplacing() {
 			w.Header().Set("Retry-After", "5")
-			apierror.Write(w, r, apierror.Maintenance("A restore is replacing the management database. Try again in a few seconds."))
+			apierror.Write(w, r, apierror.Maintenance("A restore is replacing the management database or needs a restart. Check the server log if this persists."))
 			return
 		}
 		next.ServeHTTP(w, r)
