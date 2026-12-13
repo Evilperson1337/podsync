@@ -27,6 +27,12 @@ import (
 // function signs someone in with a role and returns their session cookie.
 func fullServer(t *testing.T, signatures SignatureJobs) (*Server, func(authz.Role) *http.Cookie) {
 	t.Helper()
+	return fullServerWith(t, signatures, nil)
+}
+
+// fullServerWith is fullServer with its options changed by edit, which also receives the store.
+func fullServerWith(t *testing.T, signatures SignatureJobs, edit func(*Options, *mgmtstore.Store)) (*Server, func(authz.Role) *http.Cookie) {
+	t.Helper()
 	ctx := context.Background()
 	store, _, err := mgmtstore.Open(ctx, filepath.Join(t.TempDir(), "management.db"))
 	require.NoError(t, err)
@@ -39,7 +45,7 @@ func fullServer(t *testing.T, signatures SignatureJobs) (*Server, func(authz.Rol
 	cfg.ApplyDefaults()
 	require.NoError(t, cfg.Validate())
 	sessions := session.NewManager(store, session.AudienceAdmin)
-	srv, err := New(Options{
+	opts := Options{
 		Config: cfg, Runtime: fakeRuntime{}, DB: database, Version: "test", Schema: &configschema.Schema{Type: "object"},
 		Store: sampleStore(), Files: &fakeFiles{}, Logs: logbuf.New(0), Signatures: signatures,
 		Sessions: sessions, Users: StoreUsers{Store: store},
@@ -54,7 +60,14 @@ func fullServer(t *testing.T, signatures SignatureJobs) (*Server, func(authz.Rol
 		PublicationRebuilder: &fakePublicationTools{},
 		PublicationProber:    &fakePublicationTools{},
 		DebugEndpoints:       true,
-	})
+	}
+	if edit != nil {
+		edit(&opts, store)
+	}
+	if opts.Engine == nil {
+		opts.Engine, _, _ = testEngineRoom(t, store)
+	}
+	srv, err := New(opts)
 	require.NoError(t, err)
 	signIn := func(role authz.Role) *http.Cookie {
 		rec := httptest.NewRecorder()

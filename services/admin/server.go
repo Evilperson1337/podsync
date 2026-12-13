@@ -34,6 +34,7 @@ var uiFiles embed.FS
 // Options configures the admin server.
 type Options struct {
 	Recovery             RecoveryVault
+	Engine               EngineRoom // enables the Engine Room routes: downloader versions, pin and rollback
 	Archive              MediaArchive
 	WorkContext          context.Context
 	Publications         PublicationArchive
@@ -179,6 +180,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Logs != nil {
 		srv.registerLogRoutes(mux)
+	}
+	if opts.Engine != nil {
+		srv.registerEngineRoutes(mux)
 	}
 	if srv.sessionsEnabled() {
 		srv.registerUserRoutes(mux)
