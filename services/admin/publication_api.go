@@ -12,6 +12,7 @@ import (
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/pkg/netpolicy"
+	"github.com/mxpv/podsync/pkg/safeguard"
 )
 
 type PublicationArchive interface {
@@ -51,8 +52,31 @@ func (s *Server) handlePublications(w http.ResponseWriter, r *http.Request) {
 		apierror.Write(w, r, err)
 		return
 	}
+	response := map[string]any{"revisions": items}
+	if kind == "rss" {
+		seal, err := sealRebuild(items)
+		if err != nil {
+			apierror.Write(w, r, err)
+			return
+		}
+		response["token"] = seal.Token
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{"revisions": items})
+	writeJSON(w, response)
+}
+
+// sealRebuild is the plain confirmation of an RSS rebuild: the token covers the feed's retained
+// revisions, so a rebuild confirmed against an older list is refused.
+func sealRebuild(items []mgmtstore.PublicationSnapshot) (safeguard.Seal, error) {
+	type revision struct {
+		ID     int64
+		SHA256 string
+	}
+	revisions := make([]revision, 0, len(items))
+	for _, item := range items {
+		revisions = append(revisions, revision{item.ID, item.SHA256})
+	}
+	return safeguard.Plain(revisions)
 }
 
 func (s *Server) readSnapshot(w http.ResponseWriter, r *http.Request, value string) (mgmtstore.PublicationSnapshot, bool) {
@@ -117,17 +141,24 @@ func (s *Server) handlePublicationComparison(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handlePublicationRebuild(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Confirmed bool `json:"confirmed"`
-	}
-	if !decodeBody(w, r, &input) {
+	var req safeguard.Request
+	if !decodeBody(w, r, &req) {
 		return
 	}
-	if !input.Confirmed {
-		apierror.Write(w, r, apierror.Invalid("Confirm rebuilding this feed's RSS.", nil))
+	items, err := s.opts.Publications.PublicationSnapshots(r.Context(), r.PathValue("id"), "rss")
+	if err != nil {
+		apierror.Write(w, r, err)
 		return
 	}
-	err := s.opts.PublicationRebuilder.RebuildPublication(r.Context(), r.PathValue("id"))
+	seal, err := sealRebuild(items)
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	if !checkSafeguard(w, r, seal, req) {
+		return
+	}
+	err = s.opts.PublicationRebuilder.RebuildPublication(r.Context(), r.PathValue("id"))
 	if errors.Is(err, model.ErrNotFound) {
 		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindNotFound, Message: "Feed not found."})
 		return

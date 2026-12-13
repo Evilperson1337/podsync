@@ -16,7 +16,7 @@ function setup({ search = "", revisions = [revision(2), revision(1)], probe = { 
   const api = { request: async (path, options = {}) => {
     calls.push({ path, ...options });
     if (path.includes("/compare?")) return { ok: true, status: 200, body: { before: revision(1), after: revision(2), changed: true, removed: "before", added: "<script>inert</script>" } };
-    if (path.includes("?kind=")) return { ok: true, status: 200, body: { revisions } };
+    if (path.includes("?kind=")) return { ok: true, status: 200, body: { revisions, token: "t-revisions" } };
     if (path.endsWith("/rebuild")) return { ok: true, status: 200, body: { rebuilt: true } };
     if (path.endsWith("/probe")) return probe;
     return { ok: true, status: 200, body: revision(1) };
@@ -45,7 +45,7 @@ test("rebuild requires confirmation and names just the selected feed", async () 
   assert.equal(calls.filter((call) => call.method).length, 0);
   button(page, "Confirm rebuild").click();
   await settle();
-  assert.deepEqual(calls.find((call) => call.path.endsWith("/rebuild")), { path: "/api/v1/feeds/show/publications/rebuild", method: "POST", body: { confirmed: true } });
+  assert.deepEqual(calls.find((call) => call.path.endsWith("/rebuild")), { path: "/api/v1/feeds/show/publications/rebuild", method: "POST", body: { confirmed: true, token: "t-revisions" } });
   assert.match(page.textContent, /No other feed or OPML was rebuilt/);
 });
 

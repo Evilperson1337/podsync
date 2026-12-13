@@ -70,3 +70,18 @@ func assertTypedRefusals(t *testing.T, srv *Server, route string, cookie *http.C
 
 	assert.Zero(t, ran(), "no refused request ran the action")
 }
+
+// assertPlainRefusals checks that a consequential action is refused without its token, without the
+// confirm flag, and with a stale token, with nothing run.
+func assertPlainRefusals(t *testing.T, srv *Server, route string, cookie *http.Cookie, token string, ran func() int) {
+	t.Helper()
+	require.Len(t, token, 64)
+	rec := sendJSON(t, srv, route, cookie, map[string]any{"confirmed": true})
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "no token: %s", rec.Body.String())
+	rec = sendJSON(t, srv, route, cookie, map[string]any{"token": token})
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "no confirm flag: %s", rec.Body.String())
+	assert.Contains(t, rec.Body.String(), `"confirmed":"required"`)
+	rec = sendJSON(t, srv, route, cookie, map[string]any{"token": strings.Repeat("0", 64), "confirmed": true})
+	assert.Equal(t, http.StatusConflict, rec.Code, "stale token: %s", rec.Body.String())
+	assert.Zero(t, ran(), "no refused request ran the action")
+}

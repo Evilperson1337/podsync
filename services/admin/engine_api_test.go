@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -64,27 +65,27 @@ func TestEngineRoomRollbackPinAndUnpin(t *testing.T) {
 	require.Len(t, snapshot.Versions, 3, "two kept versions and the deployment's binary")
 	assert.Equal(t, "system", snapshot.Versions[2].ID)
 
-	rec = serve(srv, requestFor("POST /api/v1/engine/versions/2026.01.01/rollback", admin))
+	rec = confirmEngine(t, srv, "POST /api/v1/engine/versions/2026.01.01/rollback", admin)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	snapshot = engineSnapshot(t, rec.Body.Bytes())
 	assert.Equal(t, "2026.01.01", snapshot.Running)
 	assert.Equal(t, engine.Event{Action: "rolled_back", Version: "2026.01.01", Previous: "2026.02.01", Actor: "someone-administrator", RecordedAt: snapshot.History[0].RecordedAt}, snapshot.History[0])
 
-	rec = serve(srv, requestFor("POST /api/v1/engine/versions/2026.02.01/pin", admin))
+	rec = confirmEngine(t, srv, "POST /api/v1/engine/versions/2026.02.01/pin", admin)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	snapshot = engineSnapshot(t, rec.Body.Bytes())
 	assert.Equal(t, "2026.02.01", snapshot.Running)
 	assert.True(t, snapshot.Versions[0].Pinned)
 
-	rec = serve(srv, requestFor("POST /api/v1/engine/versions/system/rollback", admin))
+	rec = confirmEngine(t, srv, "POST /api/v1/engine/versions/system/rollback", admin)
 	assert.Equal(t, http.StatusConflict, rec.Code, "a pin on another version refuses a rollback")
 	assert.Equal(t, apierror.KindConflict, errorKind(t, rec))
 
-	rec = serve(srv, requestFor("DELETE /api/v1/engine/pin", admin))
+	rec = confirmEngine(t, srv, "DELETE /api/v1/engine/pin", admin)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.False(t, engineSnapshot(t, rec.Body.Bytes()).Versions[0].Pinned)
 
-	rec = serve(srv, requestFor("POST /api/v1/engine/versions/2020.01.01/rollback", admin))
+	rec = confirmEngine(t, srv, "POST /api/v1/engine/versions/2020.01.01/rollback", admin)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 	assert.Equal(t, apierror.KindNotFound, errorKind(t, rec))
 }
@@ -97,7 +98,7 @@ func TestEngineRoomRefusesAMissingBinary(t *testing.T) {
 	admin := signIn(authz.RoleAdministrator)
 	require.NoError(t, os.RemoveAll(filepath.Join(dir, "2026.01.01")))
 
-	rec := serve(srv, requestFor("POST /api/v1/engine/versions/2026.01.01/rollback", admin))
+	rec := confirmEngine(t, srv, "POST /api/v1/engine/versions/2026.01.01/rollback", admin)
 	assert.Equal(t, http.StatusConflict, rec.Code)
 	assert.Equal(t, apierror.KindConflict, errorKind(t, rec))
 	rec = serve(srv, requestFor("GET /api/v1/engine", admin))
@@ -118,4 +119,30 @@ func TestEngineRoomRefusesListeners(t *testing.T) {
 	}
 	rec := serve(srv, requestFor("GET /api/v1/engine", signIn(authz.RoleAdministrator)))
 	assert.Equal(t, "2026.02.01", engineSnapshot(t, rec.Body.Bytes()).Running, "a listener changes nothing")
+}
+
+// confirmEngine sends an Engine Room change with the confirm flag and the current state's token.
+func confirmEngine(t *testing.T, srv *Server, route string, cookie *http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	token := readSeal(t, serve(srv, requestFor("GET /api/v1/engine", cookie))).Token
+	return sendJSON(t, srv, route, cookie, map[string]any{"confirmed": true, "token": token})
+}
+
+func TestEngineRoomChangesNeedThePlainConfirmation(t *testing.T) {
+	srv, signIn := fullServer(t, nil)
+	admin := signIn(authz.RoleAdministrator)
+	running := func() int {
+		if engineSnapshot(t, serve(srv, requestFor("GET /api/v1/engine", admin)).Body.Bytes()).Running == "2026.02.01" {
+			return 0
+		}
+		return 1
+	}
+	token := readSeal(t, serve(srv, requestFor("GET /api/v1/engine", admin))).Token
+	assertPlainRefusals(t, srv, "POST /api/v1/engine/versions/2026.01.01/rollback", admin, token, running)
+
+	// A pin made after the page loaded makes its token stale.
+	require.Equal(t, http.StatusOK, confirmEngine(t, srv, "POST /api/v1/engine/versions/2026.02.01/pin", admin).Code)
+	rec := sendJSON(t, srv, "DELETE /api/v1/engine/pin", admin, map[string]any{"confirmed": true, "token": token})
+	assert.Equal(t, http.StatusConflict, rec.Code)
+	assert.True(t, engineSnapshot(t, serve(srv, requestFor("GET /api/v1/engine", admin)).Body.Bytes()).Versions[0].Pinned)
 }

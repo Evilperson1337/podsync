@@ -9,6 +9,7 @@ import (
 
 	"github.com/mxpv/podsync/pkg/apierror"
 	"github.com/mxpv/podsync/pkg/engine"
+	"github.com/mxpv/podsync/pkg/safeguard"
 )
 
 // EngineRoom is the Engine Room as the admin API uses it; *engine.Room implements it. Self-update
@@ -47,7 +48,32 @@ func (s *Server) handleEngineUnpin(w http.ResponseWriter, r *http.Request) {
 	s.engineChange(w, r, "unpinned the downloader", s.opts.Engine.Unpin)
 }
 
+// engineView is the Engine Room with the token a rollback, pin or unpin must echo.
+type engineView struct {
+	engine.Snapshot
+	Token string `json:"token"`
+}
+
+// engineChange runs a rollback, pin or unpin, each a plain confirmation: the request carries the
+// confirm flag and the token of the Engine Room state it was confirmed against.
 func (s *Server) engineChange(w http.ResponseWriter, r *http.Request, action string, change func(context.Context, string) error) {
+	var req safeguard.Request
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	snapshot, err := s.opts.Engine.Snapshot(r.Context())
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	seal, err := safeguard.Plain(snapshot)
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	if !checkSafeguard(w, r, seal, req) {
+		return
+	}
 	actor := UserFromContext(r.Context())
 	if err := change(r.Context(), actor); err != nil {
 		apierror.Write(w, r, engineError(err))
@@ -63,8 +89,13 @@ func (s *Server) writeEngine(w http.ResponseWriter, r *http.Request) {
 		apierror.Write(w, r, err)
 		return
 	}
+	seal, err := safeguard.Plain(snapshot)
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, snapshot)
+	writeJSON(w, engineView{Snapshot: snapshot, Token: seal.Token})
 }
 
 // engineError types the Engine Room's refusals. A missing binary, a pin on another version and a

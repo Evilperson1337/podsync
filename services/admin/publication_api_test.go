@@ -49,12 +49,25 @@ func TestPublicationComparisonAndRestrictedProbeAPI(t *testing.T) {
 	denied := serve(srv, probe)
 	assert.Equal(t, http.StatusUnprocessableEntity, denied.Code)
 	assert.Contains(t, denied.Body.String(), "outbound policy")
-	rebuild := requestFor("POST /api/v1/feeds/show/publications/rebuild", cookie)
-	assert.Equal(t, http.StatusUnprocessableEntity, serve(srv, rebuild).Code)
-	rebuild = requestFor("POST /api/v1/feeds/show/publications/rebuild", cookie)
-	rebuild.Body = io.NopCloser(strings.NewReader(`{"confirmed":true}`))
-	assert.Equal(t, http.StatusOK, serve(srv, rebuild).Code)
-	assert.Equal(t, "show", srv.opts.PublicationRebuilder.(*fakePublicationTools).rebuilt)
+	tools := srv.opts.PublicationRebuilder.(*fakePublicationTools)
+	rebuilt := func() int {
+		if tools.rebuilt == "" {
+			return 0
+		}
+		return 1
+	}
+	list := serve(srv, requestFor("GET /api/v1/publications?feed_id=show", cookie))
+	token := readSeal(t, list).Token
+	assertPlainRefusals(t, srv, "POST /api/v1/feeds/show/publications/rebuild", cookie, token, rebuilt)
+	newer, err := store.BeginPublication(t.Context(), "show", "rss", "<rss>newer</rss>")
+	require.NoError(t, err)
+	require.NoError(t, store.FinishPublication(t.Context(), newer, true))
+	rec := sendJSON(t, srv, "POST /api/v1/feeds/show/publications/rebuild", cookie, map[string]any{"confirmed": true, "token": token})
+	assert.Equal(t, http.StatusConflict, rec.Code, "a revision published after the page loaded makes the token stale")
+	token = readSeal(t, serve(srv, requestFor("GET /api/v1/publications?feed_id=show", cookie))).Token
+	rec = sendJSON(t, srv, "POST /api/v1/feeds/show/publications/rebuild", cookie, map[string]any{"confirmed": true, "token": token})
+	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "show", tools.rebuilt)
 }
 
 func TestPublicationChangedRegion(t *testing.T) {

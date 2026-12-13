@@ -137,7 +137,7 @@ export function mountEngineRoom({ api, states }) {
   // change sends one Engine Room change and draws the answer. A refusal shows the server's reason.
   async function change(path, method, done) {
     notice.replaceChildren();
-    const outcome = await api.request(path, { method });
+    const outcome = await api.request(path, { method, body: { confirmed: true, token: snapshot?.token ?? "" } });
     if (!mounted) return;
     if (!outcome.ok) {
       const refused = outcome.status === 404 || outcome.status === 409;
@@ -175,8 +175,14 @@ export function mountEngineRoom({ api, states }) {
     if (yes) await change(`${ENGINE_PATH}/versions/${encodeURIComponent(version.id)}/pin`, "POST", `${name} is pinned.`);
   }
 
-  function unpin() {
-    return change(`${ENGINE_PATH}/pin`, "DELETE", "Unpinned. The same version keeps running until a rollback or a self-update.");
+  async function unpin() {
+    const yes = await confirm.open({
+      title: "Unpin the downloader?",
+      message: "The same version keeps running, but self-update may replace it and it may be removed when newer versions are kept.",
+      confirmLabel: "Unpin",
+      cancelLabel: "Cancel",
+    });
+    if (yes) await change(`${ENGINE_PATH}/pin`, "DELETE", "Unpinned. The same version keeps running until a rollback or a self-update.");
   }
 
   async function load() {

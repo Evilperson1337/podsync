@@ -14,6 +14,8 @@ export function mountPublicationInspector({ api, states, feeds, params = {}, kin
   let selectionSpecified = query.has("before") || query.has("after");
   let mounted = true;
   let generation = 0;
+  // rebuildToken is the plain confirmation token of the revisions on screen (pkg/safeguard).
+  let rebuildToken = "";
   let comparisonGeneration = 0;
   let toolsDrawn = false;
   const heading = h("h1", { tabindex: "-1" }, "Publication Inspector");
@@ -72,7 +74,7 @@ export function mountPublicationInspector({ api, states, feeds, params = {}, kin
     const rebuild = h("button", { type: "button", onclick: () => {
       const confirm = h("button", { type: "button", class: "ps-primary", onclick: async () => {
         confirm.disabled = true;
-        const outcome = await api.request(`/api/v1/feeds/${encodeURIComponent(feedId)}/publications/rebuild`, { method: "POST", body: { confirmed: true } });
+        const outcome = await api.request(`/api/v1/feeds/${encodeURIComponent(feedId)}/publications/rebuild`, { method: "POST", body: { confirmed: true, token: rebuildToken } });
         if (!mounted) return;
         confirm.disabled = false;
         if (!outcome.ok) return failure(outcome, rebuildHost, load);
@@ -126,6 +128,7 @@ export function mountPublicationInspector({ api, states, feeds, params = {}, kin
     const outcome = await api.request(`/api/v1/publications?kind=${kind}${feedId ? `&feed_id=${encodeURIComponent(feedId)}` : ""}`);
     if (!mounted || mine !== generation) return;
     if (!outcome.ok) return failure(outcome, content, load);
+    rebuildToken = outcome.body?.token ?? "";
     drawRevisions(outcome.body?.revisions ?? []);
   }
 

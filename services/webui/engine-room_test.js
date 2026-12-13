@@ -24,14 +24,17 @@ const SNAPSHOT = {
     { id: "system", active: false, pinned: false, available: true, system: true },
   ],
   history: [{ action: "installed", version: "2026.02.01", previous: "2026.01.01", recorded_at: "2026-12-02T00:00:00Z" }],
+  token: "t-engine",
 };
 const CONFIG = { version: "v1", document: { hooks: { allow: [{ name: "notify", command: ["curl", "https://hooks.example"] }] } } };
 
 function setup({ engine = SNAPSHOT, answers = {}, confirmAnswer = true } = {}) {
   const calls = [];
+  const bodies = [];
   const api = {
-    request: async (path, { method = "GET" } = {}) => {
+    request: async (path, { method = "GET", body } = {}) => {
       calls.push(`${method} ${path}`);
+      if (body !== undefined) bodies.push(body);
       const answer = answers[`${method} ${path}`];
       if (answer) return typeof answer === "function" ? answer() : answer;
       if (path === "/api/config") return { ok: true, status: 200, body: CONFIG };
@@ -43,7 +46,7 @@ function setup({ engine = SNAPSHOT, answers = {}, confirmAnswer = true } = {}) {
   const view = mountEngineRoom({ api, states });
   view.page.querySelector("ps-confirm").open = async () => confirmAnswer;
   shell.stage.append(view.page);
-  return { page: view.page, view, calls, shell };
+  return { page: view.page, view, calls, bodies, shell };
 }
 
 test("versions, what runs, self-update off and the allowed hooks are shown", async () => {
@@ -62,11 +65,12 @@ test("versions, what runs, self-update off and the allowed hooks are shown", asy
 
 test("rolling back asks, sends the version, and draws the answer", async () => {
   const after = { ...SNAPSHOT, running: "2026.01.01", history: [{ action: "rolled_back", version: "2026.01.01", previous: "2026.02.01", actor: "alice", recorded_at: "2026-12-03T00:00:00Z" }] };
-  const { page, calls } = setup({ answers: { "POST /api/v1/engine/versions/2026.01.01/rollback": { ok: true, status: 200, body: after } } });
+  const { page, calls, bodies } = setup({ answers: { "POST /api/v1/engine/versions/2026.01.01/rollback": { ok: true, status: 200, body: after } } });
   await settle();
   button(page, "Roll back to 2026.01.01").click();
   await settle();
   assert.ok(calls.includes("POST /api/v1/engine/versions/2026.01.01/rollback"));
+  assert.deepEqual(bodies, [{ confirmed: true, token: "t-engine" }], "the plain confirmation carries the state's token");
   assert.match(page.querySelector(".ps-engine-notice").textContent, /2026\.01\.01 runs now/);
   assert.equal(page.querySelector('[data-version="2026.01.01"] .ps-engine-status').textContent, "Running");
   assert.match(page.textContent, /Rolled back to 2026\.01\.01 \(was 2026\.02\.01\) by alice/);
@@ -78,6 +82,15 @@ test("a cancelled question sends nothing", async () => {
   button(page, "Pin 2026.01.01").click();
   await settle();
   assert.equal(calls.filter((call) => call.startsWith("POST")).length, 0);
+});
+
+test("unpinning asks first", async () => {
+  const pinned = { ...SNAPSHOT, versions: SNAPSHOT.versions.map((version) => ({ ...version, pinned: version.id === "2026.02.01" })) };
+  const { page, calls } = setup({ engine: pinned, confirmAnswer: false });
+  await settle();
+  button(page, "Unpin 2026.02.01").click();
+  await settle();
+  assert.equal(calls.filter((call) => call.startsWith("DELETE")).length, 0);
 });
 
 test("a pinned version offers only Unpin, and a refusal shows the server's reason", async () => {
