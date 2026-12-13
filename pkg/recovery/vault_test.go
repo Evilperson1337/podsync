@@ -336,7 +336,7 @@ func TestCorruptedBackupFailsRehearsalAndLiveDataIsUnchanged(t *testing.T) {
 			before := f.liveState(t)
 			_, err = f.vault.Rehearse(ctx, backup.ID)
 			require.Error(t, err)
-			_, err = f.vault.Restore(ctx, backup.ID, f.management)
+			_, err = f.vault.Restore(ctx, backup.ID, stopped(f.management))
 			require.Error(t, err)
 			assert.Equal(t, before, f.liveState(t), "live database and media are byte-for-byte unchanged")
 			assert.Empty(t, f.rehearsalDirs(t), "a failed rehearsal leaves no decrypted files")
@@ -444,7 +444,7 @@ func TestRehearsalRefusesChecksumMismatch(t *testing.T) {
 			before := f.liveState(t)
 			_, err = f.vault.Rehearse(ctx, backup.ID)
 			require.ErrorContains(t, err, "media checksum verification failed")
-			_, err = f.vault.Restore(ctx, backup.ID, f.management)
+			_, err = f.vault.Restore(ctx, backup.ID, stopped(f.management))
 			require.ErrorContains(t, err, "media checksum verification failed")
 			assert.Equal(t, before, f.liveState(t))
 			assert.Empty(t, f.rehearsalDirs(t))
@@ -464,7 +464,7 @@ func TestRestoreNeedsTwiceTheBackupSizeFree(t *testing.T) {
 	for name, run := range map[string]func() error{
 		"check":    func() error { return f.vault.CheckSpace(backup.ID) },
 		"rehearse": func() error { _, err := f.vault.Rehearse(ctx, backup.ID); return err },
-		"restore":  func() error { _, err := f.vault.Restore(ctx, backup.ID, f.management); return err },
+		"restore":  func() error { _, err := f.vault.Restore(ctx, backup.ID, stopped(f.management)); return err },
 	} {
 		err := run()
 		var space *SpaceError
@@ -495,14 +495,14 @@ func TestRestoreAppliesOnlyAfterAPassingRehearsal(t *testing.T) {
 	require.NoError(t, f.store.CreateUser(ctx, "bob", "hash", "administrator"))
 
 	bad := writeBackup(t, f, manifestFor(t, f, []byte("not a database")), []byte("not a database"))
-	_, err = f.vault.Restore(ctx, bad, f.management)
+	_, err = f.vault.Restore(ctx, bad, stopped(f.management))
 	require.ErrorContains(t, err, "file is not a database")
 	_, err = f.store.UserByName(ctx, "bob")
 	require.NoError(t, err, "a failed rehearsal leaves the live store as it was")
 
 	require.NoError(t, f.store.Close())
 	before := f.liveState(t)
-	report, err := f.vault.Restore(ctx, good.ID, f.management)
+	report, err := f.vault.Restore(ctx, good.ID, stopped(f.management))
 	require.NoError(t, err)
 	assert.Equal(t, good.ID, report.BackupID)
 
@@ -523,6 +523,28 @@ func TestRestoreAppliesOnlyAfterAPassingRehearsal(t *testing.T) {
 	kept, err := os.ReadDir(filepath.Join(f.config.Directory, report.ID))
 	require.NoError(t, err)
 	require.Len(t, kept, 1, "the decrypted candidate is removed after it is applied")
+}
+
+// stopped is the swap for a database nothing has open.
+func stopped(target string) Swap {
+	return func(_ context.Context, replace func(string) error) error { return replace(target) }
+}
+
+func TestRestoreSwapsTheOpenStore(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	backup, err := f.vault.Create(ctx)
+	require.NoError(t, err)
+	require.NoError(t, f.store.CreateUser(ctx, "bob", "hash", "administrator"))
+
+	report, err := f.vault.Restore(ctx, backup.ID, f.store.Replace)
+	require.NoError(t, err)
+	assert.Equal(t, backup.ID, report.BackupID)
+	_, err = f.store.UserByName(ctx, "alice")
+	require.NoError(t, err, "the same open store now reads the backup's data")
+	_, err = f.store.UserByName(ctx, "bob")
+	require.Error(t, err, "changes made after the backup are gone")
+	require.NoError(t, f.store.CreateUser(ctx, "carol", "hash", "administrator"), "the reopened store takes writes")
 }
 
 func TestRemoveAbandonedKeepsOnlyReports(t *testing.T) {

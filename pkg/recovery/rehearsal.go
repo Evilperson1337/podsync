@@ -104,12 +104,16 @@ func (v *Vault) Rehearse(ctx context.Context, id string) (Rehearsal, error) {
 	return report, os.Remove(filepath.Join(stage, candidateName))
 }
 
-// Restore replaces the management database at target with the backup's, and only after a fresh
-// rehearsal of that backup passes; a failed rehearsal leaves target untouched. Every process
-// using target must be stopped first. The previous database and any WAL files are kept beside it
-// with a ".pre-restore-<time>" suffix. Decision 0017 puts the typed confirmation of P6-7 before
-// every restore, so no command or route calls Restore until that flow exists.
-func (v *Vault) Restore(ctx context.Context, id, target string) (Rehearsal, error) {
+// Swap closes whatever uses the management database, calls replace with the database's path, and
+// opens it again. *mgmtstore.Store's Replace is one.
+type Swap func(ctx context.Context, replace func(path string) error) error
+
+// Restore replaces the management database with the backup's, and only after a fresh rehearsal of
+// that backup passes; a failed rehearsal leaves the database untouched. The rehearsal runs with
+// the database open; swap closes it only for the file replacement. The previous database and any
+// WAL files are kept beside it with a ".pre-restore-<time>" suffix. Callers put the typed
+// confirmation of decision 0017 before it (services/admin, P6-7).
+func (v *Vault) Restore(ctx context.Context, id string, swap Swap) (Rehearsal, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	report, stage, err := v.rehearse(ctx, id)
@@ -118,7 +122,7 @@ func (v *Vault) Restore(ctx context.Context, id, target string) (Rehearsal, erro
 	}
 	candidate := filepath.Join(stage, candidateName)
 	defer os.Remove(candidate)
-	if err := replaceDatabase(ctx, candidate, target); err != nil {
+	if err := swap(ctx, func(target string) error { return replaceDatabase(ctx, candidate, target) }); err != nil {
 		return report, fmt.Errorf("restore was not applied: %w", err)
 	}
 	return report, nil
