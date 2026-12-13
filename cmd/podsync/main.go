@@ -315,6 +315,10 @@ func main() {
 	if err := management.PruneWebhookAttempts(ctx); err != nil {
 		log.WithError(err).Error("webhook attempt retention failed at startup")
 	}
+	webhookClient, err := netpolicy.NewProbeClient(cfg.Server.Hostname, cfg.Outbound)
+	if err != nil {
+		log.WithError(err).Fatal("invalid outbound webhook policy")
+	}
 	opmlPublisher := update.NewOPMLPublisher(func(buildCtx context.Context) error {
 		return manager.BuildOPMLNow(buildCtx)
 	}, time.Second)
@@ -344,15 +348,14 @@ func main() {
 		if err := manager.FlushOPML(ctx); err != nil {
 			log.WithError(err).Error("failed to flush opml publisher")
 		}
+		if err := (webhook.Worker{Store: management, Sender: webhookClient}).RunOnce(ctx); err != nil {
+			log.WithError(err).Error("headless webhook delivery failed")
+		}
 		logGlobalSyncSummary(summaries, time.Since(started))
 		return
 	}
 
 	group, ctx := errgroup.WithContext(ctx)
-	webhookClient, err := netpolicy.NewProbeClient(cfg.Server.Hostname, cfg.Outbound)
-	if err != nil {
-		log.WithError(err).Fatal("invalid outbound webhook policy")
-	}
 	group.Go(func() error {
 		(webhook.Worker{Store: management, Sender: webhookClient}).Run(ctx)
 		return ctx.Err()

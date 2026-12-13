@@ -30,4 +30,4 @@ Attempts are pruned after 90 days at startup and daily, retaining the exact boun
 
 ## Limits
 
-No delivery runs during `--headless`; the queued event is processed on the next normal start. A destination disabled while an HTTP request is already in progress cannot cancel that request. As with any at-least-once delivery, a receiver may get the same event twice after a crash and should deduplicate by event ID.
+Headless runs send due deliveries before exiting. A failed delivery waits for a later headless run or a normal server run after its backoff period. A destination disabled while an HTTP request is already in progress cannot cancel that request. As with any at-least-once delivery, a receiver may get the same event twice after a crash and should deduplicate by event ID.

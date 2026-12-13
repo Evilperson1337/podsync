@@ -537,6 +537,8 @@ Signal Desk sends matching events to enabled webhook destinations. Create a rule
 
 Podsync sends a JSON event with `X-Podsync-Event-ID` set to the stable event ID. A 2xx response confirms delivery. Failures retry after 1, 2, 4, 8 and later growing minute gaps, up to eight attempts by default. Signal Desk's maximum-attempt setting is management-owned and accepts 1 to 32. Each attempt records its time, HTTP status or safe error code for 90 days. After a crash during a request, the attempt is marked `outcome_unknown` when the worker recovers, and the next request uses the same event ID; receivers should deduplicate by that ID. A disabled or removed destination stops queued work. Editing a destination does not redirect events already queued for its previous URL reference.
 
+Headless runs send due webhooks before exiting. A failed delivery is retried on a later headless run once its backoff period has elapsed.
+
 ## API
 
 The dashboard is backed by a small JSON API on the admin port (all endpoints require authentication):
