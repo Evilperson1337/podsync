@@ -63,6 +63,9 @@ func TestArchiveCleanupDeletesOnlyTheAcceptedPlan(t *testing.T) {
 	plan, err := f.manager.ArchiveCleanupPreview(t.Context(), "show")
 	require.NoError(t, err)
 	assert.Empty(t, plan.Candidates, "nothing is left to clean")
+	result, err = f.manager.ArchiveCleanup(t.Context(), "show", func(CleanupPreview) error { return nil })
+	require.NoError(t, err, "an empty plan runs and changes nothing")
+	assert.Zero(t, result.Deleted)
 	_, err = f.manager.ArchiveCleanup(t.Context(), "missing", func(CleanupPreview) error { return nil })
 	assert.ErrorIs(t, err, model.ErrNotFound)
 }

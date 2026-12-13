@@ -446,6 +446,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-typed-confirm input { min-width: 0; max-width: 100%; }
 .ps-typed-confirm code { overflow-wrap: anywhere; }
 .ps-typed-confirm button { justify-self: start; }
+.ps-typed-confirm button:disabled { cursor: not-allowed; color: var(--muted); background: transparent; border-color: var(--line); }
 
 /* Recovery Vault */
 .ps-recovery-vault { min-width: 0; }

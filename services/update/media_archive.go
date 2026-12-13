@@ -96,7 +96,7 @@ type CleanupResult struct {
 // ArchiveCleanup deletes the media of exactly the candidates in the plan it computes, and only if
 // accept approves that plan. The plan is computed and carried out under the feed's lock, so an
 // update cannot change the candidates in between; the caller's token check covers any change
-// before it. The feed's RSS is rebuilt afterwards.
+// before it. The feed's RSS is rebuilt afterwards; an empty plan changes nothing.
 func (u *Manager) ArchiveCleanup(ctx context.Context, feedID string, accept func(CleanupPreview) error) (CleanupResult, error) {
 	unlock := u.lockFeed(feedID)
 	defer unlock()
@@ -106,6 +106,9 @@ func (u *Manager) ArchiveCleanup(ctx context.Context, feedID string, accept func
 	}
 	if err := accept(plan); err != nil {
 		return CleanupResult{}, err
+	}
+	if len(candidates) == 0 {
+		return CleanupResult{}, nil
 	}
 	removed := u.removeCleanupCandidates(ctx, config, candidates)
 	if err := u.buildXML(ctx, config); err != nil {
