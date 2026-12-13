@@ -20,7 +20,7 @@ var ErrEpisodePolicyConflict = errors.New("episode policy changed")
 
 // EpisodePolicies returns the administrator choices for one feed.
 func (s *Store) EpisodePolicies(ctx context.Context, feedID string) (map[string]EpisodePolicy, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT episode_id, protected, unpublished, revision FROM episode_policies WHERE feed_id = ?`, feedID)
+	rows, err := s.db().QueryContext(ctx, `SELECT episode_id, protected, unpublished, revision FROM episode_policies WHERE feed_id = ?`, feedID)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +42,7 @@ func (s *Store) ChangeEpisodePolicy(ctx context.Context, feedID, episodeID, acti
 	if feedID == "" || episodeID == "" || actor == "" || revision < 0 {
 		return EpisodePolicy{}, ErrInvalidHistory
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db().BeginTx(ctx, nil)
 	if err != nil {
 		return EpisodePolicy{}, err
 	}

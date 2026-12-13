@@ -14,7 +14,7 @@ import (
 // Snapshot creates a consistent standalone database, including import records and WAL contents.
 // The caller supplies a new path inside a private directory; existing files are never replaced.
 func (s *Store) Snapshot(ctx context.Context, target string) error {
-	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, target); err != nil {
+	if _, err := s.db().ExecContext(ctx, `VACUUM INTO ?`, target); err != nil {
 		return err
 	}
 	return os.Chmod(target, 0600)
@@ -82,7 +82,7 @@ func ValidateSnapshot(ctx context.Context, path string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	expectedSchema, err := snapshotSchema(ctx, expected.db)
+	expectedSchema, err := snapshotSchema(ctx, expected.db())
 	if err != nil {
 		return 0, err
 	}

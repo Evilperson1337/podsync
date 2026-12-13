@@ -48,7 +48,7 @@ type ReconcileReport struct {
 // Write runs fn in a transaction and records events in the same transaction. If fn returns an
 // error, nothing is written.
 func (s *Store) Write(ctx context.Context, fn func(tx *sql.Tx) error, events ...Event) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db().BeginTx(ctx, nil)
 	if err != nil {
 		return errors.Wrap(err, "begin management write")
 	}
@@ -131,7 +131,7 @@ func (s *Store) Reconcile(ctx context.Context, handler Handler) (ReconcileReport
 }
 
 func (s *Store) pendingEvents(ctx context.Context) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, kind, payload, attempts FROM outbox WHERE status = 'pending' ORDER BY id`)
+	rows, err := s.db().QueryContext(ctx, `SELECT id, kind, payload, attempts FROM outbox WHERE status = 'pending' ORDER BY id`)
 	if err != nil {
 		return nil, errors.Wrap(err, "list pending outbox events")
 	}
@@ -148,17 +148,17 @@ func (s *Store) pendingEvents(ctx context.Context) ([]Event, error) {
 }
 
 func (s *Store) recordAttempt(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET attempts = attempts + 1, updated_at = ? WHERE id = ?`, s.timestamp(), id)
+	_, err := s.db().ExecContext(ctx, `UPDATE outbox SET attempts = attempts + 1, updated_at = ? WHERE id = ?`, s.timestamp(), id)
 	return errors.Wrapf(err, "record attempt for outbox event %d", id)
 }
 
 func (s *Store) recordFailure(ctx context.Context, id int64, reason string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET last_error = ?, updated_at = ? WHERE id = ?`, reason, s.timestamp(), id)
+	_, err := s.db().ExecContext(ctx, `UPDATE outbox SET last_error = ?, updated_at = ? WHERE id = ?`, reason, s.timestamp(), id)
 	return errors.Wrapf(err, "record failure for outbox event %d", id)
 }
 
 func (s *Store) markDone(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET status = 'done', last_error = NULL, updated_at = ? WHERE id = ?`, s.timestamp(), id)
+	_, err := s.db().ExecContext(ctx, `UPDATE outbox SET status = 'done', last_error = NULL, updated_at = ? WHERE id = ?`, s.timestamp(), id)
 	return errors.Wrapf(err, "mark outbox event %d done", id)
 }
 

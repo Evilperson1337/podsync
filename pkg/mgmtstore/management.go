@@ -16,7 +16,7 @@ type SettingsRecord struct {
 
 // Settings returns the global management settings. ok is false before the first import.
 func (s *Store) Settings(ctx context.Context) (record SettingsRecord, ok bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT settings, imported, revision FROM management_settings WHERE id = 1`).
+	err = s.db().QueryRowContext(ctx, `SELECT settings, imported, revision FROM management_settings WHERE id = 1`).
 		Scan(&record.Settings, &record.Imported, &record.Revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SettingsRecord{}, false, nil
@@ -49,7 +49,7 @@ func (c ManagementChanges) Empty() bool {
 // SaveManagement writes an edit in one transaction. Updated feeds and settings get a new revision;
 // their import records stay as they were, so a later export knows they changed.
 func (s *Store) SaveManagement(ctx context.Context, changes ManagementChanges) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db().BeginTx(ctx, nil)
 	if err != nil {
 		return errors.Wrap(err, "begin save")
 	}

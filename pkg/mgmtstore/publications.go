@@ -29,7 +29,7 @@ func (s *Store) BeginPublication(ctx context.Context, feedID, kind, content stri
 		return 0, ErrInvalidHistory
 	}
 	hash := sha256.Sum256([]byte(content))
-	result, err := s.db.ExecContext(ctx, `INSERT INTO publication_snapshots (feed_id, kind, content, sha256, created_at) VALUES (?, ?, ?, ?, ?)`, feedID, kind, content, hex.EncodeToString(hash[:]), s.now().UTC().UnixNano())
+	result, err := s.db().ExecContext(ctx, `INSERT INTO publication_snapshots (feed_id, kind, content, sha256, created_at) VALUES (?, ?, ?, ?, ?)`, feedID, kind, content, hex.EncodeToString(hash[:]), s.now().UTC().UnixNano())
 	if err != nil {
 		return 0, err
 	}
@@ -42,7 +42,7 @@ func (s *Store) FinishPublication(ctx context.Context, id int64, published bool)
 	if published {
 		state = "published"
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE publication_snapshots SET state = ? WHERE id = ? AND state = 'staged'`, state, id)
+	result, err := s.db().ExecContext(ctx, `UPDATE publication_snapshots SET state = ? WHERE id = ? AND state = 'staged'`, state, id)
 	if err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func (s *Store) FinishPublication(ctx context.Context, id int64, published bool)
 
 // PublicationSnapshots lists retained revisions without their XML, newest first.
 func (s *Store) PublicationSnapshots(ctx context.Context, feedID, kind string) ([]PublicationSnapshot, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, feed_id, kind, sha256, state, created_at FROM publication_snapshots WHERE feed_id = ? AND kind = ? ORDER BY id DESC`, feedID, kind)
+	rows, err := s.db().QueryContext(ctx, `SELECT id, feed_id, kind, sha256, state, created_at FROM publication_snapshots WHERE feed_id = ? AND kind = ? ORDER BY id DESC`, feedID, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func (s *Store) PublicationSnapshots(ctx context.Context, feedID, kind string) (
 func (s *Store) PublicationSnapshot(ctx context.Context, id int64) (PublicationSnapshot, error) {
 	var item PublicationSnapshot
 	var stamp int64
-	err := s.db.QueryRowContext(ctx, `SELECT id, feed_id, kind, sha256, state, created_at, content FROM publication_snapshots WHERE id = ?`, id).Scan(&item.ID, &item.FeedID, &item.Kind, &item.SHA256, &item.State, &stamp, &item.Content)
+	err := s.db().QueryRowContext(ctx, `SELECT id, feed_id, kind, sha256, state, created_at, content FROM publication_snapshots WHERE id = ?`, id).Scan(&item.ID, &item.FeedID, &item.Kind, &item.SHA256, &item.State, &stamp, &item.Content)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, ErrPublicationNotFound
 	}

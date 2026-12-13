@@ -49,7 +49,7 @@ func (s *Store) EnsureRecoveryAdmin(ctx context.Context, username, passwordHash 
 		return RecoveryUnchanged, errors.New("the recovery administrator needs a password hash")
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db().BeginTx(ctx, nil)
 	if err != nil {
 		return RecoveryUnchanged, errors.Wrap(err, "begin recovery administrator")
 	}
@@ -96,7 +96,7 @@ func (s *Store) UserByName(ctx context.Context, username string) (User, error) {
 		u                  User
 		recovery, disabled int
 	)
-	err := s.db.QueryRowContext(ctx,
+	err := s.db().QueryRowContext(ctx,
 		`SELECT id, username, password_hash, role, recovery, disabled FROM users WHERE username = ?`, username).
 		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &recovery, &disabled)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -123,14 +123,14 @@ func (s *Store) CreateUser(ctx context.Context, username, passwordHash, role str
 		return errors.Errorf("role %q must be administrator or listener", role)
 	}
 	var existing int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE username = ?`, username).Scan(&existing); err != nil {
+	if err := s.db().QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE username = ?`, username).Scan(&existing); err != nil {
 		return errors.Wrapf(err, "look for user %s", username)
 	}
 	if existing > 0 {
 		return ErrUserExists
 	}
 	now := s.timestamp()
-	_, err := s.db.ExecContext(ctx,
+	_, err := s.db().ExecContext(ctx,
 		`INSERT INTO users (username, password_hash, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
 		username, passwordHash, role, now, now)
 	return errors.Wrapf(err, "create user %s", username)
@@ -142,7 +142,7 @@ func (s *Store) SetUserDisabled(ctx context.Context, username string, disabled b
 	if disabled {
 		value = 1
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE users SET disabled = ?, updated_at = ? WHERE username = ?`, value, s.timestamp(), username)
+	result, err := s.db().ExecContext(ctx, `UPDATE users SET disabled = ?, updated_at = ? WHERE username = ?`, value, s.timestamp(), username)
 	if err != nil {
 		return errors.Wrapf(err, "update user %s", username)
 	}
@@ -155,7 +155,7 @@ func (s *Store) SetUserDisabled(ctx context.Context, username string, disabled b
 // HasRecoveryAdmin reports whether a recovery administrator exists.
 func (s *Store) HasRecoveryAdmin(ctx context.Context) (bool, error) {
 	var count int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE recovery = 1`).Scan(&count); err != nil {
+	if err := s.db().QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE recovery = 1`).Scan(&count); err != nil {
 		return false, errors.Wrap(err, "look for a recovery administrator")
 	}
 	return count > 0, nil
@@ -163,7 +163,7 @@ func (s *Store) HasRecoveryAdmin(ctx context.Context) (bool, error) {
 
 // ListUsers returns every local account, ordered by username.
 func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, username, password_hash, role, recovery, disabled FROM users ORDER BY username`)
+	rows, err := s.db().QueryContext(ctx, `SELECT id, username, password_hash, role, recovery, disabled FROM users ORDER BY username`)
 	if err != nil {
 		return nil, errors.Wrap(err, "list users")
 	}
@@ -189,7 +189,7 @@ func (s *Store) SetPasswordHash(ctx context.Context, username, passwordHash stri
 	if passwordHash == "" {
 		return errors.New("a password hash is required")
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, password_from_config = 0, updated_at = ? WHERE username = ?`, passwordHash, s.timestamp(), username)
+	result, err := s.db().ExecContext(ctx, `UPDATE users SET password_hash = ?, password_from_config = 0, updated_at = ? WHERE username = ?`, passwordHash, s.timestamp(), username)
 	if err != nil {
 		return errors.Wrapf(err, "update password of %s", username)
 	}

@@ -8,6 +8,8 @@ import (
 	"context"
 	"database/sql"
 	"net/url"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/errors"
@@ -17,10 +19,18 @@ import (
 
 // Store is an open management database.
 type Store struct {
-	db   *sql.DB
-	path string
-	now  func() time.Time
+	handle atomic.Pointer[sql.DB]
+	path   string
+	now    func() time.Time
+
+	// replaceMu serializes Replace; replacing is true while the database is closed for it.
+	replaceMu sync.Mutex
+	replacing atomic.Bool
 }
+
+// db is the open database. During Replace it is the closed one, so calls fail rather than reach a
+// file that is being swapped.
+func (s *Store) db() *sql.DB { return s.handle.Load() }
 
 // Open opens the database at path, creating it if needed, and applies any pending migrations.
 // A backup is written before each migration, and the backup paths are returned. A database
@@ -65,12 +75,63 @@ func openDB(path string, now func() time.Time) (*Store, error) {
 		_ = db.Close()
 		return nil, errors.Wrapf(err, "open management store %s", path)
 	}
-	return &Store{db: db, path: path, now: now}, nil
+	s := &Store{path: path, now: now}
+	s.handle.Store(db)
+	return s, nil
 }
 
 // Close closes the database.
 func (s *Store) Close() error {
-	return s.db.Close()
+	return s.db().Close()
+}
+
+// Replacing reports whether Replace has the database closed.
+func (s *Store) Replacing() bool { return s.replacing.Load() }
+
+// Replace closes the database, waits until no connection is open, lets replace swap the database
+// file at its path, and opens the file again, migrating it if it is older. It reopens even when
+// replace fails, since replace is expected to put the old file back. While it runs, Replacing
+// reports true and every other call fails with sql.ErrConnDone or "database is closed".
+//
+// If the database cannot be opened again, the store stays closed and the error says so.
+func (s *Store) Replace(ctx context.Context, replace func(path string) error) error {
+	s.replaceMu.Lock()
+	defer s.replaceMu.Unlock()
+	s.replacing.Store(true)
+	defer s.replacing.Store(false)
+
+	closed := s.db()
+	if err := closed.Close(); err != nil {
+		return errors.Wrap(err, "close management store for replacement")
+	}
+	// Close does not wait for a connection that is in use: it is closed when released. SQLite
+	// removes its WAL file by name when the last connection closes, so the file is only swapped
+	// once nothing holds it.
+	for closed.Stats().OpenConnections > 0 {
+		select {
+		case <-ctx.Done():
+			_ = s.reopen(context.Background())
+			return errors.Wrap(ctx.Err(), "wait for management store connections")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	replaceErr := replace(s.path)
+	if err := s.reopen(ctx); err != nil {
+		if replaceErr != nil {
+			return errors.Wrapf(err, "%v; reopen management store", replaceErr)
+		}
+		return errors.Wrap(err, "reopen management store")
+	}
+	return replaceErr
+}
+
+func (s *Store) reopen(ctx context.Context) error {
+	reopened, _, err := openWith(ctx, s.path, s.now)
+	if err != nil {
+		return err
+	}
+	s.handle.Store(reopened.db())
+	return nil
 }
 
 // dsn builds the driver connection string. The pragmas run on every new connection.

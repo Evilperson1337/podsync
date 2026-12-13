@@ -30,7 +30,7 @@ type Review struct {
 // ReviewEnabled reports whether RSS values wait for decisions for this feed.
 func (s *Store) ReviewEnabled(ctx context.Context, feedID string) (bool, error) {
 	var enabled int
-	err := s.db.QueryRowContext(ctx, `SELECT enabled FROM metadata_review_feeds WHERE feed_id = ?`, feedID).Scan(&enabled)
+	err := s.db().QueryRowContext(ctx, `SELECT enabled FROM metadata_review_feeds WHERE feed_id = ?`, feedID).Scan(&enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -40,7 +40,7 @@ func (s *Store) ReviewEnabled(ctx context.Context, feedID string) (bool, error) 
 // SetReviewEnabled changes a feed's review policy. Disabling discards pending proposals and the
 // overrides approved from them, so the next sync restores the legacy automatic RSS behavior.
 func (s *Store) SetReviewEnabled(ctx context.Context, feedID string, enabled bool) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func (s *Store) SetReviewEnabled(ctx context.Context, feedID string, enabled boo
 // Unchanged candidates keep their decisions. A changed candidate becomes pending again and loses
 // its prior approved override. The entire update is atomic.
 func (s *Store) SaveReviewCandidates(ctx context.Context, feedID string, matched []string, candidates []Review) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -133,7 +133,7 @@ func (s *Store) Reviews(ctx context.Context, feedID string) ([]Review, error) {
 		args = append(args, feedID)
 	}
 	query += ` ORDER BY proposed_at DESC, feed_id, episode_id, field`
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.db().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func (s *Store) DecideReview(ctx context.Context, target override.Target, field 
 	if target.FeedID == "" || target.EpisodeID == "" || !override.ValidField(target, field) || field == override.FieldOrder || revision < 1 || actor == "" || (status != "approved" && status != "rejected" && status != "pending") {
 		return override.ErrInvalid
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

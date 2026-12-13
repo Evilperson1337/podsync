@@ -35,7 +35,7 @@ func (s *Store) AppendExecutionEvent(ctx context.Context, event ExecutionEvent) 
 	if event.ExecutionID == "" || event.FeedID == "" || (event.Event != "started" && event.Event != "succeeded" && event.Event != "failed") {
 		return ErrInvalidHistory
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO execution_history (execution_id, feed_id, event, detail, recorded_at) VALUES (?, ?, ?, ?, ?)`,
+	_, err := s.db().ExecContext(ctx, `INSERT INTO execution_history (execution_id, feed_id, event, detail, recorded_at) VALUES (?, ?, ?, ?, ?)`,
 		event.ExecutionID, event.FeedID, event.Event, event.Detail, s.now().UTC().UnixNano())
 	return err
 }
@@ -45,7 +45,7 @@ func (s *Store) AppendEpisodeDecision(ctx context.Context, decision EpisodeDecis
 	if decision.ExecutionID == "" || decision.FeedID == "" || decision.EpisodeID == "" || decision.ReasonCode == "" || decision.Source == "" {
 		return ErrInvalidHistory
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO episode_decision_history (execution_id, feed_id, episode_id, reason_code, reason, source, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	_, err := s.db().ExecContext(ctx, `INSERT INTO episode_decision_history (execution_id, feed_id, episode_id, reason_code, reason, source, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		decision.ExecutionID, decision.FeedID, decision.EpisodeID, decision.ReasonCode, decision.Reason, decision.Source, s.now().UTC().UnixNano())
 	return err
 }
@@ -63,7 +63,7 @@ func (s *Store) EpisodeExecutionEvents(ctx context.Context, feedID, episodeID st
 }
 
 func (s *Store) executionEvents(ctx context.Context, query string, args ...any) ([]ExecutionEvent, error) {
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.db().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,7 @@ func (s *Store) executionEvents(ctx context.Context, query string, args ...any) 
 
 // EpisodeDecisions returns the retained decisions for one episode, newest first.
 func (s *Store) EpisodeDecisions(ctx context.Context, feedID, episodeID string) ([]EpisodeDecision, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, execution_id, feed_id, episode_id, reason_code, reason, source, recorded_at FROM episode_decision_history WHERE feed_id = ? AND episode_id = ? ORDER BY id DESC`, feedID, episodeID)
+	rows, err := s.db().QueryContext(ctx, `SELECT id, execution_id, feed_id, episode_id, reason_code, reason, source, recorded_at FROM episode_decision_history WHERE feed_id = ? AND episode_id = ? ORDER BY id DESC`, feedID, episodeID)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func (s *Store) EpisodeDecisions(ctx context.Context, feedID, episodeID string) 
 // HistoryRetentionDays returns the management setting, initialized to 90 days.
 func (s *Store) HistoryRetentionDays(ctx context.Context) (int, error) {
 	var days int
-	err := s.db.QueryRowContext(ctx, `SELECT retention_days FROM history_settings WHERE id = 1`).Scan(&days)
+	err := s.db().QueryRowContext(ctx, `SELECT retention_days FROM history_settings WHERE id = 1`).Scan(&days)
 	return days, err
 }
 
@@ -113,7 +113,7 @@ func (s *Store) SetHistoryRetentionDays(ctx context.Context, days int) error {
 	if days < 1 {
 		return ErrInvalidHistory
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE history_settings SET retention_days = ? WHERE id = 1`, days)
+	_, err := s.db().ExecContext(ctx, `UPDATE history_settings SET retention_days = ? WHERE id = 1`, days)
 	return err
 }
 
@@ -125,7 +125,7 @@ func (s *Store) PruneHistory(ctx context.Context) error {
 		return err
 	}
 	cutoff := s.now().UTC().Add(-time.Duration(days) * 24 * time.Hour).UnixNano()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

@@ -51,7 +51,7 @@ type ReimportChanges struct {
 // Imported reports whether the configuration file has been imported.
 func (s *Store) Imported(ctx context.Context) (bool, error) {
 	var runs int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM import_runs`).Scan(&runs); err != nil {
+	if err := s.db().QueryRowContext(ctx, `SELECT COUNT(*) FROM import_runs`).Scan(&runs); err != nil {
 		return false, errors.Wrap(err, "check earlier imports")
 	}
 	return runs > 0, nil
@@ -60,7 +60,7 @@ func (s *Store) Imported(ctx context.Context) (bool, error) {
 // Import writes the first import: the feeds and the global management settings, a TOML document.
 // It is refused if any import has run before.
 func (s *Store) Import(ctx context.Context, source string, feeds []ImportedFeed, settings string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db().BeginTx(ctx, nil)
 	if err != nil {
 		return errors.Wrap(err, "begin import")
 	}
@@ -92,7 +92,7 @@ func (s *Store) Import(ctx context.Context, source string, feeds []ImportedFeed,
 
 // Feeds lists every feed, ordered by ID.
 func (s *Store) Feeds(ctx context.Context) ([]FeedRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, settings, revision FROM feeds ORDER BY id`)
+	rows, err := s.db().QueryContext(ctx, `SELECT id, settings, revision FROM feeds ORDER BY id`)
 	if err != nil {
 		return nil, errors.Wrap(err, "list feeds")
 	}
@@ -110,7 +110,7 @@ func (s *Store) Feeds(ctx context.Context) ([]FeedRecord, error) {
 
 // ImportRecords lists the import record of every feed, keyed by feed ID.
 func (s *Store) ImportRecords(ctx context.Context) (map[string]ImportRecord, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.db().QueryContext(ctx,
 		`SELECT r.feed_id, f.settings, r.raw, r.present, r.revision FROM feed_import_records r JOIN feeds f ON f.id = r.feed_id`)
 	if err != nil {
 		return nil, errors.Wrap(err, "list import records")
@@ -137,7 +137,7 @@ func (s *Store) ImportRecords(ctx context.Context) (map[string]ImportRecord, err
 // still be at the revision the preview saw; otherwise nothing is written and ErrRevisionConflict is
 // returned.
 func (s *Store) ApplyReimport(ctx context.Context, source string, changes ReimportChanges) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db().BeginTx(ctx, nil)
 	if err != nil {
 		return errors.Wrap(err, "begin re-import")
 	}

@@ -43,14 +43,14 @@ func newOutboxStore(t *testing.T) (*Store, string) {
 	path := filepath.Join(t.TempDir(), "management.db")
 	s, err := openTest(path)
 	require.NoError(t, err)
-	_, err = s.db.Exec(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
+	_, err = s.db().Exec(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
 	require.NoError(t, err)
 	return s, path
 }
 
 func eventState(t *testing.T, s *Store, id int64) (status string, attempts int, lastError sql.NullString) {
 	t.Helper()
-	require.NoError(t, s.db.QueryRow(`SELECT status, attempts, last_error FROM outbox WHERE id = ?`, id).Scan(&status, &attempts, &lastError))
+	require.NoError(t, s.db().QueryRow(`SELECT status, attempts, last_error FROM outbox WHERE id = ?`, id).Scan(&status, &attempts, &lastError))
 	return status, attempts, lastError
 }
 
@@ -66,8 +66,8 @@ func TestWriteCommitsChangeAndEventsTogether(t *testing.T) {
 	require.NoError(t, err)
 
 	var settings, events int
-	require.NoError(t, s.db.QueryRow(`SELECT COUNT(*) FROM settings`).Scan(&settings))
-	require.NoError(t, s.db.QueryRow(`SELECT COUNT(*) FROM outbox WHERE status = 'pending'`).Scan(&events))
+	require.NoError(t, s.db().QueryRow(`SELECT COUNT(*) FROM settings`).Scan(&settings))
+	require.NoError(t, s.db().QueryRow(`SELECT COUNT(*) FROM outbox WHERE status = 'pending'`).Scan(&events))
 	assert.Equal(t, 1, settings)
 	assert.Equal(t, 1, events)
 
@@ -79,8 +79,8 @@ func TestWriteCommitsChangeAndEventsTogether(t *testing.T) {
 		return errors.New("validation failed")
 	}, Event{Kind: "badger.feed"})
 	require.Error(t, err)
-	require.NoError(t, s.db.QueryRow(`SELECT COUNT(*) FROM settings`).Scan(&settings))
-	require.NoError(t, s.db.QueryRow(`SELECT COUNT(*) FROM outbox`).Scan(&events))
+	require.NoError(t, s.db().QueryRow(`SELECT COUNT(*) FROM settings`).Scan(&settings))
+	require.NoError(t, s.db().QueryRow(`SELECT COUNT(*) FROM outbox`).Scan(&events))
 	assert.Equal(t, 1, settings)
 	assert.Equal(t, 1, events)
 }

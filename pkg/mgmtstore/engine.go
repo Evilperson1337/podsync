@@ -58,14 +58,14 @@ type EngineChange struct {
 func (s *Store) EngineState(ctx context.Context) (EngineState, error) {
 	var state EngineState
 	var active sql.NullString
-	if err := s.db.QueryRowContext(ctx, `SELECT active, pinned FROM engine_state WHERE id = 1`).Scan(&active, &state.Pinned); err != nil {
+	if err := s.db().QueryRowContext(ctx, `SELECT active, pinned FROM engine_state WHERE id = 1`).Scan(&active, &state.Pinned); err != nil {
 		return EngineState{}, err
 	}
 	state.Active = EngineSystem
 	if active.Valid {
 		state.Active = active.String
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, sha256, installed_at FROM engine_versions ORDER BY installed_at DESC, id DESC`)
+	rows, err := s.db().QueryContext(ctx, `SELECT id, sha256, installed_at FROM engine_versions ORDER BY installed_at DESC, id DESC`)
 	if err != nil {
 		return EngineState{}, err
 	}
@@ -84,7 +84,7 @@ func (s *Store) EngineState(ctx context.Context) (EngineState, error) {
 
 // ApplyEngineChange writes a change. The database refuses one that removes the active version.
 func (s *Store) ApplyEngineChange(ctx context.Context, change EngineChange) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -118,7 +118,7 @@ func (s *Store) ApplyEngineChange(ctx context.Context, change EngineChange) erro
 
 // EngineHistory returns the newest Engine Room changes first, at most limit of them.
 func (s *Store) EngineHistory(ctx context.Context, limit int) ([]EngineEvent, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, action, version, previous, detail, actor, recorded_at FROM engine_history ORDER BY id DESC LIMIT ?`, limit)
+	rows, err := s.db().QueryContext(ctx, `SELECT id, action, version, previous, detail, actor, recorded_at FROM engine_history ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}

@@ -36,7 +36,7 @@ func TestSessionsThroughTheStore(t *testing.T) {
 	assert.Equal(t, authz.Principal{User: "ada", Role: authz.RoleAdministrator, Authenticated: true, Method: authz.MethodOIDC}, p, "the method survives the store")
 
 	var stored int
-	require.NoError(t, s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE token_hash = ?`, cookie.Value).Scan(&stored))
+	require.NoError(t, s.db().QueryRow(`SELECT COUNT(*) FROM sessions WHERE token_hash = ?`, cookie.Value).Scan(&stored))
 	assert.Zero(t, stored, "the raw token is never stored")
 
 	require.NoError(t, m.End(ctx, httptest.NewRecorder(), request()))
@@ -62,7 +62,7 @@ func TestDeleteUserSessionsEndsEverySessionOfThatUser(t *testing.T) {
 	assert.Equal(t, int64(2), removed)
 
 	var left int
-	require.NoError(t, s.db.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&left))
+	require.NoError(t, s.db().QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&left))
 	assert.Equal(t, 1, left, "other users keep their sessions")
 }
 
@@ -73,13 +73,13 @@ func TestSessionStoredWithoutAMethodHasNone(t *testing.T) {
 	s, err := openTest(filepath.Join(t.TempDir(), "management.db"))
 	require.NoError(t, err)
 	defer func() { _ = s.Close() }()
-	_, err = s.db.ExecContext(ctx, `INSERT INTO sessions (token_hash, username, role, audience, created_at, last_seen_at) VALUES ('h', 'ada', 'administrator', 'admin', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
+	_, err = s.db().ExecContext(ctx, `INSERT INTO sessions (token_hash, username, role, audience, created_at, last_seen_at) VALUES ('h', 'ada', 'administrator', 'admin', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
 	require.NoError(t, err)
 	record, found, err := s.Session(ctx, "h")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, authz.MethodUnknown, record.Method)
 
-	_, err = s.db.ExecContext(ctx, `INSERT INTO sessions (token_hash, username, role, audience, method, created_at, last_seen_at) VALUES ('x', 'ada', 'administrator', 'admin', 'basic', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
+	_, err = s.db().ExecContext(ctx, `INSERT INTO sessions (token_hash, username, role, audience, method, created_at, last_seen_at) VALUES ('x', 'ada', 'administrator', 'admin', 'basic', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
 	assert.Error(t, err, "only sessions record a method; Basic and proxy sign-in have none")
 }

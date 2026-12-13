@@ -51,7 +51,7 @@ func scanProfile(row interface{ Scan(...any) error }) (AudioProfile, error) {
 
 // AudioProfiles lists every profile by name.
 func (s *Store) AudioProfiles(ctx context.Context) ([]AudioProfile, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+profileColumns+` FROM audio_profiles ORDER BY name COLLATE NOCASE, id`)
+	rows, err := s.db().QueryContext(ctx, `SELECT `+profileColumns+` FROM audio_profiles ORDER BY name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, errors.Wrap(err, "list audio profiles")
 	}
@@ -69,7 +69,7 @@ func (s *Store) AudioProfiles(ctx context.Context) ([]AudioProfile, error) {
 
 // AudioProfile returns one profile, or ErrProfileNotFound.
 func (s *Store) AudioProfile(ctx context.Context, id int64) (AudioProfile, error) {
-	p, err := scanProfile(s.db.QueryRowContext(ctx, `SELECT `+profileColumns+` FROM audio_profiles WHERE id = ?`, id))
+	p, err := scanProfile(s.db().QueryRowContext(ctx, `SELECT `+profileColumns+` FROM audio_profiles WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return AudioProfile{}, ErrProfileNotFound
 	}
@@ -82,7 +82,7 @@ func (s *Store) CreateAudioProfile(ctx context.Context, name string, settings []
 	if name == "" {
 		return AudioProfile{}, errors.New("an audio profile needs a name")
 	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO audio_profiles (name, settings, revision, updated_at) VALUES (?, ?, 1, ?)`,
+	result, err := s.db().ExecContext(ctx, `INSERT INTO audio_profiles (name, settings, revision, updated_at) VALUES (?, ?, 1, ?)`,
 		name, string(settings), s.timestamp())
 	if isUniqueViolation(err) {
 		return AudioProfile{}, ErrProfileExists
@@ -104,7 +104,7 @@ func (s *Store) UpdateAudioProfile(ctx context.Context, id, revision int64, name
 	if name == "" {
 		return AudioProfile{}, errors.New("an audio profile needs a name")
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE audio_profiles SET name = ?, settings = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?`,
+	result, err := s.db().ExecContext(ctx, `UPDATE audio_profiles SET name = ?, settings = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?`,
 		name, string(settings), s.timestamp(), id, revision)
 	if isUniqueViolation(err) {
 		return AudioProfile{}, ErrProfileExists
@@ -124,7 +124,7 @@ func (s *Store) UpdateAudioProfile(ctx context.Context, id, revision int64, name
 // DeleteAudioProfile removes a profile and the provenance of feeds that copied it. Their settings
 // stay as they are.
 func (s *Store) DeleteAudioProfile(ctx context.Context, id int64) error {
-	result, err := s.db.ExecContext(ctx, `DELETE FROM audio_profiles WHERE id = ?`, id)
+	result, err := s.db().ExecContext(ctx, `DELETE FROM audio_profiles WHERE id = ?`, id)
 	if err != nil {
 		return errors.Wrap(err, "delete audio profile")
 	}
@@ -138,7 +138,7 @@ func (s *Store) DeleteAudioProfile(ctx context.Context, id int64) error {
 // profile was deleted since.
 func (s *Store) FeedProfile(ctx context.Context, feedID string) (FeedProfile, bool, error) {
 	var f FeedProfile
-	err := s.db.QueryRowContext(ctx, `
+	err := s.db().QueryRowContext(ctx, `
 		SELECT fp.feed_id, fp.profile_id, p.name, fp.profile_revision, p.revision, fp.copied_at
 		FROM feed_profiles fp JOIN audio_profiles p ON p.id = fp.profile_id
 		WHERE fp.feed_id = ?`, feedID).
@@ -154,7 +154,7 @@ func (s *Store) FeedProfile(ctx context.Context, feedID string) (FeedProfile, bo
 
 // RecordFeedProfile notes that a feed copied profile at its current revision. The feed must exist.
 func (s *Store) RecordFeedProfile(ctx context.Context, feedID string, profile AudioProfile) error {
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.db().ExecContext(ctx, `
 		INSERT INTO feed_profiles (feed_id, profile_id, profile_revision, copied_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT (feed_id) DO UPDATE SET profile_id = excluded.profile_id, profile_revision = excluded.profile_revision, copied_at = excluded.copied_at`,
 		feedID, profile.ID, profile.Revision, s.timestamp())

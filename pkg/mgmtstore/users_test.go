@@ -43,7 +43,7 @@ func TestEnsureRecoveryAdminCreatesOnce(t *testing.T) {
 func sessionCount(t *testing.T, s *Store, username string) int {
 	t.Helper()
 	var n int
-	require.NoError(t, s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE username = ?`, username).Scan(&n))
+	require.NoError(t, s.db().QueryRow(`SELECT COUNT(*) FROM sessions WHERE username = ?`, username).Scan(&n))
 	return n
 }
 
@@ -125,7 +125,7 @@ func TestMigrationKeepsChangedRecoveryPasswords(t *testing.T) {
 			require.NoError(t, err)
 			_, err = older.migrate(ctx, migrations[:5])
 			require.NoError(t, err)
-			_, err = older.db.Exec(`INSERT INTO users (username, password_hash, role, recovery, created_at, updated_at)
+			_, err = older.db().Exec(`INSERT INTO users (username, password_hash, role, recovery, created_at, updated_at)
 				VALUES ('admin', '$2a$10$old', 'administrator', 1, '2026-01-01T00:00:00Z', ?)`, tc.updated)
 			require.NoError(t, err)
 			require.NoError(t, older.Close())
@@ -168,12 +168,12 @@ func TestUsersSchemaGuardsTheRecoveryAccount(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = s.Close() }()
 
-	_, err = s.db.ExecContext(ctx, `INSERT INTO users (username, password_hash, role, recovery, created_at, updated_at) VALUES ('l', 'h', 'listener', 1, 'now', 'now')`)
+	_, err = s.db().ExecContext(ctx, `INSERT INTO users (username, password_hash, role, recovery, created_at, updated_at) VALUES ('l', 'h', 'listener', 1, 'now', 'now')`)
 	assert.Error(t, err, "a recovery listener is refused")
 
 	_, err = s.EnsureRecoveryAdmin(ctx, "admin", "h")
 	require.NoError(t, err)
-	_, err = s.db.ExecContext(ctx, `INSERT INTO users (username, password_hash, role, recovery, created_at, updated_at) VALUES ('second', 'h', 'administrator', 1, 'now', 'now')`)
+	_, err = s.db().ExecContext(ctx, `INSERT INTO users (username, password_hash, role, recovery, created_at, updated_at) VALUES ('second', 'h', 'administrator', 1, 'now', 'now')`)
 	assert.Error(t, err, "a second recovery account is refused")
 }
 

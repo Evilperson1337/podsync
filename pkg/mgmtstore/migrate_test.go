@@ -31,7 +31,7 @@ func tableExists(t *testing.T, db *sql.DB, name string) bool {
 // existingData makes the database not new, so migrations back it up.
 func existingData(t *testing.T, s *Store) {
 	t.Helper()
-	_, err := s.db.Exec(`CREATE TABLE existing (x INTEGER)`)
+	_, err := s.db().Exec(`CREATE TABLE existing (x INTEGER)`)
 	require.NoError(t, err)
 }
 
@@ -57,7 +57,7 @@ func TestOpenMigratesNewStoreWithoutBackups(t *testing.T) {
 	version, err := s.schemaVersion(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, len(migrations), version)
-	assert.True(t, tableExists(t, s.db, "outbox"))
+	assert.True(t, tableExists(t, s.db(), "outbox"))
 
 	assert.Empty(t, backups, "a brand-new database has nothing to back up")
 	matches, err := filepath.Glob(filepath.Join(dir, "*.bak"))
@@ -94,7 +94,7 @@ func TestVersionZeroWithTablesIsBackedUp(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "management.db")
 	s, err := openDB(path, fixedClock())
 	require.NoError(t, err)
-	_, err = s.db.Exec(`CREATE TABLE someone_elses (x INTEGER)`)
+	_, err = s.db().Exec(`CREATE TABLE someone_elses (x INTEGER)`)
 	require.NoError(t, err)
 	require.NoError(t, s.Close())
 
@@ -121,7 +121,7 @@ func TestOpenRefusesNewerSchema(t *testing.T) {
 	path := filepath.Join(dir, "management.db")
 	s, err := openDB(path, time.Now)
 	require.NoError(t, err)
-	_, err = s.db.Exec(`PRAGMA user_version = 999`)
+	_, err = s.db().Exec(`PRAGMA user_version = 999`)
 	require.NoError(t, err)
 	require.NoError(t, s.Close())
 
@@ -182,8 +182,8 @@ func TestMigrateFailureRollsBackThatMigration(t *testing.T) {
 	version, err := s.schemaVersion(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, 1, version, "the failed migration does not bump the version")
-	assert.True(t, tableExists(t, s.db, "first"))
-	assert.False(t, tableExists(t, s.db, "half"), "a failed migration leaves nothing behind")
+	assert.True(t, tableExists(t, s.db(), "first"))
+	assert.False(t, tableExists(t, s.db(), "half"), "a failed migration leaves nothing behind")
 }
 
 func TestCheckSequenceRejectsGapsAndRepeats(t *testing.T) {

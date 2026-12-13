@@ -68,7 +68,7 @@ func checkSequence(migrations []migration) error {
 // schemaVersion returns the version recorded in the database header.
 func (s *Store) schemaVersion(ctx context.Context) (int, error) {
 	var version int
-	if err := s.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+	if err := s.db().QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 		return 0, errors.Wrap(err, "read schema version")
 	}
 	return version, nil
@@ -121,7 +121,7 @@ func (s *Store) isNew(ctx context.Context, version int) (bool, error) {
 		return false, nil
 	}
 	var objects int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master`).Scan(&objects); err != nil {
+	if err := s.db().QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master`).Scan(&objects); err != nil {
 		return false, errors.Wrap(err, "inspect management store")
 	}
 	return objects == 0, nil
@@ -130,7 +130,7 @@ func (s *Store) isNew(ctx context.Context, version int) (bool, error) {
 // backup copies the database to <path>.pre-vNNNN.<timestamp>.bak, before migration to version.
 func (s *Store) backup(ctx context.Context, version int) (string, error) {
 	target := fmt.Sprintf("%s.pre-v%04d.%s.bak", s.path, version, s.now().UTC().Format("20060102T150405.000000000Z"))
-	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, target); err != nil {
+	if _, err := s.db().ExecContext(ctx, `VACUUM INTO ?`, target); err != nil {
 		return "", errors.Wrapf(err, "back up management store before migration %04d", version)
 	}
 	return target, nil
@@ -138,7 +138,7 @@ func (s *Store) backup(ctx context.Context, version int) (string, error) {
 
 // apply runs one migration and records its version, both in a single transaction.
 func (s *Store) apply(ctx context.Context, m migration) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db().BeginTx(ctx, nil)
 	if err != nil {
 		return errors.Wrapf(err, "begin migration %s", m.name)
 	}

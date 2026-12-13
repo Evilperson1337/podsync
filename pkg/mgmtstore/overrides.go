@@ -20,7 +20,7 @@ func (s *Store) SetOverride(ctx context.Context, target override.Target, field, 
 		return override.Override{}, errors.Wrap(override.ErrInvalid, "feed ID and source are required")
 	}
 	o := override.Override{Target: target, Field: f, Value: v, Source: source, SetAt: s.now().UTC()}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO metadata_overrides (feed_id, episode_id, field, value, source, set_at)
+	_, err = s.db().ExecContext(ctx, `INSERT INTO metadata_overrides (feed_id, episode_id, field, value, source, set_at)
 		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (feed_id, episode_id, field)
 		DO UPDATE SET value = excluded.value, source = excluded.source, set_at = excluded.set_at, origin = 'manual'`,
 		target.FeedID, target.EpisodeID, f, v, source, o.SetAt.Format(time.RFC3339Nano))
@@ -32,13 +32,13 @@ func (s *Store) ClearOverride(ctx context.Context, target override.Target, field
 	if target.FeedID == "" || !override.ValidField(target, field) {
 		return override.ErrInvalid
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM metadata_overrides WHERE feed_id = ? AND episode_id = ? AND field = ?`, target.FeedID, target.EpisodeID, field)
+	_, err := s.db().ExecContext(ctx, `DELETE FROM metadata_overrides WHERE feed_id = ? AND episode_id = ? AND field = ?`, target.FeedID, target.EpisodeID, field)
 	return errors.Wrap(err, "clear metadata override")
 }
 
 // ListOverrides reads every manual field for one feed, including its episodes.
 func (s *Store) ListOverrides(ctx context.Context, feedID string) ([]override.Override, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT episode_id, field, value, source, set_at FROM metadata_overrides WHERE feed_id = ? ORDER BY episode_id, field`, feedID)
+	rows, err := s.db().QueryContext(ctx, `SELECT episode_id, field, value, source, set_at FROM metadata_overrides WHERE feed_id = ? ORDER BY episode_id, field`, feedID)
 	if err != nil {
 		return nil, errors.Wrap(err, "list metadata overrides")
 	}
@@ -65,7 +65,7 @@ func (s *Store) GetOverride(ctx context.Context, target override.Target, field o
 	var o override.Override
 	var timestamp string
 	o.Target, o.Field = target, field
-	err := s.db.QueryRowContext(ctx, `SELECT value, source, set_at FROM metadata_overrides WHERE feed_id = ? AND episode_id = ? AND field = ?`, target.FeedID, target.EpisodeID, field).
+	err := s.db().QueryRowContext(ctx, `SELECT value, source, set_at FROM metadata_overrides WHERE feed_id = ? AND episode_id = ? AND field = ?`, target.FeedID, target.EpisodeID, field).
 		Scan(&o.Value, &o.Source, &timestamp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return override.Override{}, false, nil

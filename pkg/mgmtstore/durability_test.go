@@ -27,7 +27,7 @@ const (
 
 func createDurabilityTable(t *testing.T, s *Store) {
 	t.Helper()
-	_, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS durability (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)`)
+	_, err := s.db().Exec(`CREATE TABLE IF NOT EXISTS durability (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)`)
 	require.NoError(t, err)
 }
 
@@ -47,7 +47,7 @@ func TestDurabilityChildProcess(t *testing.T) {
 
 	// Commit one row at a time, and report each id only after its commit returns.
 	for id := start; ; id++ {
-		tx, err := s.db.Begin()
+		tx, err := s.db().Begin()
 		require.NoError(t, err)
 		_, err = tx.Exec(`INSERT INTO durability (id, payload) VALUES (?, ?)`, id, strings.Repeat("x", 512))
 		require.NoError(t, err)
@@ -94,7 +94,7 @@ func TestDurabilityCommittedWritesSurviveKill(t *testing.T) {
 		var missing []int
 		for id := range reported {
 			var found int
-			err := s.db.QueryRow(`SELECT COUNT(*) FROM durability WHERE id = ?`, id).Scan(&found)
+			err := s.db().QueryRow(`SELECT COUNT(*) FROM durability WHERE id = ?`, id).Scan(&found)
 			require.NoError(t, err)
 			if found != 1 {
 				missing = append(missing, id)
@@ -107,7 +107,7 @@ func TestDurabilityCommittedWritesSurviveKill(t *testing.T) {
 		var maxID int
 		s, err = openTest(path)
 		require.NoError(t, err)
-		require.NoError(t, s.db.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM durability`).Scan(&maxID))
+		require.NoError(t, s.db().QueryRow(`SELECT COALESCE(MAX(id), 0) FROM durability`).Scan(&maxID))
 		require.NoError(t, s.Close())
 		next = maxID + 1
 	}
@@ -130,7 +130,7 @@ func TestDurabilityConcurrentWriters(t *testing.T) {
 		go func(w int) {
 			defer wg.Done()
 			for i := 0; i < perWriter; i++ {
-				if _, err := s.db.Exec(`INSERT INTO durability (id, payload) VALUES (?, ?)`, w*perWriter+i+1, "row"); err != nil {
+				if _, err := s.db().Exec(`INSERT INTO durability (id, payload) VALUES (?, ?)`, w*perWriter+i+1, "row"); err != nil {
 					errs <- err
 					return
 				}
@@ -148,7 +148,7 @@ func TestDurabilityConcurrentWriters(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = s.Close() }()
 	var count int
-	require.NoError(t, s.db.QueryRow(`SELECT COUNT(*) FROM durability`).Scan(&count))
+	require.NoError(t, s.db().QueryRow(`SELECT COUNT(*) FROM durability`).Scan(&count))
 	assert.Equal(t, writers*perWriter, count)
 }
 
@@ -159,13 +159,13 @@ func TestOpenAppliesDurablePragmas(t *testing.T) {
 	defer func() { _ = s.Close() }()
 
 	var journal string
-	require.NoError(t, s.db.QueryRow(`PRAGMA journal_mode`).Scan(&journal))
+	require.NoError(t, s.db().QueryRow(`PRAGMA journal_mode`).Scan(&journal))
 	assert.Equal(t, "wal", strings.ToLower(journal))
 
 	var synchronous, foreignKeys int
-	require.NoError(t, s.db.QueryRow(`PRAGMA synchronous`).Scan(&synchronous))
+	require.NoError(t, s.db().QueryRow(`PRAGMA synchronous`).Scan(&synchronous))
 	assert.Equal(t, 2, synchronous, "synchronous = FULL")
-	require.NoError(t, s.db.QueryRow(`PRAGMA foreign_keys`).Scan(&foreignKeys))
+	require.NoError(t, s.db().QueryRow(`PRAGMA foreign_keys`).Scan(&foreignKeys))
 	assert.Equal(t, 1, foreignKeys)
 }
 
