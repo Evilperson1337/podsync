@@ -272,3 +272,11 @@ allowed_origins = []
 # Private, loopback and link-local probes are denied unless a matching CIDR is listed here.
 # The destination origin must also be allowed. Example for a local service: ["127.0.0.1/32"].
 private_cidrs = []
+
+# Optional Recovery Vault: encrypted backups of the management store (users, settings, feeds and
+# import records) with a checksum manifest of media. Media files are not copied. Generate a key pair
+# with `age-keygen -o /secure/podsync-recovery.txt` and keep that file off Podsync's data volumes.
+# [recovery]
+# directory = "/backups/podsync"                    # private (0700); must be outside media storage
+# recipient = "age1..."                             # the public key age-keygen prints
+# identity_file = "/secure/podsync-recovery.txt"    # optional; read only to rehearse a restore

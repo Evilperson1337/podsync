@@ -26,6 +26,7 @@ import (
 	"github.com/mxpv/podsync/pkg/fs"
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/pkg/netpolicy"
+	"github.com/mxpv/podsync/pkg/recovery"
 	"github.com/mxpv/podsync/pkg/ytdl"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
@@ -34,6 +35,7 @@ import (
 
 // Config is the top-level structure of Podsync's TOML configuration file.
 type Config struct {
+	Recovery recovery.Config  `toml:"recovery" doc:"Recovery Vault: encrypted management backups and isolated restore rehearsals."`
 	Outbound netpolicy.Config `toml:"outbound" doc:"Deployment policy for outbound publication probes: allowed origins and explicit private network exceptions."`
 	// Server is the web server configuration
 	Server web.Config `toml:"server" doc:"Podcast web server: port, public hostname and TLS."`
@@ -166,6 +168,13 @@ func loadConfigData(path string, data []byte) (*Config, error) {
 
 func (c *Config) validate() error {
 	var result *multierror.Error
+	mediaRoot := ""
+	if c.Storage.Type == "local" {
+		mediaRoot = c.Storage.Local.DataDir
+	}
+	if err := c.Recovery.Validate(mediaRoot, c.Database.ManagementFile); err != nil {
+		result = multierror.Append(result, configschema.NewFieldError(err, "recovery"))
+	}
 	if err := c.Outbound.Validate(); err != nil {
 		result = multierror.Append(result, configschema.NewFieldError(err, "outbound"))
 	}

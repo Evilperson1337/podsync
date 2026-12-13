@@ -1,5 +1,10 @@
 {
   "settings": {
+    "Recovery": {
+      "Directory": "",
+      "Recipient": "",
+      "IdentityFile": ""
+    },
     "Outbound": {
       "AllowedOrigins": null,
       "PrivateCIDRs": null

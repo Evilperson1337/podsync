@@ -29,6 +29,7 @@ import (
 	"github.com/mxpv/podsync/pkg/netpolicy"
 	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/pkg/override"
+	"github.com/mxpv/podsync/pkg/recovery"
 	"github.com/mxpv/podsync/pkg/session"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
@@ -45,12 +46,14 @@ import (
 
 // Opts are Podsync's command-line flags, parsed with go-flags.
 type Opts struct {
-	ConfigPath  string `long:"config" short:"c" default:"config.toml" env:"PODSYNC_CONFIG_PATH" description:"Path to the configuration file"`
-	Headless    bool   `long:"headless" description:"Run one update of every feed, then exit (no web server)"`
-	Debug       bool   `long:"debug" description:"Enable debug logging"`
-	NoBanner    bool   `long:"no-banner" description:"Do not print the startup banner"`
-	CheckConfig bool   `long:"check-config" description:"Validate the configuration file and exit"`
-	Init        bool   `long:"init" description:"Write a starter configuration file to the --config path and exit"`
+	Backup         bool   `long:"backup" description:"Create an encrypted management backup in the configured Recovery Vault, then exit"`
+	RehearseBackup string `long:"rehearse-backup" description:"Rehearse this Recovery Vault backup ID in isolation; never applies a restore"`
+	ConfigPath     string `long:"config" short:"c" default:"config.toml" env:"PODSYNC_CONFIG_PATH" description:"Path to the configuration file"`
+	Headless       bool   `long:"headless" description:"Run one update of every feed, then exit (no web server)"`
+	Debug          bool   `long:"debug" description:"Enable debug logging"`
+	NoBanner       bool   `long:"no-banner" description:"Do not print the startup banner"`
+	CheckConfig    bool   `long:"check-config" description:"Validate the configuration file and exit"`
+	Init           bool   `long:"init" description:"Write a starter configuration file to the --config path and exit"`
 	// NoConfigWatch disables reloading when the configuration file changes (SIGHUP still reloads).
 	NoConfigWatch  bool   `long:"no-config-watch" env:"PODSYNC_NO_CONFIG_WATCH" description:"Do not reload the configuration when the file changes (SIGHUP still reloads)"`
 	HashPassword   bool   `long:"hash-password" description:"Print a bcrypt hash for admin.password_hash and exit (reads the password from the terminal or stdin)"`
@@ -130,6 +133,22 @@ func main() {
 		os.Exit(runCheckConfig(ctx, opts.ConfigPath))
 	}
 
+	if opts.Backup || opts.RehearseBackup != "" {
+		if (opts.Backup && opts.RehearseBackup != "") || opts.Reimport || opts.MigrateStorage != "" || opts.Apply {
+			exitWithError("recovery commands cannot be combined with each other, --apply or migration commands")
+		}
+		recoveryCtx, stopRecovery := context.WithCancel(ctx)
+		go func() {
+			select {
+			case <-stop:
+				stopRecovery()
+			case <-recoveryCtx.Done():
+			}
+		}()
+		code := runRecovery(recoveryCtx, opts.ConfigPath, opts.Backup, opts.RehearseBackup, os.Stdout)
+		stopRecovery()
+		os.Exit(code)
+	}
 	if opts.Reimport && opts.MigrateStorage != "" {
 		exitWithError("--reimport and --migrate-storage cannot be combined")
 	}
@@ -400,8 +419,19 @@ func main() {
 		}
 		schema := configschema.Generate(reflect.TypeOf(Config{}))
 		validateRuntime := func(next *Config) error { return validateRuntimeDependencies(ctx, next) }
+		var vault *recovery.Vault
+		if cfg.Recovery.Directory != "" {
+			vault, err = recovery.New(cfg.Recovery, management, manager.ArchiveInventory)
+			if err != nil {
+				log.WithError(err).Fatal("failed to initialize Recovery Vault")
+			}
+			if err := vault.RemoveAbandoned(); err != nil {
+				log.WithError(err).Warn("could not remove files an interrupted backup or rehearsal left in the Recovery Vault")
+			}
+		}
 		adminServer, err := admin.New(admin.Options{
 			Archive:     manager,
+			Recovery:    recoveryVaultOption(vault),
 			WorkContext: ctx,
 			Config:      cfg.Admin,
 			Runtime:     overrideRuntime{Runtime: adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler, sessions: manager, hostname: cfg.Server.Hostname}, reader: management},
