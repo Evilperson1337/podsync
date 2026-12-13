@@ -5,7 +5,7 @@ import { createStateView } from "./state-view.js";
 import { createFeeds } from "./feeds.js";
 import { createPlayback } from "./playback.js";
 import { ADMINISTRATOR, LISTENER } from "./routes.js";
-import { formatLength, formatSize, mountEpisode, paragraphs, sourceLink, unplayable } from "./episode.js";
+import { artifactText, formatLength, formatSize, mountEpisode, paragraphs, sourceLink, traceText, unplayable } from "./episode.js";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
@@ -62,16 +62,22 @@ const missing = { status: 404, ok: false, method: "GET", body: { error: { kind: 
 const broken = { status: 500, ok: false, method: "GET", body: { error: { kind: "internal", message: "The database is locked." }, correlation_id: "corr-42" } };
 
 const EPISODE_PATH = "/api/v1/feeds/news.daily/episodes/ep%201";
+const TRACE_PATH = `${EPISODE_PATH}/trace`;
 
 // setup mounts the page on a shell with the real player and playback, as app.js builds them.
 // answers maps an API path to its replies in order; the last reply repeats.
 function setup({ role = ADMINISTRATOR, feedId = "news.daily", episodeId = "ep 1", answers = {}, before } = {}) {
-  const queues = { "/api/v1/library": [library()], [EPISODE_PATH]: [ok(EP)], ...answers };
+  const queues = { "/api/v1/library": [library()], [EPISODE_PATH]: [ok(EP)], [TRACE_PATH]: [ok({ entries: [], truncated: false })], ...answers };
   const calls = [];
+  const posts = [];
+  const tracked = [];
   const api = {
-    request: async (path) => {
-      calls.push(path);
-      const queue = queues[path] ?? [{ status: 200, ok: true, body: {} }];
+    // A GET is keyed by its path, any other method by "METHOD path".
+    request: async (path, { method = "GET", body } = {}) => {
+      const key = method === "GET" ? path : `${method} ${path}`;
+      calls.push(key);
+      if (body !== undefined) posts.push({ key, body });
+      const queue = queues[key] ?? [{ status: 200, ok: true, body: {} }];
       return queue.length > 1 ? queue.shift() : queue[0];
     },
   };
@@ -87,7 +93,7 @@ function setup({ role = ADMINISTRATOR, feedId = "news.daily", episodeId = "ep 1"
   const view = mountEpisode({
     api,
     states,
-    operations: { onFinish: (fn) => (finish.add(fn), () => finish.delete(fn)) },
+    operations: { onFinish: (fn) => (finish.add(fn), () => finish.delete(fn)), track: (id, label) => tracked.push({ id, label }) },
     feeds: createFeeds({ api }),
     playback,
     role,
@@ -98,7 +104,7 @@ function setup({ role = ADMINISTRATOR, feedId = "news.daily", episodeId = "ep 1"
     visibility,
   });
   shell.stage.append(view.page);
-  return { shell, view, page: view.page, calls, navigated, finish, visibility, player, playback, audio: player.querySelector("audio") };
+  return { shell, view, page: view.page, calls, posts, tracked, navigated, finish, visibility, player, playback, audio: player.querySelector("audio") };
 }
 
 function fakeVisibility() {
@@ -176,7 +182,7 @@ test("loading shows a skeleton, then the episode from the encoded address", asyn
   assert.ok(page.querySelector(".ps-episode-body").hidden);
   assert.equal(page.querySelector("h1").textContent, "Episode details");
   await settle();
-  assert.deepEqual(calls.sort(), [EPISODE_PATH, "/api/v1/library"]);
+  assert.deepEqual(calls.sort(), [EPISODE_PATH, TRACE_PATH, "/api/v1/library"], "an administrator's page loads the trace too");
   assert.equal(page.querySelector(".ps-episode-status").children.length, 0);
   assert.equal(page.querySelector(".ps-episode-body").hidden, false);
 
@@ -450,4 +456,179 @@ test("unmount stops listening and drops late answers", async () => {
   assert.equal(visibility.listeners.size, 0);
   await playback.play({ feedId: "news.daily", episodeId: "ep 1", title: "x", subtitle: "y" });
   assert.equal(playButton(page).textContent, "Play", "the player is no longer followed");
+});
+
+// --- Administrators: the Decision Trace and recovery. ---
+
+const RECOVERY_PATH = `${EPISODE_PATH}/recovery-preview`;
+const JOBS_KEY = "POST /api/feeds/news.daily/signature-jobs";
+const TRACE = {
+  truncated: false,
+  entries: [
+    { at: "2026-11-27T10:00:00Z", kind: "run", event: "started", execution_id: "run-1" },
+    { at: "2026-11-27T10:00:01Z", kind: "decision", event: "download_failed", reason: "episode download failed", source: "error", execution_id: "run-1" },
+    { at: "2026-11-27T10:00:02Z", kind: "run", event: "failed", detail: "feed update failed", execution_id: "run-1" },
+    { at: "2026-11-27T11:00:00Z", kind: "review", event: "approved", field: "title", actor: "josh" },
+    { at: "2026-11-27T12:00:00Z", kind: "job", event: "done", job_kind: "reprocess" },
+  ],
+};
+const PLAN = {
+  feed_id: "news.daily",
+  episode_id: "ep 1",
+  title: "The weekly roundup",
+  current: { status: "error", reason_code: "download_failed", reason: "episode download failed", last_error: "HTTP Error 503", retry_count: 2 },
+  recovered: { status: "published", reason_code: "downloaded", reason: "episode media downloaded successfully", retry_count: 2 },
+  artifacts: [
+    { kind: "media", path: "news.daily/ep 1.mp3", change: "write" },
+    { kind: "feed_xml", path: "news.daily.xml", change: "rebuild" },
+  ],
+  warning: "No other episode changes.",
+  token: "token-1",
+};
+const traceSection = (page) => page.querySelector(".ps-episode-trace");
+const recoverySection = (page) => page.querySelector(".ps-episode-recovery");
+
+test("trace entries read as words, with the record's own text as detail", () => {
+  assert.deepEqual(traceText(TRACE.entries[0]), { title: "Run started", detail: "" });
+  assert.deepEqual(traceText(TRACE.entries[1]), { title: "Episode download failed", detail: "download_failed · decided by error" });
+  assert.deepEqual(traceText(TRACE.entries[2]), { title: "Run failed", detail: "feed update failed" });
+  assert.deepEqual(traceText(TRACE.entries[3]), { title: "Title approved", detail: "by josh" });
+  assert.deepEqual(traceText({ kind: "review", event: "proposed", field: "description", detail: "<b>new</b>" }), { title: "New description proposed for review", detail: "<b>new</b>" });
+  assert.deepEqual(traceText({ kind: "job", event: "failed", job_kind: "recover", detail: "recovery failed: 503" }), { title: "Recovery failed", detail: "recovery failed: 503" });
+  assert.equal(artifactText(PLAN.artifacts[1]), "Feed XML news.daily.xml: rebuilt; only this episode's entry changes");
+});
+
+test("an administrator sees the decision trace oldest first, drawn as text", async () => {
+  const hostile = { at: "2026-11-27T13:00:00Z", kind: "review", event: "proposed", field: "title", detail: "<img src=x onerror=alert(1)>" };
+  const { page, calls } = setup({ answers: { [TRACE_PATH]: [ok({ ...TRACE, entries: [...TRACE.entries, hostile] })] } });
+  await settle();
+  await settle();
+  assert.ok(calls.includes(TRACE_PATH));
+  const section = traceSection(page);
+  assert.equal(section.querySelector("h2").textContent, "Decision trace");
+  const items = [...section.querySelectorAll("li")];
+  assert.deepEqual(
+    items.map((li) => li.querySelector(".ps-episode-trace-title").textContent),
+    ["Run started", "Episode download failed", "Run failed", "Title approved", "Reprocess finished", "New title proposed for review"],
+  );
+  assert.equal(items[0].querySelector("time").getAttribute("datetime"), "2026-11-27T10:00:00Z");
+  assert.equal(section.querySelector("img"), null, "a proposed value stays text");
+  assert.equal(items[5].querySelector(".ps-episode-trace-detail").textContent, "<img src=x onerror=alert(1)>");
+  assert.ok([...section.querySelectorAll("p")].find((p) => p.textContent === "Older entries are not shown.").hidden, "nothing was left out");
+});
+
+test("an episode with no history shows the empty state in the trace, and a truncated one says so", async () => {
+  const { page } = setup({ answers: { [TRACE_PATH]: [ok({ entries: [], truncated: false })] } });
+  await settle();
+  await settle();
+  const section = traceSection(page);
+  assert.equal(section.querySelectorAll("li").length, 0);
+  assert.match(section.textContent, /No history for this episode/);
+
+  reset();
+  const long = setup({ answers: { [TRACE_PATH]: [ok({ ...TRACE, truncated: true })] } });
+  await settle();
+  await settle();
+  assert.match(traceSection(long.page).textContent, /Older entries are not shown\./);
+});
+
+test("a failed trace request shows the failure with Retry in the trace, and the page stays", async () => {
+  const { page, calls } = setup({ answers: { [TRACE_PATH]: [broken, ok(TRACE)] } });
+  await settle();
+  await settle();
+  const section = traceSection(page);
+  assert.match(section.textContent, /The database is locked\./);
+  assert.equal(page.querySelector(".ps-episode-body").hidden, false);
+  button(section, "Try again").click();
+  await settle();
+  assert.equal(calls.filter((c) => c === TRACE_PATH).length, 2);
+  assert.equal(section.querySelectorAll("li").length, TRACE.entries.length);
+});
+
+test("a listener sees no trace and no recovery, and asks for neither", async () => {
+  const { page, calls } = setup({ role: LISTENER, answers: { [EPISODE_PATH]: [ok({ ...FAILED, diagnostics: undefined })] } });
+  await settle();
+  await settle();
+  assert.equal(traceSection(page), null);
+  assert.equal(recoverySection(page), null);
+  assert.ok(!calls.includes(TRACE_PATH));
+});
+
+test("recovery is offered only for an episode whose download failed", async () => {
+  const done = setup({ answers: { [TRACE_PATH]: [ok(TRACE)] } });
+  await settle();
+  assert.equal(recoverySection(done.page).hidden, true);
+  reset();
+  const failed = setup({ answers: { [EPISODE_PATH]: [ok(FAILED)], [TRACE_PATH]: [ok(TRACE)] } });
+  await settle();
+  assert.equal(recoverySection(failed.page).hidden, false);
+});
+
+test("the recovery preview shows now and after, and the files, before anything is posted", async () => {
+  const { page, posts, tracked, calls } = setup({
+    answers: {
+      [EPISODE_PATH]: [ok(FAILED)],
+      [TRACE_PATH]: [ok(TRACE)],
+      [RECOVERY_PATH]: [ok(PLAN)],
+      [JOBS_KEY]: [{ status: 202, ok: true, method: "POST", body: { id: "job-9", operation_id: "op-9" } }],
+    },
+  });
+  await settle();
+  const section = recoverySection(page);
+  button(section, "Preview recovery").click();
+  await settle();
+  assert.ok(calls.includes(RECOVERY_PATH));
+  assert.equal(posts.length, 0, "the preview changes nothing");
+  const rows = [...section.querySelectorAll("tbody tr")].map((tr) => [...tr.children].map((cell) => cell.textContent.trim()));
+  assert.equal(rows[0][0], "State");
+  assert.equal(section.querySelectorAll("tbody tr")[0].querySelectorAll("ps-status-label")[1].status, "published");
+  assert.deepEqual(rows[1], ["Reason", "episode download failed", "episode media downloaded successfully"]);
+  assert.deepEqual(rows[2], ["Last error", "HTTP Error 503", "None"]);
+  assert.deepEqual(rows[3], ["Attempts", "2", "2"]);
+  assert.deepEqual([...section.querySelectorAll("li")].map((li) => li.textContent), [
+    "Media file news.daily/ep 1.mp3: written",
+    "Feed XML news.daily.xml: rebuilt; only this episode's entry changes",
+  ]);
+  assert.match(section.textContent, /No other episode changes\./);
+
+  button(section, "Recover episode").click();
+  await settle();
+  assert.deepEqual(posts, [{ key: JOBS_KEY, body: { kind: "recover", episode_id: "ep 1", preview_token: "token-1" } }]);
+  assert.deepEqual(tracked, [{ id: "op-9", label: "Recover The weekly roundup" }]);
+  assert.match(section.querySelector("[role=status]").textContent, /Recovery of The weekly roundup has started\./);
+});
+
+test("Cancel withdraws the recovery preview and posts nothing", async () => {
+  const { page, posts } = setup({ answers: { [EPISODE_PATH]: [ok(FAILED)], [TRACE_PATH]: [ok(TRACE)], [RECOVERY_PATH]: [ok(PLAN)] } });
+  await settle();
+  const section = recoverySection(page);
+  button(section, "Preview recovery").click();
+  await settle();
+  button(section, "Cancel").click();
+  assert.equal(section.querySelector("table"), null);
+  assert.equal(posts.length, 0);
+});
+
+test("a stale recovery preview is refused and says to preview again", async () => {
+  const conflict = { status: 409, ok: false, method: "POST", body: { error: { kind: "conflict", message: "changed" }, correlation_id: "c" } };
+  const { page, tracked } = setup({ answers: { [EPISODE_PATH]: [ok(FAILED)], [TRACE_PATH]: [ok(TRACE)], [RECOVERY_PATH]: [ok(PLAN)], [JOBS_KEY]: [conflict] } });
+  await settle();
+  const section = recoverySection(page);
+  button(section, "Preview recovery").click();
+  await settle();
+  button(section, "Recover episode").click();
+  await settle();
+  assert.equal(section.querySelector("table"), null, "the stale preview is withdrawn");
+  assert.match(section.querySelector("[role=status]").textContent, /changed since the preview\. Nothing was changed; preview the recovery again\./);
+  assert.deepEqual(tracked, []);
+});
+
+test("a refused recovery preview shows the server's reason in the section", async () => {
+  const refused = { status: 422, ok: false, method: "GET", body: { error: { kind: "invalid", message: "the feed's filters now exclude this episode" }, correlation_id: "c" } };
+  const { page } = setup({ answers: { [EPISODE_PATH]: [ok(FAILED)], [TRACE_PATH]: [ok(TRACE)], [RECOVERY_PATH]: [refused] } });
+  await settle();
+  const section = recoverySection(page);
+  button(section, "Preview recovery").click();
+  await settle();
+  assert.match(section.textContent, /the feed's filters now exclude this episode/);
 });

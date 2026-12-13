@@ -3,12 +3,16 @@
 // and, for administrators, what Podsync recorded while processing it.
 //
 // Data comes from feeds.js (GET /api/v1/library, for the feed's title and artwork) and
-// GET /api/v1/feeds/{id}/episodes/{episode}. Outcomes go through fromOutcome to the shared renderer
-// (docs/ui/states.md); this module draws no state itself. The page reloads when an operation this
-// browser follows ends and when the tab is shown again; it does not poll. See docs/ui/workspaces.md.
+// GET /api/v1/feeds/{id}/episodes/{episode}. Administrators also load the Decision Trace
+// (GET .../episodes/{episode}/trace) and, for a failed episode, can preview a recovery
+// (GET .../episodes/{episode}/recovery-preview) and start it (POST /api/feeds/{id}/signature-jobs,
+// kind "recover"). Outcomes go through fromOutcome to the shared renderer (docs/ui/states.md); this
+// module draws no state itself. The page reloads when an operation this browser follows ends and
+// when the tab is shown again; it does not poll. See docs/ui/workspaces.md.
 //
-// Administrator-only elements: the Diagnostics disclosure (diagnostics()). Everything else is for
-// every role, so the listener version can drop just that.
+// Administrator-only elements: the Diagnostics disclosure (diagnostics()), the Decision trace
+// section (trace) and the Recovery section (recovery). Everything else is for every role, so the
+// listener version can drop just those.
 import { h, uid, visuallyHidden } from "./components/base.js";
 import "./components/artwork-card.js";
 import "./components/status-label.js";
@@ -35,6 +39,18 @@ import { providerLabel } from "./library.js";
  * @property {EpisodeRef} [newer]
  * @property {EpisodeRef} [older]
  * @property {Record<string, any>} [diagnostics] administrators only
+ *
+ * @typedef {object} TraceEntry one point of the Decision Trace (docs/admin.md)
+ * @property {string} at
+ * @property {"run" | "decision" | "review" | "job"} kind
+ * @property {string} event
+ * @property {string} [reason]
+ * @property {string} [detail]
+ * @property {string} [source]
+ * @property {string} [execution_id]
+ * @property {string} [field]
+ * @property {string} [actor]
+ * @property {string} [job_kind]
  */
 
 // --- The model: pure functions of one loaded episode. ---
@@ -129,6 +145,47 @@ const time = (text, format = dateTime) => h("time", { datetime: text }, format.f
 const FORMATS = { audio: "Audio", video: "Video", custom: "Custom format" };
 const ACCESS = { public: "Public", premium: "Premium" };
 
+const RUN_EVENTS = { started: "Run started", succeeded: "Run succeeded", failed: "Run failed" };
+const REVIEW_EVENTS = { approved: "approved", rejected: "rejected", pending: "returned to pending" };
+const JOB_KINDS = { check: "Signature check", scan: "Signature scan", apply: "Signature rule applied", reprocess: "Reprocess", reprocess_feed: "Podcast reprocess", recover: "Recovery" };
+const JOB_STATES = { done: "finished", failed: "failed", canceled: "was canceled" };
+const capitalized = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * traceText puts one Decision Trace entry into words: a title, and the detail under it.
+ * Every value from the server is drawn as text.
+ * @param {TraceEntry} entry
+ * @returns {{title: string, detail: string}}
+ */
+export function traceText(entry) {
+  switch (entry.kind) {
+    case "run":
+      return { title: RUN_EVENTS[entry.event] ?? `Run ${entry.event}`, detail: entry.detail ?? "" };
+    case "decision":
+      return { title: entry.reason ? capitalized(entry.reason) : entry.event, detail: [entry.event, entry.source && `decided by ${entry.source}`].filter(Boolean).join(" · ") };
+    case "review": {
+      const field = entry.field ?? "value";
+      if (entry.event === "proposed") return { title: `New ${field} proposed for review`, detail: entry.detail ?? "" };
+      return { title: `${capitalized(field)} ${REVIEW_EVENTS[entry.event] ?? entry.event}`, detail: entry.actor ? `by ${entry.actor}` : "" };
+    }
+    case "job":
+      return { title: `${JOB_KINDS[entry.job_kind] ?? "Job"} ${JOB_STATES[entry.event] ?? entry.event}`, detail: entry.detail ?? "" };
+    default:
+      return { title: entry.event, detail: entry.detail ?? "" };
+  }
+}
+
+const ARTIFACTS = { media: "Media file", feed_xml: "Feed XML", audiobookshelf: "Audiobookshelf link" };
+const CHANGES = { write: "written", reuse: "reused; it is already in storage", rebuild: "rebuilt; only this episode's entry changes", link: "linked" };
+
+/**
+ * artifactText says what a recovery does to one file.
+ * @param {{kind: string, path: string, change: string}} artifact
+ */
+export function artifactText(artifact) {
+  return `${ARTIFACTS[artifact.kind] ?? artifact.kind} ${artifact.path}: ${CHANGES[artifact.change] ?? artifact.change}`;
+}
+
 // --- The view. ---
 
 /**
@@ -136,7 +193,7 @@ const ACCESS = { public: "Public", premium: "Premium" };
  * @param {object} ctx
  * @param {{request: Function}} ctx.api
  * @param {{render: Function, clear: Function, announce: Function}} ctx.states the shared renderer
- * @param {{onFinish: Function}} ctx.operations
+ * @param {{onFinish: Function, track?: Function}} ctx.operations
  * @param {{load: Function}} ctx.feeds
  * @param {{play: Function, pause: Function, resume: Function, current: object | null, playing: boolean, onChange: Function}} ctx.playback
  * @param {string} ctx.role
@@ -153,6 +210,9 @@ export function mountEpisode(ctx) {
   const admin = ctx.role === ADMINISTRATOR;
   const visibility = ctx.visibility ?? globalThis.document;
   const episodePath = `/api/v1/feeds/${encodeURIComponent(feedId)}/episodes/${encodeURIComponent(episodeId)}`;
+  const tracePath = `${episodePath}/trace`;
+  const recoveryPath = `${episodePath}/recovery-preview`;
+  const jobsPath = `/api/feeds/${encodeURIComponent(feedId)}/signature-jobs`;
 
   /** @type {{feed: Feed, episode: Episode, at: number} | null} */
   let data = null;
@@ -193,6 +253,32 @@ export function mountEpisode(ctx) {
   );
   const neighbours = h("nav", { class: "ps-episode-neighbours", "aria-label": "Other episodes" });
 
+  // Administrators only: the Decision Trace, and recovery for an episode whose download failed.
+  const traceId = uid("ps-episode-trace");
+  const traceHost = h("div", { class: "ps-episode-trace-host" });
+  const traceList = h("ol", { class: "ps-episode-trace-list" });
+  const traceNote = h("p", { class: "ps-muted", hidden: true }, "Older entries are not shown.");
+  const trace = h(
+    "section",
+    { class: "ps-episode-trace", "aria-labelledby": traceId },
+    h("p", { class: "ps-eyebrow" }, "Activity"),
+    h("h2", { id: traceId }, "Decision trace"),
+    traceHost,
+    traceNote,
+    traceList,
+  );
+  const recoveryId = uid("ps-episode-recovery");
+  const recoverButton = h("button", { type: "button", onclick: () => previewRecovery() }, "Preview recovery");
+  const recoveryHost = h("div", { class: "ps-episode-recovery-host" });
+  const recovery = h(
+    "section",
+    { class: "ps-episode-recovery", "aria-labelledby": recoveryId, hidden: true },
+    h("h2", { id: recoveryId }, "Recover this episode"),
+    h("p", {}, "Download this episode again now, as the next update would, without changing any other episode. Nothing changes until you confirm the preview."),
+    recoverButton,
+    recoveryHost,
+  );
+
   const sideId = uid("ps-episode-side");
   const facts = h("dl", { class: "ps-podcast-facts" });
   const diagnosticsHost = h("div", { class: "ps-episode-diagnostics-host" });
@@ -204,7 +290,7 @@ export function mountEpisode(ctx) {
     facts,
     diagnosticsHost,
   );
-  const body = h("div", { class: "ps-episode-body", hidden: true }, h("div", { class: "ps-episode-main" }, listen, notes, neighbours), side);
+  const body = h("div", { class: "ps-episode-body", hidden: true }, h("div", { class: "ps-episode-main" }, listen, notes, neighbours, admin ? recovery : null, admin ? trace : null), side);
 
   const page = h(
     "div",
@@ -316,6 +402,97 @@ export function mountEpisode(ctx) {
     drawFacts(feed, episode);
     drawPlay();
     diagnosticsHost.replaceChildren(...(admin && episode.diagnostics ? [diagnostics(episode)] : []));
+    if (admin) {
+      recovery.hidden = episode.status !== "error";
+      if (recovery.hidden) recoveryHost.replaceChildren();
+      loadTrace();
+    }
+  }
+
+  // --- Administrators: the Decision Trace and recovery. ---
+
+  async function loadTrace() {
+    const mine = generation;
+    if (!traceList.children.length) states.render(stateOf("loading", { label: "the decision trace" }), { host: traceHost });
+    const outcome = await api.request(tracePath);
+    if (!mounted || mine !== generation || outcome.status === 401) return;
+    let state = fromOutcome(outcome, { items: (body) => body?.entries ?? null });
+    if (state?.kind === "empty") {
+      state = stateOf("empty", { heading: "No history for this episode", message: "Podsync records each update and job that decides something about this episode. History is kept for the retention period, 90 days by default." });
+    }
+    traceNote.hidden = !(outcome.ok && outcome.body?.truncated);
+    if (state) {
+      traceList.replaceChildren();
+      return states.render(state, { host: traceHost, onAction: loadTrace });
+    }
+    traceHost.replaceChildren();
+    traceList.replaceChildren(
+      ...outcome.body.entries.map((entry) => {
+        const { title, detail } = traceText(entry);
+        return h(
+          "li",
+          { class: `ps-episode-trace-${entry.kind}` },
+          time(entry.at),
+          h("span", { class: "ps-episode-trace-title" }, title),
+          detail ? h("span", { class: "ps-episode-trace-detail" }, detail) : null,
+        );
+      }),
+    );
+  }
+
+  async function previewRecovery() {
+    recoverButton.disabled = true;
+    const outcome = await api.request(recoveryPath);
+    if (!mounted) return;
+    recoverButton.disabled = false;
+    if (outcome.status === 401) return;
+    if (!outcome.ok) return states.render(fromOutcome(outcome) ?? stateOf("failure", { message: "The recovery preview could not be loaded." }), { host: recoveryHost, onAction: previewRecovery });
+    const plan = outcome.body;
+    const row = (label, now, after) => h("tr", {}, h("th", { scope: "row" }, label), h("td", {}, now), h("td", {}, after));
+    const apply = h("button", { type: "button", class: "ps-primary", onclick: () => startRecovery(plan, apply) }, "Recover episode");
+    recoveryHost.replaceChildren(
+      h(
+        "section",
+        { class: "ps-episode-recovery-preview", "aria-label": "Recovery preview" },
+        h("h3", {}, "Recovery preview"),
+        h(
+          "table",
+          {},
+          h("caption", {}, `What changes for ${plan.title || plan.episode_id}`),
+          h("thead", {}, h("tr", {}, h("td", {}), h("th", { scope: "col" }, "Now"), h("th", { scope: "col" }, "After recovery"))),
+          h(
+            "tbody",
+            {},
+            row("State", h("ps-status-label", { status: plan.current.status }), h("ps-status-label", { status: plan.recovered.status })),
+            row("Reason", plan.current.reason || plan.current.reason_code || "None", plan.recovered.reason || plan.recovered.reason_code || "None"),
+            row("Last error", plan.current.last_error || "None", plan.recovered.last_error || "None"),
+            row("Attempts", String(plan.current.retry_count), String(plan.recovered.retry_count)),
+          ),
+        ),
+        h("p", {}, "Files:"),
+        h("ul", {}, (plan.artifacts ?? []).map((artifact) => h("li", {}, artifactText(artifact)))),
+        h("p", { class: "ps-muted" }, plan.warning ?? ""),
+        h("div", { class: "ps-podcast-actions" }, apply, h("button", { type: "button", onclick: () => recoveryHost.replaceChildren() }, "Cancel")),
+      ),
+    );
+  }
+
+  async function startRecovery(plan, button) {
+    button.disabled = true;
+    const outcome = await api.request(jobsPath, { method: "POST", body: { kind: "recover", episode_id: episodeId, preview_token: plan.token } });
+    if (!mounted) return;
+    button.disabled = false;
+    if (outcome.status === 401) return;
+    if (outcome.status === 409) {
+      const said = "This episode changed since the preview. Nothing was changed; preview the recovery again.";
+      recoveryHost.replaceChildren(h("p", { role: "status" }, said));
+      return states.announce(said);
+    }
+    if (!outcome.ok) return states.render(fromOutcome(outcome) ?? stateOf("failure", { message: "The recovery could not be started." }), { host: recoveryHost, onAction: previewRecovery });
+    const title = plan.title || plan.episode_id;
+    recoveryHost.replaceChildren(h("p", { role: "status" }, `Recovery of ${title} has started.`));
+    states.announce(`Recovery of ${title} has started.`);
+    if (outcome.body?.operation_id) ctx.operations.track(outcome.body.operation_id, `Recover ${title}`);
   }
 
   function neighbour(ref, label, before, after, side) {
