@@ -12,11 +12,49 @@ export function mountSignalDesk({ api, states }) {
   const notice = h("p", { role: "status" });
   const editor = h("section", { "aria-labelledby": "signal-rule-heading" });
   const rulesHost = h("section", { "aria-labelledby": "signal-rules-heading" });
+  const incidentsHost = h("section", { "aria-labelledby": "signal-incidents-heading" });
   const eventsHost = h("section", { "aria-labelledby": "signal-events-heading" });
   const webhooksHost = h("section", { "aria-labelledby": "signal-webhooks-heading" });
+  const confirm = h("ps-confirm");
   const page = h("div", { class: "ps-page" }, heading,
     h("p", {}, "Choose which events matter and where their webhooks go."),
-    status, notice, editor, rulesHost, webhooksHost, eventsHost);
+    status, notice, editor, rulesHost, incidentsHost, webhooksHost, eventsHost, confirm);
+
+  function drawIncidents(data) {
+    const incidents = data.incidents ?? [];
+    const seconds = data.incident_window_seconds ?? 3600;
+    const input = h("input", { type: "number", min: "1", max: "604800", step: "1", value: String(seconds) });
+    incidentsHost.replaceChildren(
+      h("h2", { id: "signal-incidents-heading" }, "Incidents"),
+      h("p", {}, "Repeated problems for the same feed and type stay together while they are within the grouping window. A successful update closes that feed's update failures."),
+      h("label", {}, "Grouping window in seconds", input),
+      h("button", { type: "button", onclick: async () => {
+        const value = Number(input.value);
+        if (!Number.isInteger(value) || value < 1 || value > 604800) { notice.textContent = "Choose 1 to 604800 seconds."; input.focus(); return; }
+        const outcome = await api.request(`${PATH}/incidents/settings`, { method: "PUT", body: { incident_window_seconds: value } });
+        if (!mounted) return;
+        if (!outcome.ok) { states.render(fromOutcome(outcome) ?? stateOf("failure", { message: "The incident window could not be saved." }), { host: status }); return; }
+        notice.textContent = "Incident window saved.";
+        states.announce("Incident window saved.");
+      } }, "Save window"),
+      incidents.length ? h("ul", {}, incidents.map((incident) => h("li", {},
+        `${incident.type} · ${incident.feed_id || "system"} · ${incident.event_count} events · ${incident.closed_at ? `closed (${incident.close_reason})` : "open"}`,
+        incident.closed_at ? null : h("button", { type: "button", onclick: async () => {
+          const accepted = await confirm.open({
+            title: `Close ${incident.type} incident?`,
+            message: "This incident is marked closed. A later problem opens a new incident.",
+            confirmLabel: "Close incident", cancelLabel: "Cancel",
+          });
+          if (!accepted || !mounted) return;
+          const outcome = await api.request(`${PATH}/incidents/${incident.id}/close`, { method: "POST", body: { confirmed: true } });
+          if (!mounted) return;
+          if (!outcome.ok) { states.render(fromOutcome(outcome) ?? stateOf("failure", { message: "The incident could not be closed." }), { host: status }); return; }
+          notice.textContent = "Incident closed.";
+          states.announce("Incident closed.");
+          load();
+        } }, `Close ${incident.type} incident for ${incident.feed_id || "system"}`)))) : h("p", {}, "No incidents yet."),
+    );
+  }
 
   function drawWebhooks(data) {
     const name = h("input", { id: "webhook-name", required: true, maxlength: "120" });
@@ -142,6 +180,7 @@ export function mountSignalDesk({ api, states }) {
     if (!signals.ok) { states.render(fromOutcome(signals) ?? stateOf("failure", { message: "Signal Desk could not be loaded." }), { host: status, onAction: () => load() }); return; }
     status.replaceChildren();
     draw(signals.body, library.ok ? library.body?.feeds ?? [] : []);
+    drawIncidents(signals.body);
     if (webhooks.ok) drawWebhooks(webhooks.body);
     else states.render(fromOutcome(webhooks) ?? stateOf("failure", { message: "Webhook delivery could not be loaded." }), { host: webhooksHost });
   }

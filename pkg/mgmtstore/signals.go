@@ -33,6 +33,10 @@ func (s *Store) EmitSignal(ctx context.Context, kind signal.Type, feedID string)
 		if _, err := tx.ExecContext(ctx, `INSERT INTO signal_events (id, type, severity, feed_id, occurred_at) VALUES (?, ?, ?, ?, ?)`, event.ID, event.Type, event.Severity, event.FeedID, event.OccurredAt); err != nil {
 			return err
 		}
+		incidentID, notify, err := recordIncident(ctx, tx, event)
+		if err != nil {
+			return err
+		}
 		rules, err := signalRules(ctx, tx)
 		if err != nil {
 			return err
@@ -51,10 +55,20 @@ func (s *Store) EmitSignal(ctx context.Context, kind signal.Type, feedID string)
 				return err
 			}
 		}
-		if matched {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO signal_event_targets (event_id, destination_id, url_ref)
-				SELECT ?, id, url_ref FROM webhook_destinations WHERE enabled = 1`, event.ID); err != nil {
+		if matched && notify {
+			inserted, err := tx.ExecContext(ctx, `INSERT INTO signal_event_targets (event_id, destination_id, url_ref)
+				SELECT ?, id, url_ref FROM webhook_destinations WHERE enabled = 1`, event.ID)
+			if err != nil {
 				return err
+			}
+			count, err := inserted.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if count > 0 && incidentID != 0 {
+				if _, err := tx.ExecContext(ctx, `UPDATE signal_incidents SET alerted_event_id = ? WHERE id = ? AND alerted_event_id = ''`, event.ID, incidentID); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

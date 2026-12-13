@@ -32,11 +32,11 @@ func (s *Server) registerWebhookRoutes(mux *routeMux) {
 	mux.HandleFunc("GET /api/v1/webhooks/attempts/{id}", s.handleWebhookAttempts)
 }
 
-func decodeWebhookJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+func decodeStrictJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(v); err != nil {
-		apierror.Write(w, r, apierror.Invalid("Invalid webhook request or unsupported field.", nil))
+		apierror.Write(w, r, apierror.Invalid("Invalid request or unsupported field.", nil))
 		return false
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
@@ -72,7 +72,7 @@ func (s *Server) handleWebhooks(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSaveWebhook(w http.ResponseWriter, r *http.Request) {
 	var destination mgmtstore.WebhookDestination
-	if !decodeWebhookJSON(w, r, &destination) {
+	if !decodeStrictJSON(w, r, &destination) {
 		return
 	}
 	if r.Method == http.MethodPut {
@@ -123,7 +123,7 @@ func (s *Server) handleWebhookSettings(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		MaxAttempts int `json:"max_attempts"`
 	}
-	if !decodeWebhookJSON(w, r, &input) {
+	if !decodeStrictJSON(w, r, &input) {
 		return
 	}
 	if input.MaxAttempts < 1 || input.MaxAttempts > 32 {

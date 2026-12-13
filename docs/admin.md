@@ -531,13 +531,15 @@ timeout = 30
 - A feed hook that names an entry missing from the list stops the configuration from loading, with the feed and hook in the error.
 - The editor at `/` is driven by the schema, which offers the list's names for `name`. It still shows a free-text command field for hooks; the server refuses anything typed there.
 
-## Signal Desk webhooks
+## Signal Desk alerts and incidents
 
 Signal Desk sends matching events to enabled webhook destinations. Create a rule for the event types, feed and minimum severity, then add a destination. Put the webhook URL in an environment variable or a file outside the management database and enter only `env:NAME` or `file:PATH` in Signal Desk. Literal URLs are refused. The resolved URL never appears in the management database or API. Allow its origin under deployment-owned `[outbound] allowed_origins`; private, loopback and link-local addresses also need an explicit `[outbound] private_cidrs` exception. The destination is checked again on every attempt. Redirects are not followed.
 
 Podsync sends a JSON event with `X-Podsync-Event-ID` set to the stable event ID. A 2xx response confirms delivery. Failures retry after 1, 2, 4, 8 and later growing minute gaps, up to eight attempts by default. Signal Desk's maximum-attempt setting is management-owned and accepts 1 to 32. Each attempt records its time, HTTP status or safe error code for 90 days. After a crash during a request, the attempt is marked `outcome_unknown` when the worker recovers, and the next request uses the same event ID; receivers should deduplicate by that ID. A disabled or removed destination stops queued work. Editing a destination does not redirect events already queued for its previous URL reference.
 
 Headless runs send due webhooks before exiting. A failed delivery is retried on a later headless run once its backoff period has elapsed.
+
+Signal Desk groups actionable events into incidents. `update_failed`, `feed_retired`, and `storage_nearly_full` open incidents; informational `update_succeeded` and `feed_restored` remain in event history without opening one. Events for the same feed and type join an open incident when they arrive no more than the grouping window after its previous event. The boundary is included. The default is one hour, and the window is a management setting from 1 second to 7 days. Every event is recorded, but a repeated problem sends no additional webhook after its incident has an alert target. If there was no matching rule or enabled destination at the first event, the first later event with a target sends once. A successful update closes every open `update_failed` incident for that feed, including older incidents outside the grouping window. An administrator can close an incident after confirming; a later problem starts a new one.
 
 ## API
 
@@ -556,10 +558,12 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `POST /api/v1/recovery/backups/{id}/rehearse` | Start a restore rehearsal of one backup. Returns `202` with an `operation_id`; if verification fails, the operation fails and its `error` says why. `404` for an unknown ID, `409` while another vault operation runs, `422` without an identity file, and `507` with `required_bytes` and `available_bytes` when free space is under twice the backup's size. |
 | `GET /api/v1/recovery/backups/{id}/restore-plan` | The restore's dry-run plan: `backup`, its latest passing `rehearsal`, the `effects` of a restore, `token`, and `confirm` (`restore <id>`). `422` when the backup has not passed a rehearsal or no identity file is configured, `404` for an unknown ID. |
 | `POST /api/v1/recovery/backups/{id}/restore` | Apply the backup with `{"token": ..., "confirm": "restore <id>"}`. Returns `202` with an `operation_id`. `422` without the token or the exact text, `409` when the plan changed or any operation is unfinished, `507` as for a rehearsal. While the database is swapped, every request gets `503` with `maintenance: true`. |
-| `GET /api/v1/signals` | Signal Desk catalogue, the 100 newest durable events, and rules. Each event has a stable ID, canonical severity and optional feed ID. Update success and failure are recorded after each completed update. |
+| `GET /api/v1/signals` | Signal Desk catalogue, the 100 newest durable events, rules, 100 newest incidents, and the incident window in seconds. Each event has a stable ID, canonical severity and optional feed ID. Update success and failure are recorded after each completed update. |
 | `POST /api/v1/signals/rules` | Create a rule with `name`, `types` (from the fixed catalogue), optional `feed_id`, `min_severity` (`info`, `warning`, or `critical`), and `enabled`. Expressions and unknown fields get `422`. |
 | `PUT /api/v1/signals/rules/{id}` | Replace a rule with the same fixed fields. Changes affect only later events; each event retains its original matched rule snapshots. |
 | `DELETE /api/v1/signals/rules/{id}` | Remove a rule from future matching. Past match snapshots remain. |
+| `PUT /api/v1/signals/incidents/settings` | Set `incident_window_seconds` from 1 to 604800. The default is 3600. |
+| `POST /api/v1/signals/incidents/{id}/close` | Close an incident with `{"confirmed":true}`. A missing confirmation gets `422`; an unknown incident gets `404`. |
 | `GET /api/v1/webhooks` | Configured destination references, the management-owned attempt limit and the 100 newest deliveries. Resolved URLs and response bodies are never returned. |
 | `POST /api/v1/webhooks`, `PUT /api/v1/webhooks/{id}` | Create or replace a destination with `name`, `url_ref` (`env:` or `file:` only), and `enabled`. Literal URLs and unknown fields get `422`. |
 | `DELETE /api/v1/webhooks/{id}` | Remove a destination and stop its queued deliveries. |

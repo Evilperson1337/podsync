@@ -19,6 +19,10 @@ type Signals interface {
 	ListSignalRules(context.Context) ([]signal.Rule, error)
 	SaveSignalRule(context.Context, signal.Rule) (signal.Rule, error)
 	DeleteSignalRule(context.Context, int64) error
+	ListIncidents(context.Context, int) ([]signal.Incident, error)
+	IncidentWindowSeconds(context.Context) (int, error)
+	SetIncidentWindowSeconds(context.Context, int) error
+	CloseIncident(context.Context, int64) (signal.Incident, error)
 }
 
 func (s *Server) registerSignalRoutes(mux *routeMux) {
@@ -26,6 +30,8 @@ func (s *Server) registerSignalRoutes(mux *routeMux) {
 	mux.HandleFunc("POST /api/v1/signals/rules", s.handleSaveSignalRule)
 	mux.HandleFunc("PUT /api/v1/signals/rules/{id}", s.handleSaveSignalRule)
 	mux.HandleFunc("DELETE /api/v1/signals/rules/{id}", s.handleDeleteSignalRule)
+	mux.HandleFunc("PUT /api/v1/signals/incidents/settings", s.handleIncidentSettings)
+	mux.HandleFunc("POST /api/v1/signals/incidents/{id}/close", s.handleCloseIncident)
 }
 
 func (s *Server) handleSignals(w http.ResponseWriter, r *http.Request) {
@@ -39,12 +45,71 @@ func (s *Server) handleSignals(w http.ResponseWriter, r *http.Request) {
 		apierror.Write(w, r, err)
 		return
 	}
+	incidents, err := s.opts.Signals.ListIncidents(r.Context(), 100)
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	windowSeconds, err := s.opts.Signals.IncidentWindowSeconds(r.Context())
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, struct {
-		Catalogue []signal.Definition `json:"catalogue"`
-		Events    []signal.Event      `json:"events"`
-		Rules     []signal.Rule       `json:"rules"`
-	}{signal.Catalogue(), events, rules})
+		Catalogue     []signal.Definition `json:"catalogue"`
+		Events        []signal.Event      `json:"events"`
+		Rules         []signal.Rule       `json:"rules"`
+		Incidents     []signal.Incident   `json:"incidents"`
+		WindowSeconds int                 `json:"incident_window_seconds"`
+	}{signal.Catalogue(), events, rules, incidents, windowSeconds})
+}
+
+func (s *Server) handleIncidentSettings(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		WindowSeconds int `json:"incident_window_seconds"`
+	}
+	if !decodeStrictJSON(w, r, &input) {
+		return
+	}
+	if input.WindowSeconds < 1 || input.WindowSeconds > 604800 {
+		apierror.Write(w, r, apierror.Invalid("Incident window must be from 1 second to 7 days.", nil))
+		return
+	}
+	if err := s.opts.Signals.SetIncidentWindowSeconds(r.Context(), input.WindowSeconds); err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleCloseIncident(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		apierror.Write(w, r, apierror.Invalid("Invalid incident ID.", nil))
+		return
+	}
+	var input struct {
+		Confirmed bool `json:"confirmed"`
+	}
+	if !decodeStrictJSON(w, r, &input) {
+		return
+	}
+	if !input.Confirmed {
+		apierror.Write(w, r, apierror.Invalid("Confirm before closing the incident.", nil))
+		return
+	}
+	incident, err := s.opts.Signals.CloseIncident(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindNotFound, Message: "Incident not found."})
+		return
+	}
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, incident)
 }
 
 func (s *Server) handleSaveSignalRule(w http.ResponseWriter, r *http.Request) {

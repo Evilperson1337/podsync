@@ -84,3 +84,32 @@ test("webhook form sends only an external URL reference", async () => {
   assert.doesNotMatch(view.page.textContent, /token=secret/);
   view.unmount();
 });
+
+test("incident window and confirmed close use the server API", async () => {
+  const sent = [];
+  const api = { request: async (path, options = {}) => {
+    if (options.method) { sent.push({ path, body: options.body }); return { ok: true, status: 200, body: {} }; }
+    if (path === "/api/v1/library") return { ok: true, body: { feeds: [] } };
+    if (path === "/api/v1/webhooks") return { ok: true, body: { destinations: [], deliveries: [], max_attempts: 8 } };
+    return { ok: true, body: {
+      catalogue: [], rules: [], events: [], incident_window_seconds: 3600,
+      incidents: [{ id: 9, feed_id: "one", type: "update_failed", event_count: 5, closed_at: "" }],
+    } };
+  } };
+  const shell = mount("ps-app-shell");
+  const states = createStateView({ shell, location: { pathname: "/app/signals", search: "" } });
+  const view = mountSignalDesk({ api, states });
+  shell.stage.append(view.page);
+  await settle();
+  assert.match(view.page.textContent, /5 events · open/);
+  const input = view.page.querySelector("#signal-incidents-heading").parentNode.querySelector('input[type="number"]');
+  input.value = "600";
+  [...view.page.querySelectorAll("button")].find((node) => node.textContent === "Save window").click();
+  await settle();
+  assert.deepEqual(sent[0], { path: "/api/v1/signals/incidents/settings", body: { incident_window_seconds: 600 } });
+  view.page.querySelector("ps-confirm").open = async () => true;
+  [...view.page.querySelectorAll("button")].find((node) => node.textContent === "Close update_failed incident for one").click();
+  await settle();
+  assert.deepEqual(sent[1], { path: "/api/v1/signals/incidents/9/close", body: { confirmed: true } });
+  view.unmount();
+});
