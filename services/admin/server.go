@@ -32,6 +32,8 @@ var uiFiles embed.FS
 
 // Options configures the admin server.
 type Options struct {
+	// Ledger inventories episodes and applies their administrator choices.
+	Ledger     EpisodeLedger
 	Config     Config
 	Runtime    Runtime
 	DB         db.Storage
@@ -120,6 +122,9 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("GET /api/feeds/{id}/episodes", srv.handleEpisodes)
 	mux.HandleFunc("GET /api/v1/feeds/{id}/episodes/{episode}", srv.handleEpisode)
 	mux.HandleFunc("GET /api/v1/library", srv.handleLibrary)
+	if opts.Ledger != nil {
+		srv.registerLedgerRoutes(mux)
+	}
 	mux.HandleFunc("GET /api/v1/feeds/{id}/artwork", srv.handleArtwork)
 	if opts.Reviews != nil {
 		srv.registerMetadataReviewRoutes(mux)

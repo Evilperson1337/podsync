@@ -79,6 +79,20 @@ export const ROUTES = [
     nav: { label: "Metadata Review", group: "Manage" },
   },
   {
+    name: "ledger",
+    pattern: "/app/ledger",
+    title: "Episode Ledger",
+    roles: ADMINISTRATORS,
+    nav: { label: "Episode Ledger", group: "Manage" },
+  },
+  {
+    name: "ledger-feed",
+    pattern: "/app/ledger/:feedId",
+    title: "Episode Ledger",
+    roles: ADMINISTRATORS,
+    parent: "ledger",
+  },
+  {
     name: "metadata-review-feed",
     pattern: "/app/metadata-review/:feedId",
     title: "Metadata Review Studio",

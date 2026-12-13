@@ -87,6 +87,13 @@ Each row links a settled decision to the tests that check it. Existing test name
 | Updating a feed from its profile is explicit, with a preview, and a stale preview is refused (`0016`) | `TestProfileCopyRefusesAStalePreview`, `a stale preview is refused and says to preview again; nothing is reloaded` (`services/webui/feed-config_test.js`) | exists | P5-5c (done) |
 | Profiles are administrator-only (`0016`, `0013`) | `TestProfilesAreForAdministratorsOnly`, `TestEveryAdminRouteIsAuthorized` | exists | P5-5c (done) |
 
+## 0017: phase 6 decisions
+
+| Decision (source) | Tests | Status | Owner ticket |
+|---|---|---|---|
+| Protected episodes survive cleanup; unprotect restores normal cleanup | `TestProtectedEpisodeSurvivesCleanupUntilUnprotected`, `TestCleanupDoesNotRemoveMediaWhenProtectionCannotBeRead` | exists | P6-2 (done) |
+| Unpublish is reversible and retains episode history | `TestUnpublishSurvivesSyncAndCleanupAndUndoRetainsHistory`, `TestEpisodePolicyAndHistoryPersistTogether` | exists | P6-2 (done) |
+
 ## Conflicts to resolve
 
 - **Resolved in P4-7:** `TestConfigReloaderAppliesFeedsAndTokens` and `TestWatchConfigFile` expected file edits to feed configuration to take effect. They are replaced by `TestConfigReloaderAppliesStoreFeedsAndFileTokens`, `TestWatchConfigFileReloadsDeploymentSettings` and `TestWatchConfigFileSettles`.

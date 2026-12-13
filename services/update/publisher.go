@@ -13,6 +13,7 @@ import (
 	"github.com/mxpv/podsync/pkg/db"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/fs"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/pkg/override"
 )
@@ -28,6 +29,7 @@ type PublicationService struct {
 	feeds     map[string]*feed.Config
 	hostname  string
 	overrides override.Reader
+	policies  EpisodePolicies
 }
 
 // SetFeeds replaces the feeds included in OPML, e.g. after a configuration reload.
@@ -72,6 +74,20 @@ func (p *PublicationService) publishFeedXML(ctx context.Context, feedConfig *fee
 	if err != nil {
 		return err
 	}
+	var policies map[string]mgmtstore.EpisodePolicy
+	if p.policies != nil {
+		policies, err = p.policies.EpisodePolicies(ctx, feedConfig.ID)
+		if err != nil {
+			return err
+		}
+		visible := make([]*model.Episode, 0, len(f.Episodes))
+		for _, episode := range f.Episodes {
+			if !policies[episode.ID].Unpublished {
+				visible = append(visible, episode)
+			}
+		}
+		f.Episodes = visible
+	}
 	if p.overrides != nil {
 		items, err := p.overrides.ListOverrides(ctx, feedConfig.ID)
 		if err != nil {
@@ -112,6 +128,9 @@ func (p *PublicationService) publishFeedXML(ctx context.Context, feedConfig *fee
 	}
 
 	if err := p.db.WalkEpisodes(ctx, feedConfig.ID, func(episode *model.Episode) error {
+		if policies[episode.ID].Unpublished {
+			return nil
+		}
 		if episodeID != "" && episode.ID != episodeID {
 			return nil
 		}

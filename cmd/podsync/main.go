@@ -257,6 +257,7 @@ func main() {
 	manager.SetReviewStore(management)
 	manager.SetHistoryStore(management)
 	manager.SetFinishedJobStore(management)
+	manager.SetEpisodePolicies(management)
 	if err := management.PruneHistory(ctx); err != nil {
 		log.WithError(err).Error("history retention failed at startup")
 	}
@@ -400,6 +401,7 @@ func main() {
 			History:           management,
 			MetadataPublisher: manager,
 			Profiles:          management,
+			Ledger:            manager,
 		})
 		if err != nil {
 			log.WithError(err).Fatal("failed to create admin interface")

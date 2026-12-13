@@ -47,6 +47,7 @@ func fullServer(t *testing.T, signatures SignatureJobs) (*Server, func(authz.Rol
 		HistoryRetention: store,
 		History:          store,
 		Profiles:         store,
+		Ledger:           &fakeLedger{},
 		DebugEndpoints:   true,
 	})
 	require.NoError(t, err)

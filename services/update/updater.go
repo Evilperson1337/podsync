@@ -78,6 +78,7 @@ type Manager struct {
 	reviews          ReviewStore
 	history          HistoryStore
 	finishedJobs     FinishedJobStore
+	policies         EpisodePolicies
 	abs              *audiobookshelf.Exporter
 }
 
@@ -1055,6 +1056,10 @@ func (u *Manager) cleanup(ctx context.Context, feedConfig *feed.Config) error {
 		logger.Info("nothing to clean")
 		return nil
 	}
+	policies, err := u.retainedEpisodePolicies(ctx, feedID)
+	if err != nil {
+		return err
+	}
 
 	logger.WithField("count", count).Info("running cleaner")
 	if err := u.db.WalkEpisodes(ctx, feedConfig.ID, func(episode *model.Episode) error {
@@ -1075,6 +1080,9 @@ func (u *Manager) cleanup(ctx context.Context, feedConfig *feed.Config) error {
 	})
 
 	for _, episode := range list[count:] {
+		if policy := policies[episode.ID]; policy.Protected || policy.Unpublished {
+			continue
+		}
 		logger.WithField("episode_id", episode.ID).Infof("deleting %q", episode.Title)
 
 		var (

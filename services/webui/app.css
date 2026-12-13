@@ -409,3 +409,15 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
   .ps-page.ps-account h1 { font-size: 36px; }
   .ps-account-fact { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
 }
+.ps-ledger-filters { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; margin: 1.5rem 0; }
+.ps-ledger > [role="status"]:empty, .ps-ledger-confirm:empty { display: none; }
+.ps-ledger-filters label { display: grid; gap: .4rem; }
+.ps-ledger-filters input, .ps-ledger-filters select { max-width: 100%; min-width: 0; }
+.ps-ledger-list { padding: 0; list-style: none; }
+.ps-ledger-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, .4fr) minmax(12rem, .4fr); gap: 1rem; padding: 1.25rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.ps-ledger-row a { color: var(--accent); }
+.ps-ledger-status, .ps-ledger-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-content: start; }
+.ps-ledger-status { flex-direction: column; align-items: start; }
+.ps-ledger-confirm section { padding: 1rem; border: 1px solid var(--accent); margin: 1rem 0; overflow-wrap: anywhere; }
+.ps-ledger-confirm button { margin: .5rem .5rem 0 0; }
+@media (max-width: 767px) { .ps-ledger-row { grid-template-columns: minmax(0, 1fr); } .ps-ledger-filters { align-items: stretch; flex-direction: column; } }
