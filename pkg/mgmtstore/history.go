@@ -142,5 +142,8 @@ func (s *Store) PruneHistory(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM publication_snapshots WHERE created_at < ?`, cutoff); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM engine_history WHERE recorded_at < ?`, cutoff); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
