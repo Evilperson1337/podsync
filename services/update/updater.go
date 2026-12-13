@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1042,47 +1041,13 @@ func (u *Manager) cleanup(ctx context.Context, feedConfig *feed.Config) error {
 	var (
 		feedID = feedConfig.ID
 		logger = log.WithField("feed_id", feedID)
-		list   []*model.Episode
 		result *multierror.Error
 	)
-
-	if feedConfig.Clean == nil {
-		logger.Debug("no cleanup policy configured")
-		return nil
-	}
-
-	count := feedConfig.Clean.KeepLast
-	if count < 1 {
-		logger.Info("nothing to clean")
-		return nil
-	}
-	policies, err := u.retainedEpisodePolicies(ctx, feedID)
+	list, err := u.cleanupCandidates(ctx, feedConfig)
 	if err != nil {
 		return err
 	}
-
-	logger.WithField("count", count).Info("running cleaner")
-	if err := u.db.WalkEpisodes(ctx, feedConfig.ID, func(episode *model.Episode) error {
-		if model.IsEpisodePublishable(episode.Status) {
-			list = append(list, episode)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-
-	if count > len(list) {
-		return nil
-	}
-
-	sort.Slice(list, func(i, j int) bool {
-		return list[i].PubDate.After(list[j].PubDate)
-	})
-
-	for _, episode := range list[count:] {
-		if policy := policies[episode.ID]; policy.Protected || policy.Unpublished {
-			continue
-		}
+	for _, episode := range list {
 		logger.WithField("episode_id", episode.ID).Infof("deleting %q", episode.Title)
 
 		var (

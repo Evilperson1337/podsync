@@ -432,3 +432,10 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-publication-content, .ps-publication-compare > section { min-width: 0; overflow-wrap: anywhere; }
 .ps-publication a { color: var(--accent); }
 @media (max-width: 767px) { .ps-publication-compare { grid-template-columns: minmax(0, 1fr); } .ps-publication-controls { flex-direction: column; } }
+.ps-media-archive { min-width: 0; }
+.ps-media-archive label { display: grid; gap: .5rem; max-width: 35rem; }
+.ps-media-archive select, .ps-media-archive input { min-width: 0; max-width: 100%; }
+.ps-archive-objects { list-style: none; padding: 0; }
+.ps-archive-objects li { display: grid; gap: .5rem; padding: 1rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.ps-media-archive code, .ps-media-archive pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ps-media-archive > button { justify-self: start; }

@@ -1,0 +1,92 @@
+import { h } from "./components/base.js";
+import { fromOutcome, stateOf } from "./states.js";
+
+export function mountMediaArchive({ api, states, feeds, operations, search = "", replace }) {
+  const query = new URLSearchParams(search);
+  let filter = query.get("q") || "";
+  let feedId = query.get("feed") || "";
+  let inventory = null;
+  let limit = 50;
+  let mounted = true;
+  let generation = 0;
+  let previewGeneration = 0;
+  const heading = h("h1", { tabindex: "-1" }, "Media Archive");
+  const notice = h("div", { role: "status" });
+  const objectsHost = h("div", {});
+  const previewHost = h("div", {});
+  const feedHost = h("div", {});
+  const scan = h("button", { type: "button", class: "ps-primary", onclick: scanStorage }, "Scan checksums");
+  const searchInput = h("input", { type: "search", value: filter, "aria-label": "Search storage objects", oninput: (event) => { filter = event.target.value; limit = 50; keepQuery(); drawInventory(); } });
+  const page = h("div", { class: "ps-page ps-media-archive" }, heading,
+    h("p", { class: "ps-muted" }, "Read the storage inventory and its SHA-256 checksums. A scan reads every object and may take time; it changes no media."), scan, notice,
+    h("label", {}, "Search storage objects", searchInput), objectsHost,
+    h("section", {}, h("h2", {}, "Cleanup preview"), feedHost, previewHost),
+    h("section", {}, h("h2", {}, "Move local storage to S3"), h("p", {}, "Stop Podsync and prepare a copy of its configuration with the destination S3 storage section and serve = podsync. The offline command copies, verifies and switches storage last. It keeps all source files."),
+      h("pre", {}, "podsync --config config.toml --migrate-storage destination.toml\npodsync --config config.toml --migrate-storage destination.toml --apply"),
+      h("p", { class: "ps-muted" }, "Repeat the same command to resume after an interruption. This flow keeps all source files; source deletion is not available here.")));
+
+  function keepQuery() {
+    const next = new URLSearchParams();
+    if (filter) next.set("q", filter);
+    if (feedId) next.set("feed", feedId);
+    replace?.(next.size ? `?${next}` : "");
+  }
+
+  function showFailure(outcome, host, retry) {
+    states.render(fromOutcome(outcome) ?? stateOf("failure", { message: "The archive request could not be completed." }), { host, onAction: retry });
+  }
+
+  function drawInventory() {
+    if (!inventory?.scanned_at) {
+      objectsHost.replaceChildren();
+      return states.render(stateOf("empty", { heading: "No completed inventory", message: "Scan storage to read object checksums. The scan cache is cleared on server restart." }), { host: objectsHost });
+    }
+    const items = (inventory.objects ?? []).filter((item) => item.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
+    const rows = items.slice(0, limit).map((item) => h("li", {}, h("strong", {}, item.name), h("span", { class: "ps-muted" }, `${item.size} bytes`), h("code", {}, item.sha256)));
+    objectsHost.replaceChildren(h("p", { class: "ps-muted" }, `Inventory as of ${new Date(inventory.scanned_at).toLocaleString()} · ${inventory.objects.length} objects · ${inventory.bytes} bytes. Files may have changed since this scan.`),
+      items.length ? h("ul", { class: "ps-archive-objects", "aria-label": "Storage inventory" }, rows) : h("p", {}, "No matching objects."),
+      ...(items.length > limit ? [h("button", { type: "button", onclick: () => { limit += 50; drawInventory(); } }, "Show more")] : []));
+  }
+
+  async function scanStorage() {
+    scan.disabled = true;
+    const outcome = await api.request("/api/v1/media-archive/scan", { method: "POST" });
+    if (!mounted) return;
+    scan.disabled = false;
+    if (!outcome.ok) return showFailure(outcome, notice, scanStorage);
+    notice.replaceChildren(h("p", {}, "Storage scan accepted. The previous inventory stays until this scan completes."));
+    if (outcome.body?.operation_id) operations.track(outcome.body.operation_id, "Scan storage checksums");
+  }
+
+  async function previewCleanup() {
+    const mine = ++previewGeneration;
+    if (!feedId) { previewHost.replaceChildren(); return; }
+    states.render(stateOf("loading"), { host: previewHost });
+    const outcome = await api.request(`/api/v1/feeds/${encodeURIComponent(feedId)}/archive/cleanup-preview`);
+    if (!mounted || mine !== previewGeneration) return;
+    if (!outcome.ok) return showFailure(outcome, previewHost, previewCleanup);
+    const plan = outcome.body;
+    previewHost.replaceChildren(h("p", {}, `${plan.candidates.length} candidates · ${plan.bytes} bytes of media`),
+      h("p", { class: "ps-muted" }, plan.warning),
+      h("ul", { class: "ps-archive-objects" }, plan.candidates.map((item) => h("li", {}, h("strong", {}, item.title || item.episode_id), h("span", {}, item.name), h("span", {}, item.missing ? "Already missing" : `${item.size} bytes`), item.sha256 ? h("code", {}, item.sha256) : null))));
+  }
+
+  async function load() {
+    const mine = ++generation;
+    const [snapshot, library] = await Promise.all([api.request("/api/v1/media-archive"), feeds.load()]);
+    if (!mounted || mine !== generation) return;
+    if (!snapshot.ok || !library.ok) return showFailure(!snapshot.ok ? snapshot : library, notice, load);
+    inventory = snapshot.body;
+    drawInventory();
+    const select = h("select", { "aria-label": "Preview cleanup for podcast", onchange: (event) => { feedId = event.target.value; keepQuery(); previewCleanup(); } },
+      h("option", { value: "", selected: !feedId }, "Choose a podcast"),
+      (library.body?.feeds ?? []).map((feed) => h("option", { value: feed.id, selected: feed.id === feedId }, feed.title || feed.id)));
+    feedHost.replaceChildren(h("label", {}, "Preview cleanup for podcast", select));
+    if (feedId) previewCleanup();
+  }
+
+  const stop = operations.onFinish(load);
+  states.render(stateOf("loading"), { host: objectsHost });
+  load();
+  return { title: "Media Archive", heading, page, unmount() { mounted = false; generation++; previewGeneration++; stop(); } };
+}

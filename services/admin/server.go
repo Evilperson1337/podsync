@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"sync"
 
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
@@ -32,6 +33,8 @@ var uiFiles embed.FS
 
 // Options configures the admin server.
 type Options struct {
+	Archive              MediaArchive
+	WorkContext          context.Context
 	Publications         PublicationArchive
 	PublicationRebuilder PublicationRebuilder
 	PublicationProber    PublicationProber
@@ -83,13 +86,15 @@ type Options struct {
 // Server is the admin HTTP server.
 type Server struct {
 	http.Server
-	opts    Options
-	auth    *authenticator
-	static  http.Handler // the embedded UI files
-	routes  []string     // every pattern the admin router serves, each behind authorize
-	skip    SkipPreviews
-	learner ClipLearner
-	audio   AudioPreviews
+	opts            Options
+	archiveMu       sync.Mutex
+	archiveSnapshot ArchiveInventory
+	auth            *authenticator
+	static          http.Handler // the embedded UI files
+	routes          []string     // every pattern the admin router serves, each behind authorize
+	skip            SkipPreviews
+	learner         ClipLearner
+	audio           AudioPreviews
 	// ops holds the operations this server's 202 responses and the schedule started. In memory: a
 	// restart forgets them.
 	ops *operation.Registry
@@ -125,6 +130,9 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("GET /api/feeds/{id}/episodes", srv.handleEpisodes)
 	mux.HandleFunc("GET /api/v1/feeds/{id}/episodes/{episode}", srv.handleEpisode)
 	mux.HandleFunc("GET /api/v1/library", srv.handleLibrary)
+	if opts.Archive != nil {
+		srv.registerArchiveRoutes(mux)
+	}
 	if opts.Publications != nil {
 		srv.registerPublicationRoutes(mux)
 	}

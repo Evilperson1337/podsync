@@ -4,7 +4,7 @@ Implementation tickets follow the work packages in `docs/wayfinder/PLAN.md`. P4-
 
 Each ticket lists its source section, the decisions it depends on, and its acceptance criteria. Decisions are in `docs/wayfinder/tickets/`.
 
-Phase 5 is closed: P5-1 through P5-6 and the P5-5a to P5-5c sub-tickets are merged. Phase 6 has P6-1 (page-size exclusion reason), P6-2 (episode ledger) and P6-3 (Publication Inspector) closed. P6-4, the Media Archive, is next.
+Phase 5 is closed: P5-1 through P5-6 and the P5-5a to P5-5c sub-tickets are merged. Phase 6 has P6-1 through P6-4 closed. P6-5, the Recovery Vault, is next. P6-4 exposes cleanup previews; manual cleanup execution and source deletion remain gated on P6-7.
 
 ## Standard checks
 

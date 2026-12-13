@@ -1,0 +1,100 @@
+package admin
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/pkg/errors"
+	log "github.com/sirupsen/logrus"
+
+	"github.com/mxpv/podsync/pkg/apierror"
+	"github.com/mxpv/podsync/pkg/archive"
+	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/pkg/operation"
+	"github.com/mxpv/podsync/services/update"
+)
+
+type MediaArchive interface {
+	ArchiveInventory(context.Context, func(int, int)) ([]archive.Object, error)
+	ArchiveCleanupPreview(context.Context, string) (update.CleanupPreview, error)
+}
+
+// ArchiveInventory is the last completed checksum scan in this process. A restart loses the cache.
+type ArchiveInventory struct {
+	Objects   []archive.Object `json:"objects"`
+	ScannedAt *time.Time       `json:"scanned_at,omitempty"`
+	Bytes     int64            `json:"bytes"`
+}
+
+func (s *Server) registerArchiveRoutes(mux *routeMux) {
+	mux.HandleFunc("GET /api/v1/media-archive", s.handleArchiveInventory)
+	mux.HandleFunc("POST /api/v1/media-archive/scan", s.handleArchiveScan)
+	mux.HandleFunc("GET /api/v1/feeds/{id}/archive/cleanup-preview", s.handleArchiveCleanupPreview)
+}
+
+func (s *Server) handleArchiveInventory(w http.ResponseWriter, r *http.Request) {
+	s.archiveMu.Lock()
+	snapshot := s.archiveSnapshot
+	s.archiveMu.Unlock()
+	if snapshot.Objects == nil {
+		snapshot.Objects = []archive.Object{}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, snapshot)
+}
+
+func (s *Server) handleArchiveScan(w http.ResponseWriter, r *http.Request) {
+	op, started := s.ops.Join("media-archive-scan", operation.Spec{Kind: operation.Kind("archive-inventory"), Label: "Scan storage checksums", Owner: UserFromContext(r.Context())})
+	if started {
+		go func() {
+			base := s.opts.WorkContext
+			if base == nil {
+				base = context.Background()
+			}
+			ctx, cancel := context.WithTimeout(base, 2*time.Hour)
+			defer cancel()
+			logTransition(op.ID, s.ops.Running(op.ID))
+			objects, err := s.opts.Archive.ArchiveInventory(ctx, func(done, total int) {
+				if total > 0 {
+					logTransition(op.ID, s.ops.Progress(op.ID, float64(done)/float64(total)))
+				}
+			})
+			if err != nil {
+				log.WithError(err).Error("archive inventory failed")
+				logTransition(op.ID, s.ops.Fail(op.ID, "The storage scan failed. The previous inventory is unchanged; check the server log."))
+				return
+			}
+			now := time.Now().UTC()
+			snapshot := ArchiveInventory{Objects: objects, ScannedAt: &now}
+			for _, item := range objects {
+				snapshot.Bytes += item.Size
+			}
+			s.archiveMu.Lock()
+			s.archiveSnapshot = snapshot
+			s.archiveMu.Unlock()
+			logTransition(op.ID, s.ops.Succeed(op.ID))
+		}()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	writeJSON(w, map[string]string{"operation_id": op.ID})
+}
+
+func (s *Server) handleArchiveCleanupPreview(w http.ResponseWriter, r *http.Request) {
+	plan, err := s.opts.Archive.ArchiveCleanupPreview(r.Context(), r.PathValue("id"))
+	if err != nil {
+		var request *update.AudioRequestError
+		switch {
+		case errors.Is(err, model.ErrNotFound):
+			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindNotFound, Message: "Feed not found."})
+		case errors.As(err, &request):
+			apierror.Write(w, r, apierror.Invalid(request.Message, nil))
+		default:
+			apierror.Write(w, r, err)
+		}
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, plan)
+}

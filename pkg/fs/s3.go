@@ -34,7 +34,8 @@ type S3Config struct {
 	// Prefix is a prefix (subfolder) to use to build key names
 	Prefix string `toml:"prefix" doc:"Optional key prefix inside the bucket. You may need to add it to server.hostname too."`
 	// Serve is who serves the bucket's files to podcast apps.
-	Serve string `toml:"serve" enum:"bucket,podsync" doc:"Who serves feeds and episodes: \"bucket\" (default), where server.hostname points at a public bucket or CDN, or \"podsync\", where Podsync serves feeds and redirects episode downloads to short-lived signed URLs, so the bucket can stay private."`
+	Serve          string `toml:"serve" enum:"bucket,podsync" doc:"Who serves feeds and episodes: \"bucket\" (default), where server.hostname points at a public bucket or CDN, or \"podsync\", where Podsync serves feeds and redirects episode downloads to short-lived signed URLs, so the bucket can stay private."`
+	ForcePathStyle bool   `toml:"force_path_style" doc:"Use endpoint/bucket/key addressing instead of bucket.endpoint/key. Enable for S3-compatible endpoints that require path-style URLs."`
 }
 
 const (
@@ -67,6 +68,7 @@ func NewS3(c S3Config) (*S3, error) {
 	cfg := aws.NewConfig().
 		WithEndpoint(c.EndpointURL).
 		WithRegion(c.Region).
+		WithS3ForcePathStyle(c.ForcePathStyle).
 		WithLogger(s3logger{}).
 		WithLogLevel(aws.LogDebug)
 	sess, err := session.NewSessionWithOptions(session.Options{Config: *cfg})

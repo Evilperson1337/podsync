@@ -86,6 +86,13 @@ export const ROUTES = [
     nav: { label: "Episode Ledger", group: "Manage" },
   },
   {
+    name: "media-archive",
+    pattern: "/app/media-archive",
+    title: "Media Archive",
+    roles: ADMINISTRATORS,
+    nav: { label: "Media Archive", group: "Manage" },
+  },
+  {
     name: "publication-inspector",
     pattern: "/app/publication-inspector",
     title: "Publication Inspector",

@@ -26,7 +26,8 @@
         "Region": "",
         "EndpointURL": "",
         "Prefix": "",
-        "Serve": ""
+        "Serve": "",
+        "ForcePathStyle": false
       }
     },
     "Log": {

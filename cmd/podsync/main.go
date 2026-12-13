@@ -52,10 +52,11 @@ type Opts struct {
 	CheckConfig bool   `long:"check-config" description:"Validate the configuration file and exit"`
 	Init        bool   `long:"init" description:"Write a starter configuration file to the --config path and exit"`
 	// NoConfigWatch disables reloading when the configuration file changes (SIGHUP still reloads).
-	NoConfigWatch bool `long:"no-config-watch" env:"PODSYNC_NO_CONFIG_WATCH" description:"Do not reload the configuration when the file changes (SIGHUP still reloads)"`
-	HashPassword  bool `long:"hash-password" description:"Print a bcrypt hash for admin.password_hash and exit (reads the password from the terminal or stdin)"`
-	Reimport      bool `long:"reimport" description:"Print what re-importing the configuration file's feeds and global cleanup and downloader settings into the management store would add or change, and exit"`
-	Apply         bool `long:"apply" description:"With --reimport, write those additions and changes (feeds are never removed)"`
+	NoConfigWatch  bool   `long:"no-config-watch" env:"PODSYNC_NO_CONFIG_WATCH" description:"Do not reload the configuration when the file changes (SIGHUP still reloads)"`
+	HashPassword   bool   `long:"hash-password" description:"Print a bcrypt hash for admin.password_hash and exit (reads the password from the terminal or stdin)"`
+	Reimport       bool   `long:"reimport" description:"Print what re-importing the configuration file's feeds and global cleanup and downloader settings into the management store would add or change, and exit"`
+	MigrateStorage string `long:"migrate-storage" description:"Preview an offline local-to-S3 migration using the storage section of this destination configuration file"`
+	Apply          bool   `long:"apply" description:"Apply --reimport additions and changes, or copy, verify and switch --migrate-storage (source files are retained)"`
 }
 
 const banner = `
@@ -129,8 +130,24 @@ func main() {
 		os.Exit(runCheckConfig(ctx, opts.ConfigPath))
 	}
 
-	if opts.Apply && !opts.Reimport {
-		exitWithError("--apply is used with --reimport")
+	if opts.Reimport && opts.MigrateStorage != "" {
+		exitWithError("--reimport and --migrate-storage cannot be combined")
+	}
+	if opts.Apply && !opts.Reimport && opts.MigrateStorage == "" {
+		exitWithError("--apply is used with --reimport or --migrate-storage")
+	}
+	if opts.MigrateStorage != "" {
+		migrationCtx, stopMigration := context.WithCancel(ctx)
+		go func() {
+			select {
+			case <-stop:
+				stopMigration()
+			case <-migrationCtx.Done():
+			}
+		}()
+		code := runStorageMigration(migrationCtx, opts.ConfigPath, opts.MigrateStorage, opts.Apply, os.Stdout)
+		stopMigration()
+		os.Exit(code)
 	}
 	if opts.Reimport {
 		os.Exit(runReimport(ctx, opts.ConfigPath, opts.Apply, os.Stdout))
@@ -384,21 +401,23 @@ func main() {
 		schema := configschema.Generate(reflect.TypeOf(Config{}))
 		validateRuntime := func(next *Config) error { return validateRuntimeDependencies(ctx, next) }
 		adminServer, err := admin.New(admin.Options{
-			Config:     cfg.Admin,
-			Runtime:    overrideRuntime{Runtime: adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler, sessions: manager, hostname: cfg.Server.Hostname}, reader: management},
-			DB:         override.ReadStorage{Storage: database, Overrides: management},
-			Version:    version,
-			ConfigPath: absPath(opts.ConfigPath),
-			Schema:     schema,
-			Store:      newConfigEditorStore(source, schema, reloader, validateRuntime),
-			Files:      configFiles{reloader: reloader, probe: probeAudioFile},
-			Setup:      created,
-			Signatures: manager,
-			Logs:       logs,
-			Sessions:   session.NewManager(management, session.AudienceAdmin),
-			Users:      admin.StoreUsers{Store: management},
-			OIDC:       oidcClient,
-			Groups:     cfg.Access.Mapping(),
+			Archive:     manager,
+			WorkContext: ctx,
+			Config:      cfg.Admin,
+			Runtime:     overrideRuntime{Runtime: adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler, sessions: manager, hostname: cfg.Server.Hostname}, reader: management},
+			DB:          override.ReadStorage{Storage: database, Overrides: management},
+			Version:     version,
+			ConfigPath:  absPath(opts.ConfigPath),
+			Schema:      schema,
+			Store:       newConfigEditorStore(source, schema, reloader, validateRuntime),
+			Files:       configFiles{reloader: reloader, probe: probeAudioFile},
+			Setup:       created,
+			Signatures:  manager,
+			Logs:        logs,
+			Sessions:    session.NewManager(management, session.AudienceAdmin),
+			Users:       admin.StoreUsers{Store: management},
+			OIDC:        oidcClient,
+			Groups:      cfg.Access.Mapping(),
 			// Runtime metrics are diagnostics, so they are served here, behind admin sign-in.
 			DebugEndpoints:       cfg.Server.DebugEndpoints,
 			Operations:           operations,

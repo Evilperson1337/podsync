@@ -62,6 +62,8 @@ debug_endpoints = false
   # "podsync": Podsync serves feeds and redirects episode downloads to signed URLs that work for an
   #   hour, so the bucket can stay private. server.hostname points at Podsync.
   serve = "bucket"
+  # Enable for S3-compatible services that use endpoint/bucket/key addressing.
+  force_path_style = false
 
 # API keys. Every provider except Rumble needs an entry here.
 # These can be either specified as string parameter or array of string (so those will be rotated).
