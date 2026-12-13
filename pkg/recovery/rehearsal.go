@@ -1,0 +1,384 @@
+package recovery
+
+import (
+	"archive/tar"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"filippo.io/age"
+
+	"github.com/mxpv/podsync/pkg/archive"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
+)
+
+// SpaceError is a refusal before extraction. Callers preserve both byte counts in their error.
+type SpaceError struct {
+	RequiredBytes  uint64 `json:"required_bytes"`
+	AvailableBytes uint64 `json:"available_bytes"`
+}
+
+func (e *SpaceError) Error() string {
+	return fmt.Sprintf("restore rehearsal requires %d free bytes; %d bytes are available", e.RequiredBytes, e.AvailableBytes)
+}
+
+// Rehearsal is a historical successful check, not permission to apply a restore later.
+type Rehearsal struct {
+	ID             string    `json:"id"`
+	BackupID       string    `json:"backup_id"`
+	BackupSHA256   string    `json:"backup_sha256"`
+	DatabaseSHA256 string    `json:"database_sha256"`
+	SchemaVersion  int       `json:"schema_version"`
+	MediaObjects   int       `json:"media_objects"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+func (v *Vault) openBackup(id string) (*os.File, error) {
+	if !backupName.MatchString(id) {
+		return nil, os.ErrNotExist
+	}
+	name := filepath.Join(v.config.Directory, id)
+	info, err := os.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, os.ErrNotExist
+	}
+	return os.Open(name)
+}
+
+// CheckSpace runs before accepting a rehearsal; Rehearse repeats it before writing anything.
+func (v *Vault) CheckSpace(id string) error {
+	file, err := v.openBackup(id)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	return v.checkSpace(info.Size())
+}
+
+func (v *Vault) checkSpace(size int64) error {
+	if size <= 0 || uint64(size) > math.MaxUint64/2 {
+		return fmt.Errorf("invalid backup size")
+	}
+	available, err := v.freeSpace(v.config.Directory)
+	if err != nil {
+		return err
+	}
+	required := uint64(size) * 2
+	if available < required {
+		return &SpaceError{RequiredBytes: required, AvailableBytes: available}
+	}
+	return nil
+}
+
+// candidateName is the decrypted management database inside a rehearsal directory.
+const candidateName = "management.sqlite"
+
+// Rehearse decrypts a backup into a new private directory in the vault and verifies it there: the
+// archive layout, the database checksum and schema, and the recorded media checksums against live
+// storage. It never writes live data. A passing rehearsal keeps only its report.json; the
+// decrypted candidate is removed whether the rehearsal passes or fails.
+func (v *Vault) Rehearse(ctx context.Context, id string) (Rehearsal, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	report, stage, err := v.rehearse(ctx, id)
+	if err != nil {
+		return report, err
+	}
+	return report, os.Remove(filepath.Join(stage, candidateName))
+}
+
+// Restore replaces the management database at target with the backup's, and only after a fresh
+// rehearsal of that backup passes; a failed rehearsal leaves target untouched. Every process
+// using target must be stopped first. The previous database and any WAL files are kept beside it
+// with a ".pre-restore-<time>" suffix. Decision 0017 puts the typed confirmation of P6-7 before
+// every restore, so no command or route calls Restore until that flow exists.
+func (v *Vault) Restore(ctx context.Context, id, target string) (Rehearsal, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	report, stage, err := v.rehearse(ctx, id)
+	if err != nil {
+		return report, err
+	}
+	candidate := filepath.Join(stage, candidateName)
+	defer os.Remove(candidate)
+	if err := replaceDatabase(ctx, candidate, target); err != nil {
+		return report, fmt.Errorf("restore was not applied: %w", err)
+	}
+	return report, nil
+}
+
+// replaceDatabase copies candidate next to target first, so the final step is a rename on one
+// filesystem. If that rename fails, the previous database is moved back.
+func replaceDatabase(ctx context.Context, candidate, target string) error {
+	staged, err := os.CreateTemp(filepath.Dir(target), ".restore-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(staged.Name())
+	source, err := os.Open(candidate)
+	if err != nil {
+		staged.Close()
+		return err
+	}
+	_, copyErr := io.Copy(staged, &contextReader{ctx: ctx, reader: source})
+	source.Close()
+	syncErr := staged.Sync()
+	closeErr := staged.Close()
+	if err := errors.Join(copyErr, syncErr, closeErr, ctx.Err()); err != nil {
+		return err
+	}
+	suffix := ".pre-restore-" + time.Now().UTC().Format("20060102T150405Z")
+	moved := []string{}
+	for _, name := range []string{target, target + "-wal", target + "-shm"} {
+		if err := os.Rename(name, name+suffix); err == nil {
+			moved = append(moved, name)
+		} else if !os.IsNotExist(err) {
+			return errors.Join(err, restoreNames(moved, suffix))
+		}
+	}
+	if err := os.Rename(staged.Name(), target); err != nil {
+		return errors.Join(err, restoreNames(moved, suffix))
+	}
+	return nil
+}
+
+func restoreNames(names []string, suffix string) error {
+	var result error
+	for _, name := range names {
+		result = errors.Join(result, os.Rename(name+suffix, name))
+	}
+	return result
+}
+
+// rehearse returns the rehearsal directory with the verified candidate in it. On failure the
+// directory is already removed.
+func (v *Vault) rehearse(ctx context.Context, id string) (Rehearsal, string, error) {
+	var report Rehearsal
+	file, err := v.openBackup(id)
+	if err != nil {
+		return report, "", err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return report, "", err
+	}
+	if err := v.checkSpace(info.Size()); err != nil {
+		return report, "", err
+	}
+	if v.config.IdentityFile == "" {
+		return report, "", fmt.Errorf("an external recovery identity file is required for rehearsal")
+	}
+	key, err := os.ReadFile(v.config.IdentityFile)
+	if err != nil {
+		return report, "", fmt.Errorf("cannot read recovery identity file")
+	}
+	identities, err := age.ParseIdentities(strings.NewReader(string(key)))
+	if err != nil || len(identities) != 1 {
+		return report, "", fmt.Errorf("recovery identity file must contain one age X25519 private key")
+	}
+	identity, ok := identities[0].(*age.X25519Identity)
+	if !ok {
+		return report, "", fmt.Errorf("recovery identity must be X25519")
+	}
+	if identity.Recipient().String() != v.config.Recipient {
+		return report, "", fmt.Errorf("recovery identity does not match the configured public recipient")
+	}
+	hash := sha256.New()
+	decrypted, err := age.Decrypt(io.TeeReader(&contextReader{ctx: ctx, reader: file}, hash), identity)
+	if err != nil {
+		return report, "", fmt.Errorf("backup cannot be decrypted with the operator key")
+	}
+	stage, err := os.MkdirTemp(v.config.Directory, "rehearsal-")
+	if err != nil {
+		return report, "", err
+	}
+	success := false
+	defer func() {
+		if !success {
+			os.RemoveAll(stage)
+		}
+	}()
+	contents := tar.NewReader(decrypted)
+	manifest, err := extractRehearsal(contents, stage, info.Size())
+	if err != nil {
+		return report, "", fmt.Errorf("backup rehearsal failed: %w", err)
+	}
+	// Tar EOF alone does not authenticate the final age chunk. Consume through encrypted EOF;
+	// additional non-zero payload is refused rather than ignored after the tar terminator.
+	if err := consumePadding(decrypted); err != nil {
+		return report, "", fmt.Errorf("backup authentication failed: %w", err)
+	}
+	database := filepath.Join(stage, candidateName)
+	size, digest, err := checksumFile(ctx, database)
+	if err != nil {
+		return report, "", err
+	}
+	if size != manifest.DatabaseBytes || digest != manifest.DatabaseSHA256 {
+		return report, "", fmt.Errorf("backup database checksum mismatch")
+	}
+	schema, err := mgmtstore.ValidateSnapshot(ctx, database)
+	if err != nil {
+		return report, "", err
+	}
+	if schema != manifest.SchemaVersion {
+		return report, "", fmt.Errorf("backup schema differs from its manifest")
+	}
+	current, err := v.inventory(ctx, nil)
+	if err != nil {
+		return report, "", err
+	}
+	if err := verifyMedia(manifest.Media, current); err != nil {
+		return report, "", err
+	}
+	if err := ctx.Err(); err != nil {
+		return report, "", err
+	}
+	report = Rehearsal{ID: filepath.Base(stage), BackupID: id, BackupSHA256: hex.EncodeToString(hash.Sum(nil)), DatabaseSHA256: digest, SchemaVersion: schema, MediaObjects: len(manifest.Media), CreatedAt: time.Now().UTC()}
+	data, err := json.Marshal(report)
+	if err != nil {
+		return report, "", err
+	}
+	if err := os.WriteFile(filepath.Join(stage, "report.json"), data, 0600); err != nil {
+		return report, "", err
+	}
+	success = true
+	return report, stage, nil
+}
+
+func extractRehearsal(contents *tar.Reader, stage string, backupBytes int64) (Manifest, error) {
+	var manifest Manifest
+	header, err := contents.Next()
+	if err != nil {
+		return manifest, err
+	}
+	if header.Name != "manifest.json" || header.Typeflag != tar.TypeReg || header.Size <= 0 || header.Size > manifestLimit || header.Size > backupBytes {
+		return manifest, fmt.Errorf("invalid backup manifest entry")
+	}
+	data, err := io.ReadAll(contents)
+	if err != nil {
+		return manifest, err
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return manifest, err
+	}
+	if manifest.Format != 1 || manifest.DatabaseBytes <= 0 || manifest.DatabaseBytes > backupBytes || len(manifest.DatabaseSHA256) != 64 {
+		return manifest, fmt.Errorf("unsupported backup format or invalid database manifest")
+	}
+	header, err = contents.Next()
+	if err != nil {
+		return manifest, err
+	}
+	if header.Name != "management.sqlite" || header.Typeflag != tar.TypeReg || header.Size != manifest.DatabaseBytes {
+		return manifest, fmt.Errorf("invalid backup database entry")
+	}
+	file, err := os.OpenFile(filepath.Join(stage, candidateName), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return manifest, err
+	}
+	_, copyErr := io.Copy(file, contents)
+	syncErr := file.Sync()
+	closeErr := file.Close()
+	if err := errors.Join(copyErr, syncErr, closeErr); err != nil {
+		return manifest, err
+	}
+	if _, err := contents.Next(); err != io.EOF {
+		return manifest, fmt.Errorf("backup has unexpected entries or invalid archive termination")
+	}
+	return manifest, nil
+}
+
+func consumePadding(reader io.Reader) error {
+	buffer := make([]byte, 32*1024)
+	for {
+		n, err := reader.Read(buffer)
+		for _, b := range buffer[:n] {
+			if b != 0 {
+				return fmt.Errorf("unexpected backup payload")
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func checksumFile(ctx context.Context, name string) (int64, string, error) {
+	file, err := os.Open(name)
+	if err != nil {
+		return 0, "", err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	size, err := io.Copy(hash, &contextReader{ctx: ctx, reader: file})
+	return size, hex.EncodeToString(hash.Sum(nil)), err
+}
+
+func verifyMedia(recorded, current []archive.Object) error {
+	objects := make(map[string]archive.Object, len(current))
+	for _, object := range current {
+		objects[object.Name] = object
+	}
+	seen := make(map[string]bool, len(recorded))
+	for _, object := range recorded {
+		if object.Name == "" || object.Name == "." || strings.HasPrefix(object.Name, "/") || strings.HasPrefix(object.Name, "../") || path.Clean(object.Name) != object.Name || strings.Contains(object.Name, "\\") || object.Size < 0 || len(object.SHA256) != 64 || seen[object.Name] {
+			return fmt.Errorf("invalid media manifest")
+		}
+		seen[object.Name] = true
+		found, ok := objects[object.Name]
+		if !ok || found.Size != object.Size || found.SHA256 != object.SHA256 {
+			return fmt.Errorf("media checksum verification failed; recorded objects are missing or changed")
+		}
+	}
+	return nil
+}
+
+// Rehearsals returns the reports of passed rehearsals still in the vault.
+func (v *Vault) Rehearsals(ctx context.Context) ([]Rehearsal, error) {
+	entries, err := os.ReadDir(v.config.Directory)
+	if err != nil {
+		return nil, err
+	}
+	reports := []Rehearsal{}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "rehearsal-") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(v.config.Directory, entry.Name(), "report.json"))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var report Rehearsal
+		if err := json.Unmarshal(data, &report); err != nil {
+			return nil, err
+		}
+		reports = append(reports, report)
+	}
+	return reports, nil
+}
