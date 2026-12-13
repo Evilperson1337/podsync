@@ -8,10 +8,13 @@ import (
 	"io"
 	"os"
 
+	log "github.com/sirupsen/logrus"
+
 	"github.com/mxpv/podsync/pkg/apierror"
 	"github.com/mxpv/podsync/pkg/archive"
 	"github.com/mxpv/podsync/pkg/db"
 	"github.com/mxpv/podsync/pkg/fs"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/recovery"
 	"github.com/mxpv/podsync/services/admin"
 )
@@ -99,10 +102,31 @@ func runRecovery(ctx context.Context, path string, backup bool, rehearse string,
 	return 0
 }
 
+// runningVault is the Recovery Vault of a running Podsync. A restore swaps the database under the
+// open management store, which every part of Podsync shares, so nothing needs a restart; the
+// restored feeds and settings are then loaded like a SIGHUP.
+type runningVault struct {
+	*recovery.Vault
+	store  *mgmtstore.Store
+	reload func(reason string) (feedChanges, error)
+}
+
+func (v runningVault) Restore(ctx context.Context, id string) (recovery.Rehearsal, error) {
+	report, err := v.Vault.Restore(ctx, id, v.store.Replace)
+	if err != nil {
+		return report, err
+	}
+	// The database is already replaced, so a failed reload is not a failed restore.
+	if _, err := v.reload("restore"); err != nil {
+		log.WithError(err).Error("the backup was restored, but its feeds and settings could not be loaded; fix them and send SIGHUP, or restart Podsync")
+	}
+	return report, nil
+}
+
 // recoveryVaultOption avoids a typed nil pointer in the optional admin interface.
-func recoveryVaultOption(vault *recovery.Vault) admin.RecoveryVault {
+func recoveryVaultOption(vault *recovery.Vault, store *mgmtstore.Store, reload func(string) (feedChanges, error)) admin.RecoveryVault {
 	if vault == nil {
 		return nil
 	}
-	return vault
+	return runningVault{Vault: vault, store: store, reload: reload}
 }

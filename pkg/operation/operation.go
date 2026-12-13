@@ -155,6 +155,19 @@ func (r *Registry) Join(key string, spec Spec) (op Operation, started bool) {
 	return r.startLocked(spec, key), true
 }
 
+// StartAlone starts spec, holding key like Join, only when no operation is unfinished, so it runs
+// alone. Otherwise it starts nothing and returns an unfinished operation. A restore uses it.
+func (r *Registry) StartAlone(key string, spec Spec) (op Operation, started bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range r.ops {
+		if !e.State.Terminal() {
+			return e.snapshot(), false
+		}
+	}
+	return r.startLocked(spec, key), true
+}
+
 func (r *Registry) startLocked(spec Spec, key string) Operation {
 	r.pruneLocked()
 	now := r.now().UTC()

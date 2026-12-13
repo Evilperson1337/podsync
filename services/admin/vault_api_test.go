@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/mxpv/podsync/pkg/apierror"
 	"github.com/mxpv/podsync/pkg/authz"
+	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/pkg/recovery"
 )
 
@@ -29,6 +33,7 @@ type fakeVault struct {
 	identity   bool
 	block      chan struct{}
 	failure    error
+	restored   []string
 }
 
 func (f *fakeVault) List(context.Context) ([]recovery.Backup, error) {
@@ -51,6 +56,20 @@ func (f *fakeVault) Rehearse(_ context.Context, id string) (recovery.Rehearsal, 
 	defer f.mu.Unlock()
 	f.rehearsed = append(f.rehearsed, id)
 	return recovery.Rehearsal{BackupID: id}, f.failure
+}
+func (f *fakeVault) Restore(_ context.Context, id string) (recovery.Rehearsal, error) {
+	if f.block != nil {
+		<-f.block
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.restored = append(f.restored, id)
+	return recovery.Rehearsal{BackupID: id}, f.failure
+}
+func (f *fakeVault) restores() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.restored...)
 }
 func (f *fakeVault) CheckSpace(id string) error {
 	if id != knownBackup {
@@ -105,11 +124,6 @@ func TestRecoveryVaultListsAndRunsBackupAndRehearsal(t *testing.T) {
 	rec = serve(srv, requestFor("POST /api/v1/recovery/backups/backup-missing.age/rehearse", cookie))
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 	assert.Equal(t, apierror.KindNotFound, errorKind(t, rec))
-
-	for _, route := range []string{"POST /api/v1/recovery/backups/" + knownBackup + "/restore", "POST /api/v1/recovery/backups/" + knownBackup + "/apply"} {
-		rec = serve(srv, requestFor(route, cookie))
-		assert.Contains(t, []int{http.StatusNotFound, http.StatusMethodNotAllowed}, rec.Code, "%s: applying a restore waits for P6-7", route)
-	}
 }
 
 func TestRehearsalWithoutTwiceTheBackupSizeIsATypedRefusal(t *testing.T) {
@@ -153,13 +167,15 @@ func TestRecoveryRoutesAreForAdministratorsOnly(t *testing.T) {
 	srv, signIn := fullServer(t, nil)
 	vault := &fakeVault{identity: true}
 	srv.opts.Recovery = vault
-	for _, route := range []string{"GET /api/v1/recovery", "POST /api/v1/recovery/backups", "POST /api/v1/recovery/backups/" + knownBackup + "/rehearse"} {
+	for _, route := range []string{"GET /api/v1/recovery", "POST /api/v1/recovery/backups", "POST /api/v1/recovery/backups/" + knownBackup + "/rehearse",
+		"GET /api/v1/recovery/backups/" + knownBackup + "/restore-plan", "POST /api/v1/recovery/backups/" + knownBackup + "/restore"} {
 		rec := serve(srv, requestFor(route, signIn(authz.RoleListener)))
 		assert.Equal(t, http.StatusForbidden, rec.Code, route)
 		assert.Equal(t, apierror.KindForbidden, errorKind(t, rec), route)
 	}
 	assert.Zero(t, vault.created)
 	assert.Empty(t, vault.rehearsed)
+	assert.Empty(t, vault.restored)
 }
 
 func TestRecoveryVaultRunsOneOperationAtATime(t *testing.T) {
@@ -190,4 +206,143 @@ func TestRecoveryVaultRunsOneOperationAtATime(t *testing.T) {
 	op := serve(srv, requestFor("GET /api/v1/operations/"+body.OperationID, cookie))
 	assert.Contains(t, op.Body.String(), "media checksum verification failed")
 	assert.Contains(t, op.Body.String(), "Live data was unchanged")
+}
+
+func rehearsedVault() *fakeVault {
+	return &fakeVault{identity: true, rehearsals: []recovery.Rehearsal{{ID: "rehearsal-1", BackupID: knownBackup, CreatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}}}
+}
+
+const restoreRoute = "POST /api/v1/recovery/backups/" + knownBackup + "/restore"
+const restorePlanRoute = "GET /api/v1/recovery/backups/" + knownBackup + "/restore-plan"
+
+func TestRestorePlanComesFromAPassingRehearsal(t *testing.T) {
+	srv, signIn := fullServer(t, nil)
+	cookie := signIn(authz.RoleAdministrator)
+	vault := &fakeVault{identity: true}
+	srv.opts.Recovery = vault
+
+	rec := serve(srv, requestFor(restorePlanRoute, cookie))
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	assert.Contains(t, rec.Body.String(), "Rehearse this backup first")
+	rec = sendJSON(t, srv, restoreRoute, cookie, map[string]string{"token": "x", "confirm": "restore " + knownBackup})
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "no rehearsal, no plan, no restore")
+
+	vault.rehearsals = rehearsedVault().rehearsals
+	rec = serve(srv, requestFor(restorePlanRoute, cookie))
+	seal := readSeal(t, rec)
+	assert.Equal(t, "restore "+knownBackup, seal.Confirm)
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	var plan struct {
+		Backup    recovery.Backup    `json:"backup"`
+		Rehearsal recovery.Rehearsal `json:"rehearsal"`
+		Effects   []string           `json:"effects"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &plan))
+	assert.Equal(t, knownBackup, plan.Backup.ID)
+	assert.Equal(t, "rehearsal-1", plan.Rehearsal.ID)
+	assert.NotEmpty(t, plan.Effects)
+
+	rec = serve(srv, requestFor("GET /api/v1/recovery/backups/backup-20260101T000000Z-9.age/restore-plan", cookie))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Empty(t, vault.restores())
+}
+
+func TestRestoreRefusesWithoutItsPlanAndTypedPhrase(t *testing.T) {
+	srv, signIn := fullServer(t, nil)
+	cookie := signIn(authz.RoleAdministrator)
+	vault := rehearsedVault()
+	srv.opts.Recovery = vault
+	seal := readSeal(t, serve(srv, requestFor(restorePlanRoute, cookie)))
+
+	assertTypedRefusals(t, srv, restoreRoute, cookie, seal, func() int { return len(vault.restores()) })
+	rec := sendJSON(t, srv, restoreRoute, cookie, map[string]string{"token": seal.Token, "confirm": knownBackup})
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "the backup ID alone is not the phrase")
+
+	// A newer rehearsal changes the plan, so the earlier token is stale.
+	vault.mu.Lock()
+	vault.rehearsals = append(vault.rehearsals, recovery.Rehearsal{ID: "rehearsal-2", BackupID: knownBackup, CreatedAt: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)})
+	vault.mu.Unlock()
+	rec = sendJSON(t, srv, restoreRoute, cookie, map[string]string{"token": seal.Token, "confirm": seal.Confirm})
+	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Empty(t, vault.restores())
+
+	seal = readSeal(t, serve(srv, requestFor(restorePlanRoute, cookie)))
+	rec = sendJSON(t, srv, restoreRoute, cookie, map[string]string{"token": seal.Token, "confirm": seal.Confirm})
+	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	require.Eventually(t, func() bool { return operationState(t, srv, cookie, rec.Body.Bytes())() == "succeeded" }, time.Second, time.Millisecond)
+	assert.Equal(t, []string{knownBackup}, vault.restores())
+}
+
+func TestRestoreRefusesWhileAnyOperationRuns(t *testing.T) {
+	srv, signIn := fullServer(t, nil)
+	cookie := signIn(authz.RoleAdministrator)
+	vault := rehearsedVault()
+	srv.opts.Recovery = vault
+	seal := readSeal(t, serve(srv, requestFor(restorePlanRoute, cookie)))
+
+	update, _ := srv.ops.Join("feed-update:news", operation.Spec{Kind: operation.KindFeedUpdate, Label: "Update news", Owner: operation.OwnerSystem})
+	rec := sendJSON(t, srv, restoreRoute, cookie, map[string]string{"token": seal.Token, "confirm": seal.Confirm})
+	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "Update news")
+	assert.Empty(t, vault.restores())
+
+	require.NoError(t, srv.ops.Running(update.ID))
+	require.NoError(t, srv.ops.Succeed(update.ID))
+	rec = sendJSON(t, srv, restoreRoute, cookie, map[string]string{"token": seal.Token, "confirm": seal.Confirm})
+	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+}
+
+func TestEveryRequestWaitsWhileTheStoreIsClosedForRestore(t *testing.T) {
+	srv, signIn := fullServer(t, nil)
+	cookie := signIn(authz.RoleAdministrator)
+	vault := rehearsedVault()
+	srv.opts.Recovery = vault
+	seal := readSeal(t, serve(srv, requestFor(restorePlanRoute, cookie)))
+
+	srv.opts.StoreReplacing = func() bool { return true }
+	for _, rec := range []*httptest.ResponseRecorder{
+		sendJSON(t, srv, restoreRoute, cookie, map[string]string{"token": seal.Token, "confirm": seal.Confirm}),
+		serve(srv, requestFor("GET /api/v1/recovery", cookie)),
+		serve(srv, requestFor("GET /api/me", nil)),
+	} {
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+		var body struct {
+			Error apierror.Error `json:"error"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.True(t, body.Error.Maintenance)
+	}
+	assert.Empty(t, vault.restores())
+}
+
+func TestConcurrentRestoresRunOnce(t *testing.T) {
+	srv, signIn := fullServer(t, nil)
+	cookie := signIn(authz.RoleAdministrator)
+	vault := rehearsedVault()
+	vault.block = make(chan struct{})
+	srv.opts.Recovery = vault
+
+	seal := readSeal(t, serve(srv, requestFor(restorePlanRoute, cookie)))
+	body := `{"token":"` + seal.Token + `","confirm":"` + seal.Confirm + `"}`
+	var wg sync.WaitGroup
+	codes := make(chan int, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			serve(srv, requestFor(restorePlanRoute, cookie)) // plans are read while restores start
+			req := requestFor(restoreRoute, cookie)
+			req.Body = io.NopCloser(strings.NewReader(body))
+			codes <- serve(srv, req).Code
+		}()
+	}
+	wg.Wait()
+	close(codes)
+	counts := map[int]int{}
+	for code := range codes {
+		counts[code]++
+	}
+	assert.Equal(t, map[int]int{http.StatusAccepted: 1, http.StatusConflict: 7}, counts)
+	close(vault.block)
+	assert.Eventually(t, func() bool { return len(vault.restores()) == 1 }, time.Second, time.Millisecond)
 }

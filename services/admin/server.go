@@ -33,7 +33,10 @@ var uiFiles embed.FS
 
 // Options configures the admin server.
 type Options struct {
-	Recovery             RecoveryVault
+	Recovery RecoveryVault
+	// StoreReplacing reports whether a restore has the management store closed. While it does,
+	// every request is answered 503 with the maintenance flag. Nil means never.
+	StoreReplacing       func() bool
 	Engine               EngineRoom // enables the Engine Room routes: downloader versions, pin and rollback
 	Archive              MediaArchive
 	WorkContext          context.Context
@@ -202,19 +205,33 @@ func New(opts Options) (*Server, error) {
 	srv.routes = mux.patterns
 	protected := auth.wrap(requireSameOrigin(authorize(authz.ActionAdminister, mux)))
 	if !srv.sessionsEnabled() {
-		srv.Handler = securityHeaders(apierror.Middleware(protected))
+		srv.Handler = securityHeaders(apierror.Middleware(srv.closedForRestore(protected)))
 		return srv, nil
 	}
 	srv.static = http.FileServerFS(static)
 	signIn := srv.sessionRoutes()
-	srv.Handler = securityHeaders(apierror.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv.Handler = securityHeaders(apierror.Middleware(srv.closedForRestore(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if srv.isPublic(r.URL.Path) {
 			signIn.ServeHTTP(w, r)
 			return
 		}
 		protected.ServeHTTP(w, r)
-	})))
+	}))))
 	return srv, nil
+}
+
+// closedForRestore answers 503 with the maintenance flag while a restore has the management store
+// closed. Sessions, users and settings live there, so nothing, sign-in included, can be served
+// correctly until it reopens a few seconds later.
+func (s *Server) closedForRestore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.opts.StoreReplacing != nil && s.opts.StoreReplacing() {
+			w.Header().Set("Retry-After", "5")
+			apierror.Write(w, r, apierror.Maintenance("A restore is replacing the management database. Try again in a few seconds."))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 type meResponse struct {

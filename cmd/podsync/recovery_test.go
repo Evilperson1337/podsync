@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mxpv/podsync/pkg/archive"
 	"github.com/mxpv/podsync/pkg/recovery"
 )
 
@@ -66,4 +67,38 @@ func TestRunRecoveryBacksUpThenRehearses(t *testing.T) {
 	out.Reset()
 	require.Equal(t, 1, runRecovery(ctx, path, false, backup.ID, &out))
 	assert.Contains(t, out.String(), "Live data was unchanged")
+}
+
+func TestRunningVaultRestoresUnderTheOpenStoreAndReloads(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	identity, err := age.GenerateX25519Identity()
+	require.NoError(t, err)
+	key := filepath.Join(dir, "operator.txt")
+	require.NoError(t, os.WriteFile(key, []byte(identity.String()+"\n"), 0o600))
+	store, err := openManagementStore(ctx, filepath.Join(dir, "management.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	require.NoError(t, store.CreateUser(ctx, "alice", "hash", "administrator"))
+
+	noMedia := func(context.Context, func(int, int)) ([]archive.Object, error) { return nil, nil }
+	vault, err := recovery.New(recovery.Config{Directory: filepath.Join(dir, "vault"), Recipient: identity.Recipient().String(), IdentityFile: key}, store, noMedia)
+	require.NoError(t, err)
+	backup, err := vault.Create(ctx)
+	require.NoError(t, err)
+	require.NoError(t, store.CreateUser(ctx, "bob", "hash", "administrator"))
+
+	var reloads []string
+	running := recoveryVaultOption(vault, store, func(reason string) (feedChanges, error) {
+		reloads = append(reloads, reason)
+		return feedChanges{}, nil
+	})
+	report, err := running.Restore(ctx, backup.ID)
+	require.NoError(t, err)
+	assert.Equal(t, backup.ID, report.BackupID)
+	assert.Equal(t, []string{"restore"}, reloads, "the restored feeds and settings are loaded once")
+	_, err = store.UserByName(ctx, "alice")
+	require.NoError(t, err)
+	_, err = store.UserByName(ctx, "bob")
+	require.Error(t, err, "the open store reads the backup's database")
 }

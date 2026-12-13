@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -168,6 +169,44 @@ func TestJoinFollowsTheUnfinishedOperation(t *testing.T) {
 	third, started := r.Join("feed:show", spec)
 	assert.True(t, started, "a finished operation gives up its key")
 	assert.NotEqual(t, first.ID, third.ID)
+}
+
+func TestStartAloneWaitsForEveryOperationToFinish(t *testing.T) {
+	r := NewRegistry(nil)
+	update, _ := r.Join("feed:show", Spec{Kind: KindFeedUpdate, Owner: OwnerSystem})
+	blocking, started := r.StartAlone("vault", Spec{Kind: "recovery-restore", Owner: "ada"})
+	assert.False(t, started)
+	assert.Equal(t, update.ID, blocking.ID)
+
+	require.NoError(t, r.Running(update.ID))
+	require.NoError(t, r.Fail(update.ID, "failed"))
+	restore, started := r.StartAlone("vault", Spec{Kind: "recovery-restore", Owner: "ada"})
+	require.True(t, started)
+	joined, started := r.Join("vault", Spec{Kind: "recovery-backup", Owner: "ada"})
+	assert.False(t, started, "the restore holds its key")
+	assert.Equal(t, restore.ID, joined.ID)
+}
+
+func TestStartAloneRacesWithJoin(t *testing.T) {
+	for i := 0; i < 50; i++ {
+		tick := time.Unix(0, 0)
+		r := NewRegistry(func() time.Time { tick = tick.Add(time.Second); return tick })
+		var wg sync.WaitGroup
+		var alone atomic.Bool
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, started := r.StartAlone("vault", Spec{Kind: "recovery-restore"})
+			alone.Store(started)
+		}()
+		go func() { defer wg.Done(); r.Join("feed:show", Spec{Kind: KindFeedUpdate}) }()
+		wg.Wait()
+		if alone.Load() {
+			ops := r.List(admin)
+			require.Len(t, ops, 2)
+			assert.Equal(t, Kind("recovery-restore"), ops[1].Kind, "a restore that started alone started first")
+		}
+	}
 }
 
 func TestDiscard(t *testing.T) {
