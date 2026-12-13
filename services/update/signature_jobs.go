@@ -36,6 +36,9 @@ const (
 	SignatureJobReprocess = "reprocess"
 	// SignatureJobReprocessFeed replaces every downloaded episode named by a confirmed preview.
 	SignatureJobReprocessFeed = "reprocess_feed"
+	// SignatureJobRecover downloads one failed episode again, as a feed run would, after a confirmed
+	// recovery preview. See RecoveryPreview.
+	SignatureJobRecover = "recover"
 )
 
 // Signature job states.
@@ -116,10 +119,12 @@ func (j SignatureJob) finished() bool {
 
 type signatureJob struct {
 	SignatureJob
-	reprocessPreview ReprocessPreview
-	ctx              context.Context
-	cancel           context.CancelFunc
-	onChange         func(SignatureJob)
+	// previewToken is the reprocess or recovery preview the job was started from. The job checks it
+	// again under the feed lock before it writes anything.
+	previewToken string
+	ctx          context.Context
+	cancel       context.CancelFunc
+	onChange     func(SignatureJob)
 }
 
 // signatureJobs runs signature jobs on a single lazily started worker, keeping recent history.
@@ -150,8 +155,13 @@ func (u *Manager) StartSignatureJob(req SignatureJobRequest) (SignatureJob, erro
 	}
 	switch req.Kind {
 	case SignatureJobCheck, SignatureJobScan, SignatureJobApply, SignatureJobReprocess, SignatureJobReprocessFeed:
+	case SignatureJobRecover:
+		if err := u.checkRecoveryToken(context.Background(), req); err != nil {
+			return SignatureJob{}, err
+		}
+		return u.queueSignatureJob(req, req.PreviewToken)
 	default:
-		return SignatureJob{}, errors.Errorf("unknown job kind %q (want check, scan, apply or reprocess)", req.Kind)
+		return SignatureJob{}, errors.Errorf("unknown job kind %q (want check, scan, apply, reprocess or recover)", req.Kind)
 	}
 	if req.Kind != SignatureJobReprocess && req.Kind != SignatureJobReprocessFeed {
 		if _, err := u.signaturePath(feedConfig, req.Rule); err != nil {
@@ -197,10 +207,14 @@ func (u *Manager) StartSignatureJob(req SignatureJobRequest) (SignatureJob, erro
 			return SignatureJob{}, &AudioRequestError{Message: "this feed has no downloaded episodes to reprocess"}
 		}
 	}
+	return u.queueSignatureJob(req, preview.Token)
+}
 
+// queueSignatureJob queues a validated request. previewToken is empty for jobs that need no preview.
+func (u *Manager) queueSignatureJob(req SignatureJobRequest, previewToken string) (SignatureJob, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &signatureJob{
-		reprocessPreview: preview,
+		previewToken: previewToken,
 		SignatureJob: SignatureJob{
 			ID:        newSignatureJobID(),
 			Kind:      req.Kind,
@@ -398,6 +412,21 @@ func (u *Manager) runSignatureJob(job *signatureJob) error {
 	if !ok {
 		return errors.Errorf("feed %q is no longer configured", job.FeedID)
 	}
+	if job.Kind == SignatureJobRecover {
+		unlock := u.lockFeed(job.FeedID)
+		defer unlock()
+		current, err := u.PreviewRecovery(job.ctx, job.FeedID, job.EpisodeID)
+		if err != nil {
+			return err
+		}
+		if current.Token != job.previewToken {
+			return ErrRecoveryPreviewStale
+		}
+		u.setJobTotal(job, 1)
+		result, err := u.recoverEpisodeLocked(job.ctx, feedConfig, job.EpisodeID)
+		u.addJobResult(job, result)
+		return err
+	}
 	if job.Kind == SignatureJobReprocessFeed || job.Kind == SignatureJobReprocess || job.Kind == SignatureJobApply {
 		unlock := u.lockFeed(job.FeedID)
 		defer unlock()
@@ -405,7 +434,7 @@ func (u *Manager) runSignatureJob(job *signatureJob) error {
 		if err != nil {
 			return err
 		}
-		if current.Token != job.reprocessPreview.Token {
+		if current.Token != job.previewToken {
 			return ErrReprocessPreviewStale
 		}
 		if job.Kind == SignatureJobReprocessFeed {
