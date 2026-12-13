@@ -81,6 +81,8 @@ Each row links a settled decision to the tests that check it. Existing test name
 
 | Decision (source) | Tests | Status | Owner ticket |
 |---|---|---|---|
+| Decision Trace combines episode history in chronological order | `TestEpisodeTraceOrdersEveryRecordOldestFirst`, `TestEpisodeTraceKeepsTheNewestEntries` | exists | P5-6 (done) |
+| Recovery previews first and changes only one episode; stale previews are refused | `TestApplyingARecoveryChangesOnlyThatEpisode`, `TestRecoveryNeedsAFreshPreviewToken`, `TestRecoveryDoesNotBypassProviderAccessChecks` | exists | P5-6 (done) |
 | Profiles are copied into a feed on attach; a profile edit does not change a feed that copied it (`0016`) | `TestProfileCopyIsPreviewedAndLaterProfileEditsLeaveTheFeedAlone`, `TestFeedProfileIsProvenanceThatFollowsTheProfile` | exists | P5-5c (done) |
 | Updating a feed from its profile is explicit, with a preview, and a stale preview is refused (`0016`) | `TestProfileCopyRefusesAStalePreview`, `a stale preview is refused and says to preview again; nothing is reloaded` (`services/webui/feed-config_test.js`) | exists | P5-5c (done) |
 | Profiles are administrator-only (`0016`, `0013`) | `TestProfilesAreForAdministratorsOnly`, `TestEveryAdminRouteIsAuthorized` | exists | P5-5c (done) |

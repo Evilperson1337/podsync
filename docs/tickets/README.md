@@ -4,6 +4,8 @@ Implementation tickets follow the work packages in `docs/wayfinder/PLAN.md`. P4-
 
 Each ticket lists its source section, the decisions it depends on, and its acceptance criteria. Decisions are in `docs/wayfinder/tickets/`.
 
+Phase 5 is closed: P5-1 through P5-6 and the P5-5a to P5-5c sub-tickets are merged. Phase 6 is next.
+
 ## Standard checks
 
 Every ticket is done only when `go fmt ./...`, `golangci-lint run`, and `make test` pass, as the plan requires before each commit. Commits use Conventional Commits.
