@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
 
 	"github.com/pkg/errors"
 
@@ -82,6 +83,8 @@ func (u *Manager) PreviewRecovery(ctx context.Context, feedID, episodeID string)
 	if _, err := u.fs.Size(ctx, mediaPath); err == nil {
 		media.Change = RecoveryReuse
 		recovered.ReasonCode, recovered.Reason = model.ReasonAlreadyDownloaded, "matching media file already exists"
+	} else if !os.IsNotExist(err) {
+		return RecoveryPreview{}, errors.Wrap(err, "check recovery media")
 	}
 	preview := RecoveryPreview{
 		FeedID:    feedID,
@@ -126,6 +129,9 @@ func recoverable(config *feed.Config, episode *model.Episode) error {
 	}
 	if filter := matchFiltersWithDecision(episode, &config.Filters); !filter.Matched {
 		return &AudioRequestError{Message: "the feed's filters now exclude this episode: " + filter.Reason}
+	}
+	if providerReportsAccessLevel(config) && episode.AccessLevel != model.AccessPublic {
+		return &AudioRequestError{Message: "run a feed update to verify this episode's access and the current session's entitlement before downloading it"}
 	}
 	return nil
 }
@@ -207,7 +213,7 @@ func (u *Manager) recoverEpisodeLocked(ctx context.Context, feedConfig *feed.Con
 		return result, errors.Errorf("recovery failed: %s", stored.LastError)
 	}
 	result.Applied, result.SizeBytes = true, stored.Size
-	if err := u.buildXML(ctx, feedConfig); err != nil {
+	if err := u.publicationService().PublishEpisodeXML(ctx, feedConfig, episodeID); err != nil {
 		result.Warnings = append(result.Warnings, "the feed XML could not be rebuilt; it updates on the next run: "+err.Error())
 	}
 	return result, nil

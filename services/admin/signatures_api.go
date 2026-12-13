@@ -96,6 +96,7 @@ func (s *Server) handleRecoveryPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	preview.Current.LastError = redactURLQueries(preview.Current.LastError)
+	preview.Current.Reason = redactURLQueries(preview.Current.Reason)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, preview)
 }

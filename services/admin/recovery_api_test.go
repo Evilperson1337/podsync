@@ -21,7 +21,7 @@ func (f *fakeRecoveryJobs) PreviewRecovery(_ context.Context, feedID, episodeID 
 	case "broken":
 		return update.RecoveryPreview{
 			FeedID: feedID, EpisodeID: episodeID, Title: "Broken",
-			Current:   update.EpisodeState{Status: "error", ReasonCode: "download_failed", LastError: "GET https://api.example.com/v?id=1&key=SECRET-KEY failed: 403", RetryCount: 2},
+			Current:   update.EpisodeState{Status: "error", ReasonCode: "download_failed", Reason: "GET https://api.example.com/v?key=SECRET-REASON failed", LastError: "GET https://api.example.com/v?id=1&key=SECRET-KEY failed: 403", RetryCount: 2},
 			Recovered: update.EpisodeState{Status: "published", ReasonCode: "downloaded", RetryCount: 2},
 			Artifacts: []update.RecoveryArtifact{{Kind: update.RecoveryArtifactMedia, Path: feedID + "/broken.mp3", Change: update.RecoveryWrite}},
 			Token:     "recovery-1",
@@ -44,6 +44,7 @@ func TestRecoveryPreviewEndpointAndStaleToken(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	assert.NotContains(t, rec.Body.String(), "SECRET-KEY", "the error text loses its URL query")
+	assert.NotContains(t, rec.Body.String(), "SECRET-REASON", "the decision reason also loses its URL query")
 	var preview update.RecoveryPreview
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &preview))
 	assert.Equal(t, "recovery-1", preview.Token)

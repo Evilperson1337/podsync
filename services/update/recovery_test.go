@@ -145,6 +145,23 @@ func TestRecoveryNeedsAFreshPreviewToken(t *testing.T) {
 
 var feedItem = regexp.MustCompile(`(?s)<item>.*?</item>`)
 
+func TestRecoveryDoesNotBypassProviderAccessChecks(t *testing.T) {
+	ctx := context.Background()
+	f := newRecoveryFixture(t)
+	f.config.URL = "https://rumble.com/c/Example"
+	for _, level := range []model.AccessLevel{model.AccessPremium, ""} {
+		require.NoError(t, f.manager.db.UpdateEpisode("show", "broken", func(e *model.Episode) error {
+			e.AccessLevel = level
+			return nil
+		}))
+		_, err := f.manager.PreviewRecovery(ctx, "show", "broken")
+		var request *AudioRequestError
+		require.ErrorAs(t, err, &request)
+		assert.Contains(t, request.Message, "entitlement")
+	}
+	assert.Empty(t, f.downloader.called)
+}
+
 // snapshot is everything a recovery must leave alone: each other episode's stored record (Badger
 // stores the record's JSON, so this is the stored bytes), its media and its feed XML item.
 func snapshot(t *testing.T, f recoveryFixture, except string) map[string][]byte {
@@ -176,6 +193,10 @@ func snapshot(t *testing.T, f recoveryFixture, except string) map[string][]byte 
 func TestApplyingARecoveryChangesOnlyThatEpisode(t *testing.T) {
 	ctx := context.Background()
 	f := newRecoveryFixture(t)
+	require.NoError(t, f.manager.db.UpdateEpisode("show", "good-2", func(e *model.Episode) error {
+		e.Status = model.EpisodeStored
+		return nil
+	}))
 	feedBefore, err := f.manager.db.GetFeed(ctx, "show")
 	require.NoError(t, err)
 	others := snapshot(t, f, "broken")

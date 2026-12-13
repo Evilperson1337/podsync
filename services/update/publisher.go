@@ -56,6 +56,18 @@ func (p *PublicationService) SetOverrides(reader override.Reader) { p.overrides 
 // storage, then marks every publishable episode as model.EpisodePublished. Episode status is only
 // updated after a successful publish, so a failed upload leaves episodes eligible to be retried.
 func (p *PublicationService) PublishFeedXML(ctx context.Context, feedConfig *feed.Config) error {
+	return p.publishFeedXML(ctx, feedConfig, "")
+}
+
+// PublishEpisodeXML rebuilds the feed after an episode action, marking only that episode published.
+func (p *PublicationService) PublishEpisodeXML(ctx context.Context, feedConfig *feed.Config, episodeID string) error {
+	if episodeID == "" {
+		return errors.New("an episode ID is required for episode publication")
+	}
+	return p.publishFeedXML(ctx, feedConfig, episodeID)
+}
+
+func (p *PublicationService) publishFeedXML(ctx context.Context, feedConfig *feed.Config, episodeID string) error {
 	f, err := p.db.GetFeed(ctx, feedConfig.ID)
 	if err != nil {
 		return err
@@ -100,6 +112,9 @@ func (p *PublicationService) PublishFeedXML(ctx context.Context, feedConfig *fee
 	}
 
 	if err := p.db.WalkEpisodes(ctx, feedConfig.ID, func(episode *model.Episode) error {
+		if episodeID != "" && episode.ID != episodeID {
+			return nil
+		}
 		if !model.IsEpisodePublishable(episode.Status) {
 			return nil
 		}
