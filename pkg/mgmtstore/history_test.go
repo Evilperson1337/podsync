@@ -67,3 +67,32 @@ func TestHistorySurvivesRestartAndPrunesAtBoundary(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, decisions)
 }
+
+func TestEpisodeExecutionEventsListsOnlyRunsThatTouchedTheEpisode(t *testing.T) {
+	ctx := context.Background()
+	store, _, err := openWith(ctx, filepath.Join(t.TempDir(), "management.db"), time.Now)
+	require.NoError(t, err)
+	defer store.Close()
+
+	events, err := store.EpisodeExecutionEvents(ctx, "feed", "ep")
+	require.NoError(t, err)
+	require.Empty(t, events, "an episode with no decisions has no runs")
+
+	for _, run := range []string{"run-1", "run-2", "run-3"} {
+		require.NoError(t, store.AppendExecutionEvent(ctx, ExecutionEvent{ExecutionID: run, FeedID: "feed", Event: "started"}))
+	}
+	require.NoError(t, store.AppendEpisodeDecision(ctx, EpisodeDecision{ExecutionID: "run-1", FeedID: "feed", EpisodeID: "ep", ReasonCode: "downloading", Source: "automatic_detection"}))
+	require.NoError(t, store.AppendEpisodeDecision(ctx, EpisodeDecision{ExecutionID: "run-1", FeedID: "feed", EpisodeID: "ep", ReasonCode: "download_failed", Source: "error"}))
+	require.NoError(t, store.AppendEpisodeDecision(ctx, EpisodeDecision{ExecutionID: "run-2", FeedID: "feed", EpisodeID: "other", ReasonCode: "downloaded", Source: "automatic_detection"}))
+	require.NoError(t, store.AppendEpisodeDecision(ctx, EpisodeDecision{ExecutionID: "run-3", FeedID: "other-feed", EpisodeID: "ep", ReasonCode: "downloaded", Source: "automatic_detection"}))
+	require.NoError(t, store.AppendExecutionEvent(ctx, ExecutionEvent{ExecutionID: "run-1", FeedID: "feed", Event: "failed", Detail: "feed update failed"}))
+	require.NoError(t, store.AppendExecutionEvent(ctx, ExecutionEvent{ExecutionID: "run-2", FeedID: "feed", Event: "succeeded"}))
+
+	events, err = store.EpisodeExecutionEvents(ctx, "feed", "ep")
+	require.NoError(t, err)
+	require.Len(t, events, 2, "one run touched the episode, counted once despite two decisions")
+	require.Equal(t, "run-1", events[0].ExecutionID)
+	require.Equal(t, "started", events[0].Event)
+	require.Equal(t, "failed", events[1].Event)
+	require.Equal(t, "feed update failed", events[1].Detail)
+}

@@ -52,7 +52,18 @@ func (s *Store) AppendEpisodeDecision(ctx context.Context, decision EpisodeDecis
 
 // ExecutionHistory returns events for one execution in append order.
 func (s *Store) ExecutionHistory(ctx context.Context, executionID string) ([]ExecutionEvent, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, execution_id, feed_id, event, detail, recorded_at FROM execution_history WHERE execution_id = ? ORDER BY id`, executionID)
+	return s.executionEvents(ctx, `SELECT id, execution_id, feed_id, event, detail, recorded_at FROM execution_history WHERE execution_id = ? ORDER BY id`, executionID)
+}
+
+// EpisodeExecutionEvents returns the start and outcome events of every run that recorded a
+// decision for one episode, in append order. Runs that never touched the episode are left out.
+func (s *Store) EpisodeExecutionEvents(ctx context.Context, feedID, episodeID string) ([]ExecutionEvent, error) {
+	return s.executionEvents(ctx, `SELECT id, execution_id, feed_id, event, detail, recorded_at FROM execution_history
+		WHERE execution_id IN (SELECT execution_id FROM episode_decision_history WHERE feed_id = ? AND episode_id = ?) ORDER BY id`, feedID, episodeID)
+}
+
+func (s *Store) executionEvents(ctx context.Context, query string, args ...any) ([]ExecutionEvent, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
