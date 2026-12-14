@@ -474,6 +474,10 @@ func main() {
 				log.WithError(err).Warn("could not remove files an interrupted backup or rehearsal left in the Recovery Vault")
 			}
 		}
+		deletion := &feedDeletion{lifecycle: retirement, data: manager, reload: reloader.Reload}
+		if vault != nil {
+			deletion.vault = vault
+		}
 		adminServer, err := admin.New(admin.Options{
 			Archive:        manager,
 			Recovery:       recoveryVaultOption(vault, management, reloader.Reload, retirement.Reconcile),
@@ -506,6 +510,7 @@ func main() {
 			Signals:              management,
 			Webhooks:             management,
 			Retirement:           retirement,
+			Deletion:             deletion,
 			Ledger:               manager,
 			Publications:         management,
 			PublicationRebuilder: manager,
