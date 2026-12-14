@@ -13,32 +13,43 @@ var ErrFeedAlreadyRetired = errors.New("feed is already retired")
 var ErrFeedNotRetired = errors.New("feed is not retired")
 
 // FeedLifecycle is the durable update state of one feed. A retired feed stays in
-// the store and keeps its published files, but no new update may be queued.
+// the store and keeps its published files, but no new update may be queued. A
+// deleting feed is a retired feed whose permanent deletion has started: it cannot
+// be restored, and running the deletion again finishes it.
 type FeedLifecycle struct {
-	ID        string `json:"id"`
-	Revision  int64  `json:"revision"`
-	RetiredAt string `json:"retired_at,omitempty"`
+	ID         string `json:"id"`
+	Revision   int64  `json:"revision"`
+	RetiredAt  string `json:"retired_at,omitempty"`
+	DeletingAt string `json:"deleting_at,omitempty"`
 }
 
-func (f FeedLifecycle) Retired() bool { return f.RetiredAt != "" }
+func (f FeedLifecycle) Retired() bool  { return f.RetiredAt != "" }
+func (f FeedLifecycle) Deleting() bool { return f.DeletingAt != "" }
 
-func (s *Store) FeedLifecycle(ctx context.Context, id string) (FeedLifecycle, error) {
+const lifecycleColumns = `id, revision, retired_at, deleting_at`
+
+type rowScanner interface{ Scan(...any) error }
+
+func scanLifecycle(row rowScanner) (FeedLifecycle, error) {
 	var state FeedLifecycle
-	err := s.db().QueryRowContext(ctx, `SELECT id, revision, retired_at FROM feeds WHERE id = ?`, id).
-		Scan(&state.ID, &state.Revision, &state.RetiredAt)
+	err := row.Scan(&state.ID, &state.Revision, &state.RetiredAt, &state.DeletingAt)
 	return state, err
 }
 
+func (s *Store) FeedLifecycle(ctx context.Context, id string) (FeedLifecycle, error) {
+	return scanLifecycle(s.db().QueryRowContext(ctx, `SELECT `+lifecycleColumns+` FROM feeds WHERE id = ?`, id))
+}
+
 func (s *Store) FeedLifecycles(ctx context.Context) ([]FeedLifecycle, error) {
-	rows, err := s.db().QueryContext(ctx, `SELECT id, revision, retired_at FROM feeds ORDER BY id`)
+	rows, err := s.db().QueryContext(ctx, `SELECT `+lifecycleColumns+` FROM feeds ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	result := make([]FeedLifecycle, 0)
 	for rows.Next() {
-		var item FeedLifecycle
-		if err := rows.Scan(&item.ID, &item.Revision, &item.RetiredAt); err != nil {
+		item, err := scanLifecycle(rows)
+		if err != nil {
 			return nil, err
 		}
 		result = append(result, item)
@@ -73,12 +84,15 @@ func (s *Store) SetFeedRetired(ctx context.Context, id string, expected int64, r
 	}
 	var state FeedLifecycle
 	err = s.Write(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, `SELECT id, revision, retired_at FROM feeds WHERE id = ?`, id).
-			Scan(&state.ID, &state.Revision, &state.RetiredAt); err != nil {
+		var err error
+		if state, err = scanLifecycle(tx.QueryRowContext(ctx, `SELECT `+lifecycleColumns+` FROM feeds WHERE id = ?`, id)); err != nil {
 			return err
 		}
 		if state.Revision != expected {
 			return ErrRevisionConflict
+		}
+		if !retire && state.Deleting() {
+			return ErrFeedDeleting
 		}
 		if retire && state.Retired() {
 			return ErrFeedAlreadyRetired
