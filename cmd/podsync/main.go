@@ -476,7 +476,7 @@ func main() {
 		}
 		adminServer, err := admin.New(admin.Options{
 			Archive:        manager,
-			Recovery:       recoveryVaultOption(vault, management, reloader.Reload),
+			Recovery:       recoveryVaultOption(vault, management, reloader.Reload, retirement.Reconcile),
 			StoreReplacing: management.Replacing,
 			Engine:         engineRoom,
 			WorkContext:    ctx,

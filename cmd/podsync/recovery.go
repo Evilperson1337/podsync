@@ -104,11 +104,14 @@ func runRecovery(ctx context.Context, path string, backup bool, rehearse string,
 
 // runningVault is the Recovery Vault of a running Podsync. A restore swaps the database under the
 // open management store, which every part of Podsync shares. The restored feeds and settings
-// are loaded like a SIGHUP; a failed reload requires an operator restart.
+// are loaded like a SIGHUP; a failed reload requires an operator restart. Then reconcile makes
+// the scheduler gate and cron schedule follow each feed's restored lifecycle, which the reload
+// alone does not do for the gate.
 type runningVault struct {
 	*recovery.Vault
-	store  *mgmtstore.Store
-	reload func(reason string) (feedChanges, error)
+	store     *mgmtstore.Store
+	reload    func(reason string) (feedChanges, error)
+	reconcile func(context.Context) error
 }
 
 func (v runningVault) Restore(ctx context.Context, id, expectedBackupSHA256 string) (recovery.Rehearsal, error) {
@@ -124,6 +127,9 @@ func (v runningVault) Restore(ctx context.Context, id, expectedBackupSHA256 stri
 			log.WithError(err).Error("the backup was restored, but its feeds and settings could not be loaded; restart Podsync")
 			return recovery.ErrAppliedReloadFailed
 		}
+		if err := v.reconcile(ctx); err != nil {
+			log.WithError(err).Error("the backup was restored, but feed schedules could not be reconciled with it; restart Podsync")
+		}
 		v.store.ResumeService()
 		return nil
 	}
@@ -131,9 +137,9 @@ func (v runningVault) Restore(ctx context.Context, id, expectedBackupSHA256 stri
 }
 
 // recoveryVaultOption avoids a typed nil pointer in the optional admin interface.
-func recoveryVaultOption(vault *recovery.Vault, store *mgmtstore.Store, reload func(string) (feedChanges, error)) admin.RecoveryVault {
+func recoveryVaultOption(vault *recovery.Vault, store *mgmtstore.Store, reload func(string) (feedChanges, error), reconcile func(context.Context) error) admin.RecoveryVault {
 	if vault == nil {
 		return nil
 	}
-	return runningVault{Vault: vault, store: store, reload: reload}
+	return runningVault{Vault: vault, store: store, reload: reload, reconcile: reconcile}
 }
