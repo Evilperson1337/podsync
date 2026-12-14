@@ -7,7 +7,10 @@ import (
 	"sync"
 	"time"
 
+	log "github.com/sirupsen/logrus"
+
 	"github.com/mxpv/podsync/pkg/mgmtstore"
+	"github.com/mxpv/podsync/pkg/signal"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
 )
@@ -20,6 +23,71 @@ type retirementController struct {
 	scheduler *update.Scheduler
 	schedule  *feedSchedule
 	reloader  *configReloader
+}
+
+// lifecycleCorrection is one feed whose runtime disagreed with its stored state.
+type lifecycleCorrection struct {
+	id       string
+	retired  bool
+	gate     bool // the update gate was open for a retired feed, or closed for an active one
+	schedule bool // a retired feed had a cron entry, or an active feed was withheld as retired
+}
+
+// Reconcile makes the scheduler gate and the cron schedule agree with the stored
+// lifecycle of every feed: a retired feed is blocked and unscheduled, an active
+// one is open and scheduled. Startup derives both from the store, so a clean start
+// corrects nothing; a second run after a repair corrects nothing either. Each
+// corrected feed gets one feed_state_corrected event.
+func (c *retirementController) Reconcile(ctx context.Context) error {
+	c.mu.Lock()
+	states, err := c.store.FeedLifecycles(ctx)
+	if err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	feeds := c.reloader.Current().Feeds
+	var corrections []lifecycleCorrection
+	active := len(feeds)
+	for _, state := range states {
+		_, configured := feeds[state.ID]
+		_, scheduled := c.schedule.Lookup(state.ID)
+		blocked := c.scheduler.Blocked(state.ID)
+		fix := lifecycleCorrection{id: state.ID, retired: state.Retired()}
+		if state.Retired() {
+			if configured {
+				active--
+			}
+			fix.gate, fix.schedule = !blocked, scheduled
+			if fix.gate {
+				id := state.ID
+				c.scheduler.Retire(id, func() { c.schedule.RemoveIfRetired(id) })
+			}
+		} else {
+			fix.gate, fix.schedule = blocked, configured && c.schedule.Retired(state.ID)
+			if fix.gate {
+				c.scheduler.Restore(state.ID)
+			}
+		}
+		if fix.gate || fix.schedule {
+			corrections = append(corrections, fix)
+		}
+	}
+	c.mu.Unlock()
+
+	// Apply reads the store again, so a lifecycle change committed after the unlock
+	// is kept. Initial enqueues can wait on a full queue, so they run unlocked.
+	_, applyErr := c.schedule.Apply(feeds)
+	for _, fix := range corrections {
+		log.WithFields(log.Fields{"feed_id": fix.id, "retired": fix.retired, "gate": fix.gate, "schedule": fix.schedule}).
+			Warn("feed state corrected to match the management database")
+		if _, err := c.store.EmitSignal(ctx, signal.FeedStateCorrected, fix.id); err != nil {
+			log.WithError(err).WithField("feed_id", fix.id).Error("failed to record a feed state correction")
+		}
+	}
+	if len(feeds) > 0 && active == 0 {
+		log.Warn("Every feed is retired, so no feed will update. Restore one in Sunset Desk in the admin interface.")
+	}
+	return applyErr
 }
 
 func (c *retirementController) FeedLifecycles(ctx context.Context) ([]mgmtstore.FeedLifecycle, error) {

@@ -4,11 +4,16 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
+
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
+	"github.com/mxpv/podsync/pkg/signal"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
 	"github.com/stretchr/testify/require"
@@ -169,4 +174,118 @@ func TestRestoreReportsStateSavedWhenScheduleCannotApply(t *testing.T) {
 	require.Equal(t, state, stored)
 	_, scheduled := schedule.Lookup(cfg.ID)
 	require.False(t, scheduled)
+}
+
+func signalCounts(t *testing.T, store *mgmtstore.Store) map[signal.Type]int {
+	t.Helper()
+	events, err := store.ListSignals(context.Background(), 200)
+	require.NoError(t, err)
+	counts := map[signal.Type]int{}
+	for _, event := range events {
+		counts[event.Type]++
+	}
+	return counts
+}
+
+// Each case leaves the runtime as a process would hold it when it stopped between the store
+// commit and the runtime change. Reconcile must repair it once and record one correction.
+func TestReconcileRepairsRuntimeLeftByInterruptedLifecycleChange(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name    string
+		retired bool
+		// An explicit schedule has no initial update, so a held run cannot keep the entry.
+		cron    string
+		arrange func(t *testing.T, store *mgmtstore.Store, scheduler *update.Scheduler, schedule *feedSchedule, cfg *feed.Config)
+	}{
+		{"retire committed, schedule and gate kept", true, "0 3 * * *", func(t *testing.T, store *mgmtstore.Store, _ *update.Scheduler, schedule *feedSchedule, cfg *feed.Config) {
+			_, err := schedule.Apply(feedsOf(cfg))
+			require.NoError(t, err)
+			_, err = store.SetFeedRetired(ctx, cfg.ID, 1, true)
+			require.NoError(t, err)
+		}},
+		{"retire committed, gate open", true, "0 3 * * *", func(t *testing.T, store *mgmtstore.Store, _ *update.Scheduler, schedule *feedSchedule, cfg *feed.Config) {
+			_, err := store.SetFeedRetired(ctx, cfg.ID, 1, true)
+			require.NoError(t, err)
+			_, err = schedule.Apply(feedsOf(cfg))
+			require.NoError(t, err)
+		}},
+		{"restore committed, gate and schedule still retired", false, "", func(t *testing.T, store *mgmtstore.Store, scheduler *update.Scheduler, schedule *feedSchedule, cfg *feed.Config) {
+			_, err := store.SetFeedRetired(ctx, cfg.ID, 1, true)
+			require.NoError(t, err)
+			scheduler.Retire(cfg.ID, nil)
+			_, err = schedule.Apply(feedsOf(cfg))
+			require.NoError(t, err)
+			_, err = store.SetFeedRetired(ctx, cfg.ID, 2, false)
+			require.NoError(t, err)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &feed.Config{ID: "one", URL: "https://example.com/feed", UpdatePeriod: time.Hour, CronSchedule: tc.cron}
+			updater := &heldRetirementUpdate{started: make(chan struct{}, 1), release: make(chan struct{})}
+			store, scheduler, schedule, controller, _ := retirementFixture(t, cfg, updater)
+			tc.arrange(t, store, scheduler, schedule, cfg)
+			before := signalCounts(t, store)
+			require.Zero(t, before[signal.FeedStateCorrected])
+
+			for run := 0; run < 2; run++ {
+				require.NoError(t, controller.Reconcile(ctx))
+				require.Equal(t, tc.retired, scheduler.Blocked(cfg.ID), "run %d", run)
+				_, scheduled := schedule.Lookup(cfg.ID)
+				require.Equal(t, !tc.retired, scheduled, "run %d", run)
+				after := signalCounts(t, store)
+				require.Equal(t, 1, after[signal.FeedStateCorrected], "run %d records exactly one correction", run)
+				require.Equal(t, before[signal.FeedRetired], after[signal.FeedRetired], "lifecycle events are not repeated")
+				require.Equal(t, before[signal.FeedRestored], after[signal.FeedRestored], "lifecycle events are not repeated")
+			}
+			require.Zero(t, scheduler.QueueDepth(), "a repair must not queue a run")
+			select {
+			case <-updater.started:
+				t.Fatal("a repair started an update")
+			default:
+			}
+		})
+	}
+}
+
+// A restart builds the gate and schedule from the store, so nothing needs correcting.
+func TestReconcileAfterCleanStartRecordsNothing(t *testing.T) {
+	ctx := context.Background()
+	cfg := &feed.Config{ID: "one", URL: "https://example.com/feed", CronSchedule: "0 3 * * *"}
+	updater := &heldRetirementUpdate{started: make(chan struct{}, 1), release: make(chan struct{})}
+	store, scheduler, schedule, controller, _ := retirementFixture(t, cfg, updater)
+	_, err := store.SetFeedRetired(ctx, cfg.ID, 1, true)
+	require.NoError(t, err)
+	retired, err := store.RetiredFeedIDs(ctx)
+	require.NoError(t, err)
+	for id := range retired {
+		scheduler.Retire(id, nil)
+	}
+	require.NoError(t, controller.Reconcile(ctx))
+	require.True(t, scheduler.Blocked(cfg.ID))
+	_, scheduled := schedule.Lookup(cfg.ID)
+	require.False(t, scheduled)
+	require.Zero(t, signalCounts(t, store)[signal.FeedStateCorrected])
+}
+
+func TestReconcileWarnsWhenEveryFeedIsRetired(t *testing.T) {
+	ctx := context.Background()
+	cfg := &feed.Config{ID: "only", URL: "https://example.com/feed", CronSchedule: "0 3 * * *"}
+	updater := &heldRetirementUpdate{started: make(chan struct{}, 1), release: make(chan struct{})}
+	store, scheduler, _, controller, _ := retirementFixture(t, cfg, updater)
+	hook := logtest.NewGlobal()
+	require.NoError(t, controller.Reconcile(ctx))
+	for _, entry := range hook.AllEntries() {
+		require.NotContains(t, entry.Message, "Every feed is retired")
+	}
+	_, err := store.SetFeedRetired(ctx, cfg.ID, 1, true)
+	require.NoError(t, err)
+	scheduler.Retire(cfg.ID, nil)
+	hook.Reset()
+	require.NoError(t, controller.Reconcile(ctx))
+	warned := false
+	for _, entry := range hook.AllEntries() {
+		warned = warned || (entry.Level == logrus.WarnLevel && strings.Contains(entry.Message, "Every feed is retired"))
+	}
+	require.True(t, warned)
 }

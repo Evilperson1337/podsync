@@ -537,8 +537,9 @@ func main() {
 	}
 
 	// Start scheduling only now that the admin interface is up, so a long queue of initial updates
-	// cannot delay it.
-	if _, err := schedule.Apply(cfg.Feeds); err != nil {
+	// cannot delay it. Reconcile schedules the feeds and checks each one's gate and cron entry
+	// against its stored lifecycle state, which is authoritative after a crash.
+	if err := retirement.Reconcile(ctx); err != nil {
 		log.WithError(err).Fatal("can't schedule feeds")
 	}
 	c.Start()
