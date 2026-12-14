@@ -23,7 +23,9 @@ const (
 	// FeedStateCorrected records that startup changed a feed's schedule or
 	// update gate to match its stored lifecycle state.
 	FeedStateCorrected Type = "feed_state_corrected"
-	StorageNearlyFull  Type = "storage_nearly_full"
+	// FeedDeleted records that a retired feed was permanently deleted.
+	FeedDeleted       Type = "feed_deleted"
+	StorageNearlyFull Type = "storage_nearly_full"
 )
 
 type Definition struct {
@@ -39,6 +41,7 @@ var definitions = []Definition{
 	{FeedRetired, "Feed retired", Warning, true},
 	{FeedRestored, "Feed restored", Info, true},
 	{FeedStateCorrected, "Feed state corrected", Warning, true},
+	{FeedDeleted, "Feed deleted", Warning, true},
 	{StorageNearlyFull, "Storage nearly full", Critical, false},
 }
 
