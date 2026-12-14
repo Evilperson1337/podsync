@@ -20,6 +20,7 @@ type Signals interface {
 	SaveSignalRule(context.Context, signal.Rule) (signal.Rule, error)
 	DeleteSignalRule(context.Context, int64) error
 	ListIncidents(context.Context, int) ([]signal.Incident, error)
+	ListIncidentPage(context.Context, int, int64, bool) ([]signal.Incident, bool, error)
 	IncidentWindowSeconds(context.Context) (int, error)
 	SetIncidentWindowSeconds(context.Context, int) error
 	CloseIncident(context.Context, int64) (signal.Incident, error)
@@ -30,6 +31,7 @@ func (s *Server) registerSignalRoutes(mux *routeMux) {
 	mux.HandleFunc("POST /api/v1/signals/rules", s.handleSaveSignalRule)
 	mux.HandleFunc("PUT /api/v1/signals/rules/{id}", s.handleSaveSignalRule)
 	mux.HandleFunc("DELETE /api/v1/signals/rules/{id}", s.handleDeleteSignalRule)
+	mux.HandleFunc("GET /api/v1/signals/incidents", s.handleIncidentPage)
 	mux.HandleFunc("PUT /api/v1/signals/incidents/settings", s.handleIncidentSettings)
 	mux.HandleFunc("POST /api/v1/signals/incidents/{id}/close", s.handleCloseIncident)
 }
@@ -45,7 +47,7 @@ func (s *Server) handleSignals(w http.ResponseWriter, r *http.Request) {
 		apierror.Write(w, r, err)
 		return
 	}
-	incidents, err := s.opts.Signals.ListIncidents(r.Context(), 100)
+	incidents, more, err := s.opts.Signals.ListIncidentPage(r.Context(), 100, 0, false)
 	if err != nil {
 		apierror.Write(w, r, err)
 		return
@@ -61,8 +63,42 @@ func (s *Server) handleSignals(w http.ResponseWriter, r *http.Request) {
 		Events        []signal.Event      `json:"events"`
 		Rules         []signal.Rule       `json:"rules"`
 		Incidents     []signal.Incident   `json:"incidents"`
+		IncidentsMore bool                `json:"incidents_has_more"`
 		WindowSeconds int                 `json:"incident_window_seconds"`
-	}{signal.Catalogue(), events, rules, incidents, windowSeconds})
+	}{signal.Catalogue(), events, rules, incidents, more, windowSeconds})
+}
+
+func (s *Server) handleIncidentPage(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	if query.Has("before_id") != query.Has("before_closed") {
+		apierror.Write(w, r, apierror.Invalid("Both incident cursor fields are required.", nil))
+		return
+	}
+	var beforeID int64
+	var beforeClosed bool
+	if query.Has("before_id") {
+		var err error
+		beforeID, err = strconv.ParseInt(query.Get("before_id"), 10, 64)
+		if err != nil || beforeID <= 0 {
+			apierror.Write(w, r, apierror.Invalid("Invalid incident cursor ID.", nil))
+			return
+		}
+		beforeClosed, err = strconv.ParseBool(query.Get("before_closed"))
+		if err != nil {
+			apierror.Write(w, r, apierror.Invalid("Invalid incident cursor state.", nil))
+			return
+		}
+	}
+	incidents, more, err := s.opts.Signals.ListIncidentPage(r.Context(), 100, beforeID, beforeClosed)
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, struct {
+		Incidents []signal.Incident `json:"incidents"`
+		HasMore   bool              `json:"has_more"`
+	}{incidents, more})
 }
 
 func (s *Server) handleIncidentSettings(w http.ResponseWriter, r *http.Request) {

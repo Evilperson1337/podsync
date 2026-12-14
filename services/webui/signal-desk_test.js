@@ -113,3 +113,34 @@ test("incident window and confirmed close use the server API", async () => {
   assert.deepEqual(sent[1], { path: "/api/v1/signals/incidents/9/close", body: { confirmed: true } });
   view.unmount();
 });
+
+test("older open incidents can be loaded and closed", async () => {
+  const sent = [];
+  const api = { request: async (path, options = {}) => {
+    if (options.method === "POST") { sent.push(path); return { ok: true, body: {} }; }
+    if (path === "/api/v1/library") return { ok: true, body: { feeds: [] } };
+    if (path === "/api/v1/webhooks") return { ok: true, body: { destinations: [], deliveries: [], max_attempts: 8 } };
+    if (path.startsWith("/api/v1/signals/incidents?")) {
+      assert.equal(path, "/api/v1/signals/incidents?before_id=100&before_closed=0");
+      return { ok: true, body: { incidents: [{ id: 1, feed_id: "old", type: "update_failed", event_count: 1, closed_at: "" }], has_more: false } };
+    }
+    return { ok: true, body: {
+      catalogue: [], rules: [], events: [], incident_window_seconds: 3600, incidents_has_more: true,
+      incidents: [{ id: 100, feed_id: "new", type: "update_failed", event_count: 1, closed_at: "" }],
+    } };
+  } };
+  const shell = mount("ps-app-shell");
+  const states = createStateView({ shell, location: { pathname: "/app/signals", search: "" } });
+  const view = mountSignalDesk({ api, states });
+  shell.stage.append(view.page);
+  await settle();
+  [...view.page.querySelectorAll("button")].find((node) => node.textContent === "Show more incidents").click();
+  await settle();
+  assert.match(view.page.textContent, /old · 1 events · open/);
+  assert.equal([...view.page.querySelectorAll("button")].some((node) => node.textContent === "Show more incidents"), false);
+  view.page.querySelector("ps-confirm").open = async () => true;
+  [...view.page.querySelectorAll("button")].find((node) => node.textContent === "Close update_failed incident for old").click();
+  await settle();
+  assert.deepEqual(sent, ["/api/v1/signals/incidents/1/close"]);
+  view.unmount();
+});

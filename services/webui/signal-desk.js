@@ -19,11 +19,21 @@ export function mountSignalDesk({ api, states }) {
   const page = h("div", { class: "ps-page" }, heading,
     h("p", {}, "Choose which events matter and where their webhooks go."),
     status, notice, editor, rulesHost, incidentsHost, webhooksHost, eventsHost, confirm);
+  let incidentRows = [];
+  let incidentHasMore = false;
+  let incidentWindowSeconds = 3600;
+  let incidentCursor = null;
 
   function drawIncidents(data) {
-    const incidents = data.incidents ?? [];
-    const seconds = data.incident_window_seconds ?? 3600;
-    const input = h("input", { type: "number", min: "1", max: "604800", step: "1", value: String(seconds) });
+    incidentRows = data.incidents ?? [];
+    incidentHasMore = Boolean(data.incidents_has_more);
+    incidentWindowSeconds = data.incident_window_seconds ?? 3600;
+    incidentCursor = incidentRows.at(-1) ?? null;
+    renderIncidents();
+  }
+
+  function renderIncidents() {
+    const input = h("input", { type: "number", min: "1", max: "604800", step: "1", value: String(incidentWindowSeconds) });
     incidentsHost.replaceChildren(
       h("h2", { id: "signal-incidents-heading" }, "Incidents"),
       h("p", {}, "Repeated problems for the same feed and type stay together while they are within the grouping window. A successful update closes that feed's update failures."),
@@ -37,7 +47,7 @@ export function mountSignalDesk({ api, states }) {
         notice.textContent = "Incident window saved.";
         states.announce("Incident window saved.");
       } }, "Save window"),
-      incidents.length ? h("ul", {}, incidents.map((incident) => h("li", {},
+      incidentRows.length ? h("ul", {}, incidentRows.map((incident) => h("li", {},
         `${incident.type} · ${incident.feed_id || "system"} · ${incident.event_count} events · ${incident.closed_at ? `closed (${incident.close_reason})` : "open"}`,
         incident.closed_at ? null : h("button", { type: "button", onclick: async () => {
           const accepted = await confirm.open({
@@ -53,6 +63,22 @@ export function mountSignalDesk({ api, states }) {
           states.announce("Incident closed.");
           load();
         } }, `Close ${incident.type} incident for ${incident.feed_id || "system"}`)))) : h("p", {}, "No incidents yet."),
+      ...(incidentHasMore ? [h("button", { type: "button", onclick: async () => {
+        const last = incidentCursor;
+        const query = new URLSearchParams({ before_id: String(last.id), before_closed: last.closed_at ? "1" : "0" });
+        const outcome = await api.request(`${PATH}/incidents?${query}`);
+        if (!mounted) return;
+        if (!outcome.ok) { states.render(fromOutcome(outcome) ?? stateOf("failure", { message: "Older incidents could not be loaded." }), { host: status }); return; }
+        for (const incident of outcome.body.incidents) {
+          const existing = incidentRows.findIndex((row) => row.id === incident.id);
+          if (existing < 0) incidentRows.push(incident);
+          else incidentRows[existing] = incident;
+        }
+        incidentCursor = outcome.body.incidents.at(-1) ?? incidentCursor;
+        incidentHasMore = outcome.body.has_more;
+        renderIncidents();
+        states.announce(`${outcome.body.incidents.length} more incidents loaded.`);
+      } }, "Show more incidents")] : []),
     );
   }
 

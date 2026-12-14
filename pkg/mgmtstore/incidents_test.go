@@ -2,8 +2,10 @@ package mgmtstore
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -208,4 +210,82 @@ func TestIncidentAlertsWhenRuleAppearsAfterFirstFailure(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, incidents, 1)
 	require.Equal(t, 3, incidents[0].EventCount)
+}
+
+func TestOutOfOrderConcurrentEventsStayInOneIncident(t *testing.T) {
+	ctx := context.Background()
+	store, _, err := Open(ctx, filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	firstRead := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var clockCalls atomic.Int32
+	store.now = func() time.Time {
+		if clockCalls.Add(1) == 1 {
+			close(firstRead)
+			<-releaseFirst
+			return base
+		}
+		return base.Add(time.Second)
+	}
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := store.EmitSignal(ctx, signal.UpdateFailed, "one")
+		firstDone <- err
+	}()
+	<-firstRead
+	_, secondErr := store.EmitSignal(ctx, signal.UpdateFailed, "one")
+	close(releaseFirst)
+	require.NoError(t, secondErr)
+	require.NoError(t, <-firstDone)
+	incidents, err := store.ListIncidents(ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, incidents, 1)
+	require.Equal(t, 2, incidents[0].EventCount)
+	require.Equal(t, webhookTime(base.Add(time.Second)), incidents[0].LastAt)
+}
+
+func TestIncidentPagesKeepOldOpenIncidentsReachable(t *testing.T) {
+	ctx := context.Background()
+	store, _, err := Open(ctx, filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+	for i := 0; i < 105; i++ {
+		_, err := store.EmitSignal(ctx, signal.UpdateFailed, fmt.Sprintf("open-%03d", i))
+		require.NoError(t, err)
+	}
+	for i := 0; i < 110; i++ {
+		feedID := fmt.Sprintf("closed-%03d", i)
+		_, err := store.EmitSignal(ctx, signal.UpdateFailed, feedID)
+		require.NoError(t, err)
+		_, err = store.EmitSignal(ctx, signal.UpdateSucceeded, feedID)
+		require.NoError(t, err)
+	}
+	seen := make(map[int64]bool)
+	var beforeID int64
+	var beforeClosed bool
+	var oldestOpen int64
+	for {
+		page, more, err := store.ListIncidentPage(ctx, 100, beforeID, beforeClosed)
+		require.NoError(t, err)
+		require.NotEmpty(t, page)
+		for _, incident := range page {
+			require.False(t, seen[incident.ID], "pages must not repeat incidents")
+			seen[incident.ID] = true
+			if incident.FeedID == "open-000" {
+				oldestOpen = incident.ID
+			}
+		}
+		if !more {
+			break
+		}
+		last := page[len(page)-1]
+		beforeID, beforeClosed = last.ID, last.ClosedAt != ""
+	}
+	require.Len(t, seen, 215)
+	require.NotZero(t, oldestOpen, "the oldest open incident must be reachable")
+	closed, err := store.CloseIncident(ctx, oldestOpen)
+	require.NoError(t, err)
+	require.Equal(t, "manual", closed.CloseReason)
 }

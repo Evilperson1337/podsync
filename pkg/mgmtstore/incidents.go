@@ -44,8 +44,12 @@ func recordIncident(ctx context.Context, tx *sql.Tx, event signal.Event) (int64,
 			return 0, false, fmt.Errorf("read event time: %w", parseErr)
 		}
 		gap := current.Sub(last)
-		if gap >= 0 && gap <= time.Duration(windowSeconds)*time.Second {
-			if _, err := tx.ExecContext(ctx, `UPDATE signal_incidents SET last_at = ?, event_count = event_count + 1 WHERE id = ?`, event.OccurredAt, id); err != nil {
+		if gap >= -time.Duration(windowSeconds)*time.Second && gap <= time.Duration(windowSeconds)*time.Second {
+			latest := lastAt
+			if gap > 0 {
+				latest = event.OccurredAt
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE signal_incidents SET last_at = ?, event_count = event_count + 1 WHERE id = ?`, latest, id); err != nil {
 				return 0, false, err
 			}
 			newIncident = false
@@ -85,13 +89,36 @@ func (s *Store) SetIncidentWindowSeconds(ctx context.Context, seconds int) error
 }
 
 func (s *Store) ListIncidents(ctx context.Context, limit int) ([]signal.Incident, error) {
+	incidents, _, err := s.ListIncidentPage(ctx, limit, 0, false)
+	return incidents, err
+}
+
+// ListIncidentPage keeps open incidents ahead of closed history. beforeID and
+// beforeClosed identify the last row of the previous page.
+func (s *Store) ListIncidentPage(ctx context.Context, limit int, beforeID int64, beforeClosed bool) ([]signal.Incident, bool, error) {
 	if limit < 1 || limit > 200 {
 		limit = 100
 	}
-	rows, err := s.db().QueryContext(ctx, `SELECT id, feed_id, type, severity, opened_at, last_at, event_count, closed_at, close_reason
-		FROM signal_incidents ORDER BY id DESC LIMIT ?`, limit)
+	if beforeID < 0 {
+		return nil, false, errors.New("incident cursor must be positive")
+	}
+	query := `SELECT id, feed_id, type, severity, opened_at, last_at, event_count, closed_at, close_reason
+		FROM signal_incidents`
+	args := make([]any, 0, 2)
+	if beforeID > 0 {
+		if beforeClosed {
+			query += ` WHERE closed_at <> '' AND id < ?`
+			args = append(args, beforeID)
+		} else {
+			query += ` WHERE (closed_at = '' AND id < ?) OR closed_at <> ''`
+			args = append(args, beforeID)
+		}
+	}
+	query += ` ORDER BY CASE WHEN closed_at = '' THEN 0 ELSE 1 END, id DESC LIMIT ?`
+	args = append(args, limit+1)
+	rows, err := s.db().QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() { _ = rows.Close() }()
 	result := make([]signal.Incident, 0)
@@ -99,11 +126,18 @@ func (s *Store) ListIncidents(ctx context.Context, limit int) ([]signal.Incident
 		var incident signal.Incident
 		if err := rows.Scan(&incident.ID, &incident.FeedID, &incident.Type, &incident.Severity,
 			&incident.OpenedAt, &incident.LastAt, &incident.EventCount, &incident.ClosedAt, &incident.CloseReason); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		result = append(result, incident)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	more := len(result) > limit
+	if more {
+		result = result[:limit]
+	}
+	return result, more, nil
 }
 
 // CloseIncident is idempotent. Once closed, a later event starts a new incident.
