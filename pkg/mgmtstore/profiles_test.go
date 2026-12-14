@@ -109,8 +109,8 @@ func TestMigrationAddsProfilesToAnExistingStore(t *testing.T) {
 	profile, err := store.CreateAudioProfile(ctx, "Talk", []byte(`{}`))
 	require.NoError(t, err)
 	require.NoError(t, store.RecordFeedProfile(ctx, "show", profile))
-	require.NoError(t, store.SaveManagement(ctx, ManagementChanges{Remove: []string{"show"}}))
+	deleteFeed(t, store, "show")
 	var left int
 	require.NoError(t, store.db().QueryRow(`SELECT COUNT(*) FROM feed_profiles`).Scan(&left))
-	assert.Zero(t, left, "removing a feed removes its provenance")
+	assert.Zero(t, left, "deleting a feed removes its provenance")
 }

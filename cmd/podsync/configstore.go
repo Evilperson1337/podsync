@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -153,6 +154,9 @@ func (s *configEditorStore) check(state editorState, document map[string]interfa
 	if issues := deploymentEdits(state.fileDocument, values); len(issues) > 0 {
 		return nil, admin.Validation{Errors: issues}
 	}
+	if issues := feedRemovals(state.management, values); len(issues) > 0 {
+		return nil, admin.Validation{Errors: issues}
+	}
 	if issues := hookCommandEdits(state.document, values); len(issues) > 0 {
 		return nil, admin.Validation{Errors: issues}
 	}
@@ -161,6 +165,21 @@ func (s *configEditorStore) check(state editorState, document map[string]interfa
 		return nil, admin.Validation{Errors: []admin.ValidationIssue{admin.Issue(err.Error())}}
 	}
 	return values, s.checkContent(rendered)
+}
+
+// feedRemovals reports each stored feed that document leaves out, renamed ones included. The editor
+// cannot remove a feed: permanent deletion needs it retired, a backup, and the typed feed ID.
+func feedRemovals(stored managementState, document map[string]interface{}) []admin.ValidationIssue {
+	feeds, _ := document["feeds"].(map[string]interface{})
+	var issues []admin.ValidationIssue
+	for id := range stored.feedText {
+		if _, ok := feeds[id]; !ok {
+			issues = append(issues, admin.Issue(fmt.Sprintf("feeds.%s: a saved feed cannot be removed or renamed here. "+
+				"Retire it in Sunset Desk, then delete it there.", id), "feeds", id))
+		}
+	}
+	sort.Slice(issues, func(i, j int) bool { return issues[i].Message < issues[j].Message })
+	return issues
 }
 
 // deploymentView is a document without its management settings and secret references.
@@ -376,12 +395,6 @@ func managementChanges(stored managementState, document map[string]interface{}) 
 			changes.Upsert = append(changes.Upsert, mgmtstore.FeedSettings{ID: id, Settings: text})
 		}
 	}
-	for id := range stored.feedText {
-		if _, ok := feeds[id]; !ok {
-			changes.Remove = append(changes.Remove, id)
-		}
-	}
-	sort.Strings(changes.Remove)
 	settings, err := renderSettingsDocument(settingsTable(document))
 	if err != nil {
 		return changes, err

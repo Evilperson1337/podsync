@@ -736,8 +736,13 @@
       const entryPath = path.concat(key);
       const entry = values[key] || {};
       const url = entry[docKey(entry, "url")];
+      // A saved feed is deleted only in Sunset Desk (retire, back up, typed feed ID); the server
+      // refuses to save a document that removes or renames one.
+      const savedFeed = path.length === 1 && path[0] === "feeds" && Object.prototype.hasOwnProperty.call((state.original || {}).feeds || {}, key);
       const renameInput = el("input", { type: "text", value: key, "aria-label": "Rename " + key, class: "rename" });
-      const actions = el("div", { class: "entry-actions" }, [
+      const actions = savedFeed ? el("div", { class: "entry-actions" }, [
+        el("span", { class: "muted small", text: "To delete this feed, retire it in Sunset Desk and delete it there." }),
+      ]) : el("div", { class: "entry-actions" }, [
         renameInput,
         button("Rename", () => {
           const next = renameInput.value.trim();
@@ -753,7 +758,7 @@
           return undefined;
         }),
         button("Remove", () => {
-          if (!confirm(`Remove "${key}"? For feeds, downloaded episodes stay in storage.`)) return;
+          if (!confirm(`Remove "${key}"?`)) return;
           deleteAt(entryPath);
           render();
         }, "danger"),

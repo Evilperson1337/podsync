@@ -47,13 +47,12 @@ func TestSaveManagementKeepsImportRecords(t *testing.T) {
 	edited := "s2"
 	require.NoError(t, s.SaveManagement(ctx, ManagementChanges{
 		Upsert:   []FeedSettings{{ID: "a", Settings: "a2"}, {ID: "c", Settings: "c1"}},
-		Remove:   []string{"b"},
 		Settings: &edited,
 	}))
 
 	stored, err := s.Feeds(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, []FeedRecord{{ID: "a", Settings: "a2", Revision: 2}, {ID: "c", Settings: "c1", Revision: 1}}, stored)
+	assert.Equal(t, []FeedRecord{{ID: "a", Settings: "a2", Revision: 2}, {ID: "b", Settings: "b1", Revision: 1}, {ID: "c", Settings: "c1", Revision: 1}}, stored)
 
 	records, err := s.ImportRecords(ctx)
 	require.NoError(t, err)
@@ -61,7 +60,7 @@ func TestSaveManagementKeepsImportRecords(t *testing.T) {
 	assert.Equal(t, "a-raw", records["a"].Raw, "an edit keeps what the file said")
 	assert.Equal(t, int64(1), records["a"].Revision, "so the edit shows as a change since the import")
 	assert.NotContains(t, records, "c", "a feed created in the editor has no import record")
-	assert.NotContains(t, records, "b")
+	assert.Contains(t, records, "b", "an edit never removes a feed")
 
 	settings, _, err := s.Settings(ctx)
 	require.NoError(t, err)
@@ -94,26 +93,19 @@ func TestReimportWithoutRemovalsKeepsFeedsAndChecksSettingsRevision(t *testing.T
 	assert.Equal(t, SettingsRecord{Settings: "s2", Imported: "s2", Revision: 2}, settings)
 }
 
-func TestReimportRemovesOnlyFeedsAtTheirPreviewedRevision(t *testing.T) {
+func TestReimportRefusesAFeedChangedSinceThePreview(t *testing.T) {
 	ctx := context.Background()
 	s, err := openTest(filepath.Join(t.TempDir(), "management.db"))
 	require.NoError(t, err)
 	defer func() { _ = s.Close() }()
-	require.NoError(t, s.Import(ctx, "config.toml", []ImportedFeed{{ID: "a", Settings: "a1"}, {ID: "b", Settings: "b1"}, {ID: "c", Settings: "c1"}}, "s1"))
+	require.NoError(t, s.Import(ctx, "config.toml", []ImportedFeed{{ID: "a", Settings: "a1"}, {ID: "b", Settings: "b1"}}, "s1"))
 
 	for name, changes := range map[string]ReimportChanges{
-		"stale revision":    {Remove: []string{"b"}, Expected: map[string]int64{"b": 2}},
-		"no revision":       {Remove: []string{"b"}},
-		"already gone":      {Remove: []string{"z"}, Expected: map[string]int64{"z": 1}},
-		"stale beside good": {Upsert: []ImportedFeed{{ID: "a", Settings: "a2"}}, Remove: []string{"b"}, Expected: map[string]int64{"a": 1, "b": 9}},
+		"stale revision": {Upsert: []ImportedFeed{{ID: "a", Settings: "a2"}}, Expected: map[string]int64{"a": 2}},
+		"no revision":    {Upsert: []ImportedFeed{{ID: "a", Settings: "a2"}}},
+		"added since":    {Upsert: []ImportedFeed{{ID: "c", Settings: "c1"}}, Expected: map[string]int64{"c": 1}},
 	} {
 		assert.ErrorIs(t, s.ApplyReimport(ctx, "config.toml", changes), ErrRevisionConflict, name)
-		assert.Equal(t, []string{"a", "b", "c"}, feedIDs(t, s), "%s: nothing is written", name)
+		assert.Equal(t, []string{"a", "b"}, feedIDs(t, s), "%s: nothing is written", name)
 	}
-
-	require.NoError(t, s.ApplyReimport(ctx, "config.toml", ReimportChanges{Remove: []string{"b", "c"}, Expected: map[string]int64{"b": 1, "c": 1}}))
-	assert.Equal(t, []string{"a"}, feedIDs(t, s))
-	records, err := s.ImportRecords(ctx)
-	require.NoError(t, err)
-	assert.NotContains(t, records, "b", "the import record goes with the feed")
 }

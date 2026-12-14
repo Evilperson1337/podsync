@@ -30,7 +30,6 @@ import (
 	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/pkg/override"
 	"github.com/mxpv/podsync/pkg/recovery"
-	"github.com/mxpv/podsync/pkg/safeguard"
 	"github.com/mxpv/podsync/pkg/session"
 	"github.com/mxpv/podsync/pkg/webhook"
 	"github.com/mxpv/podsync/services/admin"
@@ -63,8 +62,6 @@ type Opts struct {
 	Reimport       bool   `long:"reimport" description:"Print what re-importing the configuration file's feeds and global cleanup and downloader settings into the management store would add, change or remove, and exit"`
 	MigrateStorage string `long:"migrate-storage" description:"Preview an offline local-to-S3 migration using the storage section of this destination configuration file"`
 	Apply          bool   `long:"apply" description:"Apply --reimport additions and changes, or copy, verify and switch --migrate-storage (source files are retained)"`
-	RemovalToken   string `long:"removal-token" description:"With --reimport --apply, also remove the feeds missing from the file: the token the --reimport preview printed"`
-	ConfirmRemoval string `long:"confirm-removal" description:"With --removal-token, the number of feeds the preview lists for removal, typed to confirm"`
 }
 
 const banner = `
@@ -160,9 +157,6 @@ func main() {
 	if opts.Apply && !opts.Reimport && opts.MigrateStorage == "" {
 		exitWithError("--apply is used with --reimport or --migrate-storage")
 	}
-	if (opts.RemovalToken != "" || opts.ConfirmRemoval != "") && (!opts.Reimport || !opts.Apply) {
-		exitWithError("--removal-token and --confirm-removal are used with --reimport --apply")
-	}
 	if opts.MigrateStorage != "" {
 		migrationCtx, stopMigration := context.WithCancel(ctx)
 		go func() {
@@ -177,8 +171,7 @@ func main() {
 		os.Exit(code)
 	}
 	if opts.Reimport {
-		removal := safeguard.Request{Token: opts.RemovalToken, Confirm: opts.ConfirmRemoval}
-		os.Exit(runReimport(ctx, opts.ConfigPath, opts.Apply, removal, os.Stdout))
+		os.Exit(runReimport(ctx, opts.ConfigPath, opts.Apply, os.Stdout))
 	}
 
 	if !opts.NoBanner {

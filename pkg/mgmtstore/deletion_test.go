@@ -179,3 +179,17 @@ func TestFeedDeletionRollsBackWhenTheEventCannotBeWritten(t *testing.T) {
 	require.NoError(t, err, "the feed row stays when the event is not recorded")
 	require.True(t, state.Deleting())
 }
+
+// deleteFeed permanently deletes feed id the only way a feed leaves the store: retired, marked
+// deleting, then deleted.
+func deleteFeed(t *testing.T, store *Store, id string) {
+	t.Helper()
+	ctx := context.Background()
+	state, err := store.FeedLifecycle(ctx, id)
+	require.NoError(t, err)
+	state, err = store.SetFeedRetired(ctx, id, state.Revision, true)
+	require.NoError(t, err)
+	_, err = store.MarkFeedDeleting(ctx, id, state.Revision)
+	require.NoError(t, err)
+	require.NoError(t, store.DeleteFeed(ctx, id))
+}

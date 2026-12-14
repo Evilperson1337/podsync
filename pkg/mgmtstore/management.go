@@ -33,17 +33,17 @@ type FeedSettings struct {
 	Settings string
 }
 
-// ManagementChanges is an edit made in the admin interface.
+// ManagementChanges is an edit made in the admin interface. An edit never removes a feed:
+// permanent deletion (DeleteFeed) is the only way a feed leaves.
 type ManagementChanges struct {
 	Upsert []FeedSettings
-	Remove []string
 	// Settings, when set, replaces the global management settings.
 	Settings *string
 }
 
 // Empty reports whether the changes write nothing.
 func (c ManagementChanges) Empty() bool {
-	return len(c.Upsert) == 0 && len(c.Remove) == 0 && c.Settings == nil
+	return len(c.Upsert) == 0 && c.Settings == nil
 }
 
 // SaveManagement writes an edit in one transaction. Updated feeds and settings get a new revision;
@@ -62,11 +62,6 @@ func (s *Store) SaveManagement(ctx context.Context, changes ManagementChanges) e
 			ON CONFLICT (id) DO UPDATE SET settings = excluded.settings, revision = revision + 1, updated_at = excluded.updated_at`,
 			f.ID, f.Settings, now); err != nil {
 			return errors.Wrapf(err, "save feed %s", f.ID)
-		}
-	}
-	for _, id := range changes.Remove {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM feeds WHERE id = ?`, id); err != nil {
-			return errors.Wrapf(err, "remove feed %s", id)
 		}
 	}
 	if changes.Settings != nil {

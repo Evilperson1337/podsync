@@ -216,12 +216,17 @@ func TestConfigStoreSaveWritesFeedsToTheStore(t *testing.T) {
 	assert.Contains(t, reloaded.Document["feeds"], "second")
 	assert.Equal(t, int64(6), reloaded.Document["cleanup"].(map[string]interface{})["keep_last"])
 
-	// Removing a feed in the editor removes it from the store.
-	delete(reloaded.Document["feeds"].(map[string]interface{}), "show")
+	// The editor cannot remove or rename a saved feed: permanent deletion goes through Sunset Desk.
+	feeds = reloaded.Document["feeds"].(map[string]interface{})
+	feeds["renamed"] = feeds["show"]
+	delete(feeds, "show")
 	result, err = fx.store.Save(reloaded.Document, reloaded.Version, "alice")
-	require.NoError(t, err)
-	assert.Equal(t, []string{"show"}, result.FeedsRemoved)
-	assert.NotContains(t, fx.storedFeeds(t), "show")
+	require.ErrorIs(t, err, admin.ErrInvalid)
+	require.Len(t, result.Validation.Errors, 1)
+	assert.Equal(t, []string{"feeds", "show"}, result.Validation.Errors[0].Path)
+	assert.Contains(t, result.Validation.Errors[0].Message, "Sunset Desk")
+	assert.Contains(t, fx.storedFeeds(t), "show", "the feed is kept")
+	assert.NotContains(t, fx.storedFeeds(t), "renamed", "nothing is written")
 }
 
 func TestConfigStoreSaveWritesSecretsToTheFile(t *testing.T) {
@@ -264,7 +269,9 @@ func TestConfigStoreSaveConflict(t *testing.T) {
 
 	// A change in the store is a conflict too.
 	snapshot = fx.load(t)
-	require.NoError(t, fx.store.source.store.SaveManagement(context.Background(), mgmtstore.ManagementChanges{Remove: []string{"show"}}))
+	extra, err := renderFeedDocument("extra", map[string]interface{}{"url": "https://youtube.com/channel/extra"})
+	require.NoError(t, err)
+	require.NoError(t, fx.store.source.store.SaveManagement(context.Background(), mgmtstore.ManagementChanges{Upsert: []mgmtstore.FeedSettings{{ID: "extra", Settings: extra}}}))
 	_, err = fx.store.Save(snapshot.Document, snapshot.Version, "alice")
 	require.ErrorIs(t, err, admin.ErrConflict)
 }

@@ -384,10 +384,16 @@ func TestConfigReloaderKeepsRunningConfigOnError(t *testing.T) {
 	assert.Zero(t, updater.calls)
 }
 
-func TestConfigReloaderRemovesAllFeeds(t *testing.T) {
+func TestConfigReloaderDropsAllDeletedFeeds(t *testing.T) {
 	reloader, updater, _, path := newTestReloader(t, reloadBaseConfig)
-	require.NoError(t, reloader.source.store.SaveManagement(context.Background(), mgmtstore.ManagementChanges{Remove: []string{"show"}}))
-	_, err := reloader.Reload("test")
+	ctx := context.Background()
+	store := reloader.source.store
+	retired, err := store.SetFeedRetired(ctx, "show", 1, true)
+	require.NoError(t, err)
+	_, err = store.MarkFeedDeleting(ctx, "show", retired.Revision)
+	require.NoError(t, err)
+	require.NoError(t, store.DeleteFeed(ctx, "show"))
+	_, err = reloader.Reload("test")
 	require.NoError(t, err)
 	assert.Equal(t, 0, reloader.FeedCount())
 	assert.Empty(t, updater.feeds)

@@ -37,10 +37,10 @@ func TestOverridePersistsAndClearRevealsSyncedValue(t *testing.T) {
 	assert.Empty(t, items)
 	_, err = s.SetOverride(ctx, target, "title", "Manual again", "editor")
 	require.NoError(t, err)
-	require.NoError(t, s.SaveManagement(ctx, ManagementChanges{Remove: []string{"show"}}))
+	deleteFeed(t, s, "show")
 	items, err = s.ListOverrides(ctx, "show")
 	require.NoError(t, err)
-	assert.Empty(t, items, "removing a feed must remove its overrides")
+	assert.Empty(t, items, "deleting a feed must remove its overrides")
 }
 
 func TestOverrideRejectsInvalidFieldAndValue(t *testing.T) {
