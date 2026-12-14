@@ -234,7 +234,7 @@ func TestFeedDeletionNeedsRetirementAndABackupMadeAfterIt(t *testing.T) {
 	plan, err := f.deletion.DeletionPlan(ctx, "show")
 	require.NoError(t, err)
 	assert.Nil(t, plan.Backup, "a backup made before the retirement does not count")
-	names := []string{}
+	names := make([]string, 0, len(plan.Files))
 	for _, file := range plan.Files {
 		names = append(names, file.Name)
 	}

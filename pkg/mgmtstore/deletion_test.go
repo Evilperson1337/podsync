@@ -68,7 +68,8 @@ func seedFeedRows(t *testing.T, store *Store, id string) {
 func feedRows(t *testing.T, store *Store, id string) string {
 	t.Helper()
 	var out strings.Builder
-	tables := []string{"feeds"}
+	tables := make([]string, 0, 1+len(feedRecordTables))
+	tables = append(tables, "feeds")
 	for _, t := range feedRecordTables {
 		tables = append(tables, t.table)
 	}
