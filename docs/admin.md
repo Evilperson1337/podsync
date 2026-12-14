@@ -297,7 +297,7 @@ Feeds are managed in the new interface at `/app/`, without opening the full sett
 - **Feed configuration** (`/app/feeds/<feed ID>/settings`) changes every option of an existing feed. Anything you do not change is left exactly as it was.
 - **Update now** queues an update, on a feed's page and in its studio.
 
-Changes are validated and applied like any save in the settings editor (an invalid configuration is never saved), and a new feed starts its first update straight away. Feeds are saved to the management database, not the configuration file (see [Where settings live](#where-settings-live)). Removing a feed is done in the settings editor.
+Changes are validated and applied like any save in the settings editor (an invalid configuration is never saved), and a new feed starts its first update straight away. Feeds are saved to the management database, not the configuration file (see [Where settings live](#where-settings-live)). A saved feed cannot be removed or renamed in the settings editor; retire it and delete it in [Sunset Desk](#permanent-deletion).
 
 ### Audio profiles
 
@@ -353,12 +353,12 @@ On its first start, Podsync imports the feeds and global settings from the confi
 
 - Edits to these settings in the file are ignored. Podsync logs one warning per changed feed, and one for the global settings, each time it starts or first notices the change.
 - `podsync --reimport` prints what a re-import would add, change or remove, and writes nothing. `podsync --reimport --apply` writes the additions and changes. Then send `SIGHUP` or restart a running Podsync.
-- A re-import keeps the feeds the file no longer has unless you confirm their removal, as described in [Re-import removal](#re-import-removal).
+- A re-import never removes a feed. Feeds the file no longer has are listed and kept. To remove a feed, retire it and then delete it permanently in [Sunset Desk](#permanent-deletion).
 - To change a deployment setting, edit the configuration file or set an environment variable. The file watcher applies the settings that can change while Podsync runs, and the rest need a restart.
 
 ## Editing the configuration
 
-The **Configuration** tab shows every option from the configuration schema, grouped by section, with its description. Deployment settings are shown with a **read-only** badge and cannot be changed here; see [Where settings live](#where-settings-live). Use **Find an option** to search option names and descriptions; matching options remain visible with their containing sections expanded. Feeds, API tokens, signature rules and hooks can be added, renamed, reordered and removed. An empty value generally means “unset” and lets Podsync apply its default; use **Check** to see whether a combination of settings is valid before saving.
+The **Configuration** tab shows every option from the configuration schema, grouped by section, with its description. Deployment settings are shown with a **read-only** badge and cannot be changed here; see [Where settings live](#where-settings-live). Use **Find an option** to search option names and descriptions; matching options remain visible with their containing sections expanded. API tokens, signature rules and hooks can be added, renamed, reordered and removed. Feeds can be added; a saved feed cannot be removed or renamed here, and a save that tries is refused with a message pointing to Sunset Desk. An empty value generally means “unset” and lets Podsync apply its default; use **Check** to see whether a combination of settings is valid before saving.
 
 Common destinations: add a feed under `[feeds]`; configure provider API keys under `[tokens]`; set global retention under `[cleanup]`; configure Rumble Premium cookies under `[providers.rumble]`; set the public podcast address under `[server]`; choose local or S3 storage under `[storage]`; and configure signature audio processing under `[signatures]` and each feed's `signature_rules`.
 
@@ -444,7 +444,7 @@ A rehearsal is refused before anything is written when the vault's filesystem ha
 
 The admin API returns `503` while the database is replaced. If the restored settings fail to reload, it stays in maintenance mode; restart Podsync and inspect the server log. A restore failure can have an uncertain outcome if the database cannot reopen, so inspect the database and its preserved `.pre-restore-*` copy before trying again.
 
-A restore runs as an operation, and only when no other operation is unfinished: a feed update, a scan, a backup or a rehearsal makes it wait with `409`. It rehearses the backup again with the database open. Then it closes the management database, waits until no connection is open, moves the database and any `-wal` and `-shm` files aside with a `.pre-restore-<time>` suffix, puts the backup's database in place and opens it again. During that swap, which takes a few seconds, every admin request gets `503` with the maintenance flag. Podsync then loads the restored feeds and settings as `SIGHUP` would. Sessions are restored too, so anyone signed in after the backup is signed out. Media and the episode database are not changed. If the rehearsal or the swap fails, the previous database stays in use.
+A restore runs as an operation, and only when no other operation is unfinished: a feed update, a scan, a backup or a rehearsal makes it wait with `409`. It rehearses the backup again with the database open. Then it closes the management database, waits until no connection is open, moves the database and any `-wal` and `-shm` files aside with a `.pre-restore-<time>` suffix, puts the backup's database in place and opens it again. During that swap, which takes a few seconds, every admin request gets `503` with the maintenance flag. Podsync then loads the restored feeds and settings as `SIGHUP` would, and applies each restored feed's retirement state to the update gate and schedule as a start does, before leaving maintenance. Sessions are restored too, so anyone signed in after the backup is signed out. Media and the episode database are not changed. If the rehearsal or the swap fails, the previous database stays in use.
 
 To restore with Podsync stopped instead, after a passing rehearsal:
 
@@ -467,11 +467,9 @@ Every action that deletes or replaces data uses one safeguard (decision `0017`, 
 | --- | --- | --- |
 | Storage cleanup | Media Archive, `POST /api/v1/feeds/{id}/archive/cleanup` | The feed ID |
 | Restore | Recovery Vault, `POST /api/v1/recovery/backups/{id}/restore` | `restore <backup ID>` |
-| Re-import removal | `podsync --reimport --apply` | The number of feeds to remove |
+| Permanent feed deletion | Sunset Desk, `POST /api/v1/feeds/{id}/delete` | The feed ID |
 
-A restore has no feed ID, so its text names the backup. A re-import removal can name many feeds, so its text is their count; the token covers each feed and its revision.
-
-Permanent deletion of a feed, with its media and episode records, does not exist yet. Ticket P7-5 builds it on this safeguard, after retirement and a Recovery Vault backup.
+A restore has no feed ID, so its text names the backup. Permanent deletion is described in [Permanent deletion](#permanent-deletion).
 
 **Consequential actions** use a plain confirmation: the request carries `"confirmed": true` and a token of the state it was confirmed against, and the server refuses a missing flag or token with `422` and a stale token with `409`.
 
@@ -485,19 +483,16 @@ Permanent deletion of a feed, with its media and episode records, does not exist
 
 In the Media Archive, choose a podcast. The cleanup plan uses the same selector as scheduled retention: episodes past the feed's `clean.keep_last`, never protected or unpublished ones, each with its file's size and checksum. Type the feed ID and choose **Delete N files**. Podsync recomputes the plan under the feed's lock, deletes exactly those files, marks the episodes cleaned, and rebuilds the feed. An update that ran in between changes the plan, so the cleanup is refused with `409` and the new plan is shown. Source files left by a storage migration are not part of a cleanup.
 
-### Re-import removal
+### Re-import never removes a feed
 
-`podsync --reimport` lists the feeds the configuration file no longer has and prints a removal token:
+`podsync --reimport` lists the feeds the configuration file no longer has and keeps them:
 
 ```
-  Feeds missing from the file, kept unless you confirm their removal (1): show
-  ...
-  To remove them too, apply with --removal-token 18bd... --confirm-removal <the number of feeds to remove>.
+  Feeds missing from the file, kept (1): show
+  A re-import never removes a feed. To delete one permanently, retire it in Sunset Desk, then delete it there.
 ```
 
-`podsync --reimport --apply --removal-token 18bd... --confirm-removal 1` applies the additions and changes and removes those feeds, in one transaction. Without both flags, `--apply` keeps them. A wrong count, a missing token, or a feed that changed since the preview refuses the whole re-import, and nothing is written.
-
-Removing a feed deletes its settings, import record, metadata overrides and review decisions, episode ledger entries and profile link from the management database. Its media files and episode records stay in storage, and the Media Archive inventory lists the files. Back up first if you may want them back.
+The settings editor refuses to remove or rename a saved feed for the same reason. The only way to remove a feed is [permanent deletion](#permanent-deletion), so it always needs retirement, a backup and the typed feed ID.
 
 ## Engine Room
 
@@ -549,6 +544,22 @@ If the state saves but the running schedule cannot be changed, the API returns `
 
 The management database is authoritative for whether a feed is retired. At startup Podsync builds the update gate and the cron schedule from it, then checks each feed: a retired feed must be blocked and have no cron entry, and an active feed must be open and scheduled. Podsync repairs a feed that disagrees, logs a warning, and records one `feed_state_corrected` event for it in Signal Desk. A crash between the database commit and the schedule change leaves only the saved state, so the next start applies it and records nothing. A second start after a repair changes nothing. If every configured feed is retired, startup logs `Every feed is retired, so no feed will update` and the admin interface stays available for a restore.
 
+### Permanent deletion
+
+An administrator can delete a retired feed permanently. Listeners get `403`. Deletion uses the shared safeguard (see [Destructive actions](#destructive-actions)) and needs the Recovery Vault configured.
+
+1. In Sunset Desk, choose **Plan deletion of `<feed>`** on a retired feed. An active feed has no deletion plan; retire it first.
+2. Review the plan. It lists the feed record, the Recovery Vault backup that will keep its settings, every published file (the RSS document and each media file, with sizes), the number of episode records, the management records by kind, and the signal rules scoped to the feed. Webhook destinations are global, so none is removed.
+3. Type the feed ID exactly and confirm. Another feed's ID, a different case or extra spaces are refused with `422`. A plan that changed since it was shown is refused with `409`, and the new plan is shown.
+
+The deletion needs a backup made after the feed was retired. If there is none, Podsync creates one first; if that backup fails, nothing is deleted. Backups hold the management database, not media, so the deleted media files cannot be restored from them.
+
+Podsync then marks the feed as being deleted, removes its Audiobookshelf links, RSS document, media files and episode records, and in one transaction deletes its management records and settings and records a `feed_deleted` event. Event history and incidents stay. Finally it reloads the schedule and removes the feed's update gate. Only files named `<feed>.xml` or under `<feed>/` are removed; other feeds' files are not touched. A deletion waits with `409` while the feed's update is still running or while a backup, rehearsal or restore runs, and a restore waits while a deletion runs.
+
+If Podsync stops partway, the feed stays retired and blocked, and Sunset Desk shows **Finish deleting `<feed>`** in place of Restore: a feed being deleted cannot be restored. Its plan lists what remains. Confirming it again finishes the deletion; every step skips what is already gone.
+
+The configuration file is not changed. If it still has the deleted feed, Podsync logs the usual drift warning, and a later `podsync --reimport --apply` adds it back as a new feed. Remove the feed from the file too.
+
 Signal Desk groups actionable events into incidents. `update_failed`, `feed_retired`, and `storage_nearly_full` open incidents; informational `update_succeeded` and `feed_restored` remain in event history without opening one. `feed_state_corrected` is a warning that records a repair Podsync already made, so it opens no incident either. `feed_deleted` is a warning that records a permanent deletion, which has already happened, so it opens no incident. Events for the same feed and type join an open incident when they arrive no more than the grouping window after its previous event. The boundary is included, and nearby events that commit out of timestamp order stay together without moving the incident's last-event time backward. The default is one hour, and the window is a management setting from 1 second to 7 days. Every event is recorded, but a repeated problem sends no additional webhook after its incident has an alert target. If there was no matching rule or enabled destination at the first event, the first later event with a target sends once. A successful update closes every open `update_failed` incident for that feed, including older incidents outside the grouping window. An administrator can close an incident after confirming; a later problem starts a new one. Open incidents appear first, with a Show more control for older incidents.
 
 ## API
@@ -582,6 +593,8 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `GET /api/v1/webhooks/attempts/{id}` | Attempt times, HTTP statuses and safe error codes for one delivery. The retention period is 90 days. |
 | `GET /api/v1/retirement` | Each feed's lifecycle state and sealed retire or restore plan. Retired feeds keep their public RSS and media. |
 | `POST /api/v1/feeds/{id}/retire`, `POST /api/v1/feeds/{id}/restore` | Apply the current plan with `{"token":"...","confirmed":true}`. A stale plan returns `409`; missing confirmation returns `422`. A saved state whose runtime schedule did not apply returns `202` with `runtime_warning` and needs a restart. If the store commit and fresh read both fail to establish the outcome, `503` reports the uncertainty; the feed stays blocked until restart reconciliation. |
+| `GET /api/v1/feeds/{id}/deletion-plan` | Administrators only. The sealed deletion plan of a retired feed: `feed`, `backup` (`null` when one will be created first), `files`, `bytes`, `episodes`, `records` (`counts` by kind and `signal_rules`), `effects`, `token` and `confirm`. `404` for an unknown feed, `409` for an active feed, `422` without a Recovery Vault. |
+| `POST /api/v1/feeds/{id}/delete` | Administrators only. Delete with `{"token":"...","confirm":"<feed ID>"}`. Returns `feed_id`, `backup_id`, `files`, `bytes`, `episodes` and, when the schedule did not reload, `runtime_warning`. A missing or wrong token or typed ID returns `422`; a changed plan, an active feed, a running update or another Recovery Vault operation returns `409`. A failed backup or a deletion that stopped partway returns `500`; confirm the plan again to finish. |
 | `GET /api/v1/engine` | The Engine Room: `self_update`, `custom_binary`, `keep`, `running` (a version or `system`), `versions` (kept versions newest first, then `system`, each with `active`, `pinned` and `available`), the 50 newest `history` events, and the `token` a change must send. |
 | `POST /api/v1/engine/versions/{version}/rollback` | Run this kept version, or `system`. Returns the Engine Room. `404` for a version not kept; `409` when its binary is missing, another version is pinned, or `downloader.custom_binary` is set. Rollback, pin and unpin need `{"confirmed": true, "token": ...}`: `422` without them, `409` for a stale token. |
 | `POST /api/v1/engine/versions/{version}/pin` | Run this version and hold it: never pruned, never replaced by self-update. Same answers as rollback. |
