@@ -37,6 +37,8 @@ type Options struct {
 	Signals    Signals
 	Webhooks   Webhooks
 	Retirement Retirement
+	// Deletion enables permanent deletion of retired feeds.
+	Deletion FeedDeletion
 	// StoreReplacing reports whether a restore has the management store closed. While it does,
 	// every request is answered 503 with the maintenance flag. Nil means never.
 	StoreReplacing       func() bool
@@ -139,6 +141,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Retirement != nil {
 		srv.registerRetirementRoutes(mux)
+	}
+	if opts.Deletion != nil {
+		srv.registerDeletionRoutes(mux)
 	}
 	mux.HandleFunc("GET /api/me", srv.handleMe)
 	mux.HandleFunc("GET /api/status", srv.handleStatus)

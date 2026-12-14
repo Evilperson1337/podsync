@@ -19,6 +19,9 @@ type Retirement interface {
 	SetFeedRetired(context.Context, string, int64, bool) (mgmtstore.FeedLifecycle, error)
 }
 
+// deletingMessage refuses to restore a feed whose permanent deletion has started.
+const deletingMessage = "This feed's permanent deletion has started, so it cannot be restored. Open its deletion plan and confirm to finish it."
+
 // ErrRetirementSchedule means the state committed but the running schedule could
 // not be updated. A restart re-reads the durable state.
 var ErrRetirementSchedule = errors.New("retirement state saved but schedule not applied")
@@ -109,6 +112,10 @@ func (s *Server) changeRetirement(w http.ResponseWriter, r *http.Request, retire
 		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindConflict, Message: "The feed state changed. Refresh the plan."})
 		return
 	}
+	if state.Deleting() {
+		apierror.Write(w, r, apierror.Conflict(deletingMessage, ""))
+		return
+	}
 	plan, err := planRetirement(state)
 	if err != nil {
 		apierror.Write(w, r, err)
@@ -118,6 +125,10 @@ func (s *Server) changeRetirement(w http.ResponseWriter, r *http.Request, retire
 		return
 	}
 	updated, err := s.opts.Retirement.SetFeedRetired(r.Context(), id, state.Revision, retire)
+	if errors.Is(err, mgmtstore.ErrFeedDeleting) {
+		apierror.Write(w, r, apierror.Conflict(deletingMessage, ""))
+		return
+	}
 	if errors.Is(err, mgmtstore.ErrRevisionConflict) || errors.Is(err, mgmtstore.ErrFeedAlreadyRetired) || errors.Is(err, mgmtstore.ErrFeedNotRetired) {
 		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindConflict, Message: "The feed state changed. Refresh the plan."})
 		return
