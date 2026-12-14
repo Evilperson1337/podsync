@@ -16,11 +16,14 @@ const (
 )
 
 const (
-	UpdateFailed      Type = "update_failed"
-	UpdateSucceeded   Type = "update_succeeded"
-	FeedRetired       Type = "feed_retired"
-	FeedRestored      Type = "feed_restored"
-	StorageNearlyFull Type = "storage_nearly_full"
+	UpdateFailed    Type = "update_failed"
+	UpdateSucceeded Type = "update_succeeded"
+	FeedRetired     Type = "feed_retired"
+	FeedRestored    Type = "feed_restored"
+	// FeedStateCorrected records that startup changed a feed's schedule or
+	// update gate to match its stored lifecycle state.
+	FeedStateCorrected Type = "feed_state_corrected"
+	StorageNearlyFull  Type = "storage_nearly_full"
 )
 
 type Definition struct {
@@ -35,6 +38,7 @@ var definitions = []Definition{
 	{UpdateSucceeded, "Update succeeded", Info, true},
 	{FeedRetired, "Feed retired", Warning, true},
 	{FeedRestored, "Feed restored", Info, true},
+	{FeedStateCorrected, "Feed state corrected", Warning, true},
 	{StorageNearlyFull, "Storage nearly full", Critical, false},
 }
 
