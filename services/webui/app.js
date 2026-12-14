@@ -205,7 +205,7 @@ function viewFor({ status, route, params, path, draft }, router) {
     return mountSignalDesk({ api, states });
   }
   if (route.name === "sunset-desk") {
-    return mountSunsetDesk({ api, states });
+    return mountSunsetDesk({ api, states, search, replace: router.replace });
   }
   if (route.name === "engine-room") {
     return mountEngineRoom({ api, states });

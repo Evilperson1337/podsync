@@ -75,3 +75,97 @@ test("a saved state with a schedule warning is reported honestly", async () => {
   assert.match(view.page.textContent, /State saved; restart to reconcile the schedule/);
   view.unmount();
 });
+
+function deletionApi({ deleteOutcome } = {}) {
+  const sent = [];
+  let gone = false;
+  const plan = {
+    feed: { id: "old", revision: 2, retired_at: "2026-12-01T00:00:00Z" },
+    backup: null, files: [{ name: "old.xml", size: 10 }, { name: "old/e1.mp3", size: 2048 }], bytes: 2058, episodes: 1,
+    records: { counts: [{ kind: "signal rules", count: 1 }], signal_rules: [{ id: 1, name: "pager" }] },
+    effects: ["No Recovery Vault backup was made since the feed was retired, so one is created first."],
+    token: "deletion-token", confirm: "old",
+  };
+  const api = { request: async (path, options = {}) => {
+    if (options.method === "POST") {
+      sent.push({ path, body: options.body });
+      const outcome = deleteOutcome ?? { ok: true, body: { feed_id: "old", backup_id: "backup-2.age" } };
+      if (outcome.ok) gone = true;
+      return outcome;
+    }
+    if (path.endsWith("/deletion-plan")) return { ok: true, body: plan };
+    const feeds = [{ feed: { id: "live", revision: 1, retired_at: "" }, action: "retire", effects: [], token: "t" }];
+    if (!gone) feeds.push({ feed: plan.feed, action: "restore", effects: [], token: "r" });
+    return { ok: true, body: { feeds } };
+  } };
+  return { api, sent };
+}
+
+function mountDesk(api, search = "") {
+  const replaced = [];
+  const shell = mount("ps-app-shell");
+  const states = createStateView({ shell, location: { pathname: "/app/sunset", search } });
+  const view = mountSunsetDesk({ api, states, search, replace: (value) => replaced.push(value) });
+  shell.stage.append(view.page);
+  return { view, replaced };
+}
+
+const button = (page, text) => [...page.querySelectorAll("button")].find((node) => node.textContent === text);
+
+function type(page, text) {
+  const input = page.querySelector(".ps-typed-confirm input");
+  input.value = text;
+  input.dispatchEvent(new Event("input"));
+}
+
+test("a retired feed is deleted only through its plan and the typed feed ID", async () => {
+  const { api, sent } = deletionApi();
+  const { view, replaced } = mountDesk(api);
+  await settle();
+  assert.equal(button(view.page, "Plan deletion of live"), undefined, "an active feed has no deletion");
+  button(view.page, "Plan deletion of old").click();
+  await settle();
+  assert.deepEqual(replaced, ["?delete=old"], "the plan stays across a reload");
+  const text = view.page.textContent;
+  assert.match(text, /Delete old permanently/);
+  assert.match(text, /None since the feed was retired. One is created first./);
+  assert.match(text, /old\/e1\.mp3/);
+  assert.match(text, /pager/);
+  assert.match(view.page.querySelector(".ps-typed-confirm label").textContent, /Type old to confirm/);
+  const submit = view.page.querySelector(".ps-typed-confirm button");
+  for (const wrong of ["", "OLD", "old ", "live"]) {
+    type(view.page, wrong);
+    assert.equal(submit.disabled, true, `typed ${JSON.stringify(wrong)}`);
+  }
+  type(view.page, "old");
+  assert.equal(submit.disabled, false);
+  view.page.querySelector(".ps-typed-confirm").dispatchEvent(new Event("submit"));
+  await settle();
+  assert.deepEqual(sent, [{ path: "/api/v1/feeds/old/delete", body: { token: "deletion-token", confirm: "old" } }]);
+  assert.match(view.page.textContent, /old was deleted permanently. Backup backup-2.age keeps its settings and records./);
+  assert.equal(view.page.querySelector(".ps-typed-confirm"), null, "the plan is closed");
+  assert.equal(button(view.page, "Restore old"), undefined, "the feed is gone from the list");
+  view.unmount();
+});
+
+test("a refused deletion is shown in the server's words", async () => {
+  const { api } = deletionApi({ deleteOutcome: { ok: false, status: 409, body: { error: { kind: "conflict", message: "The plan changed since it was shown. Review it again. Nothing was changed." } } } });
+  const { view } = mountDesk(api, "?delete=old");
+  await settle();
+  type(view.page, "old");
+  view.page.querySelector(".ps-typed-confirm").dispatchEvent(new Event("submit"));
+  await settle();
+  assert.match(view.page.textContent, /The plan changed since it was shown/);
+  view.unmount();
+});
+
+test("a deletion that stopped partway offers to finish, not to restore", async () => {
+  const api = { request: async () => ({ ok: true, body: { feeds: [{
+    feed: { id: "old", revision: 3, retired_at: "2026-12-01T00:00:00Z", deleting_at: "2026-12-02T00:00:00Z" }, action: "restore", effects: [], token: "r",
+  }] } }) };
+  const { view } = mountDesk(api);
+  await settle();
+  assert.ok(button(view.page, "Finish deleting old"));
+  assert.equal(button(view.page, "Restore old"), undefined);
+  view.unmount();
+});

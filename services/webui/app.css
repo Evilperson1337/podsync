@@ -458,6 +458,8 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-vault-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: end; }
 .ps-vault-plan { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: .5rem 1rem; }
 .ps-vault-plan dd { margin: 0; overflow-wrap: anywhere; }
+.ps-sunset-feeds li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; margin-block: .5rem; overflow-wrap: anywhere; }
+.ps-deletion-files code { overflow-wrap: anywhere; }
 .ps-vault-restore { min-width: 0; }
 
 /* Engine Room */
