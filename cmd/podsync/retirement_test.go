@@ -189,7 +189,7 @@ func signalCounts(t *testing.T, store *mgmtstore.Store) map[signal.Type]int {
 
 // Each case leaves the runtime as a process would hold it when it stopped between the store
 // commit and the runtime change. Reconcile must repair it once and record one correction.
-func TestReconcileRepairsRuntimeLeftByInterruptedLifecycleChange(t *testing.T) {
+func TestStartupReconcileRepairsInterruptedLifecycleChange(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
 		name    string
@@ -249,7 +249,7 @@ func TestReconcileRepairsRuntimeLeftByInterruptedLifecycleChange(t *testing.T) {
 }
 
 // A restart builds the gate and schedule from the store, so nothing needs correcting.
-func TestReconcileAfterCleanStartRecordsNothing(t *testing.T) {
+func TestStartupReconcileAfterCleanStartRecordsNothing(t *testing.T) {
 	ctx := context.Background()
 	cfg := &feed.Config{ID: "one", URL: "https://example.com/feed", CronSchedule: "0 3 * * *"}
 	updater := &heldRetirementUpdate{started: make(chan struct{}, 1), release: make(chan struct{})}
@@ -268,7 +268,7 @@ func TestReconcileAfterCleanStartRecordsNothing(t *testing.T) {
 	require.Zero(t, signalCounts(t, store)[signal.FeedStateCorrected])
 }
 
-func TestReconcileWarnsWhenEveryFeedIsRetired(t *testing.T) {
+func TestStartupReconcileWarnsWhenEveryFeedIsRetired(t *testing.T) {
 	ctx := context.Background()
 	cfg := &feed.Config{ID: "only", URL: "https://example.com/feed", CronSchedule: "0 3 * * *"}
 	updater := &heldRetirementUpdate{started: make(chan struct{}, 1), release: make(chan struct{})}
