@@ -107,6 +107,13 @@ export const ROUTES = [
     nav: { label: "Signal Desk", group: "Manage" },
   },
   {
+    name: "sunset-desk",
+    pattern: "/app/sunset",
+    title: "Sunset Desk",
+    roles: ADMINISTRATORS,
+    nav: { label: "Sunset Desk", group: "Manage" },
+  },
+  {
     name: "engine-room",
     pattern: "/app/engine-room",
     title: "Engine Room",

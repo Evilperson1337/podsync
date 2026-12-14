@@ -55,6 +55,44 @@ type fakeQueue struct {
 	watchers []update.RunWatcher
 }
 
+type blockingInitialQueue struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (q *blockingInitialQueue) Enqueue(*feed.Config) bool {
+	close(q.entered)
+	<-q.release
+	return true
+}
+
+func TestInitialEnqueueDoesNotHoldScheduleLock(t *testing.T) {
+	queue := &blockingInitialQueue{entered: make(chan struct{}), release: make(chan struct{})}
+	schedule := newFeedSchedule(newFakeCron(), queue, false)
+	finished := make(chan error, 1)
+	go func() {
+		_, err := schedule.Apply(feedsOf(&feed.Config{ID: "one", UpdatePeriod: time.Hour}))
+		finished <- err
+	}()
+	select {
+	case <-queue.entered:
+	case <-time.After(time.Second):
+		t.Fatal("initial enqueue did not begin")
+	}
+	callbackDone := make(chan struct{})
+	go func() {
+		schedule.RemoveIfRetired("one")
+		close(callbackDone)
+	}()
+	select {
+	case <-callbackDone:
+	case <-time.After(time.Second):
+		t.Fatal("completion callback blocked on schedule lock during initial enqueue")
+	}
+	close(queue.release)
+	require.NoError(t, <-finished)
+}
+
 func (q *fakeQueue) Enqueue(cfg *feed.Config) bool {
 	q.enqueued = append(q.enqueued, cfg.ID)
 	return true
@@ -275,6 +313,40 @@ youtube = "new-key"
 	require.NoError(t, err)
 	assert.Empty(t, driftWarnings(hook), "each differing feed is warned about once per start")
 	assert.Equal(t, "newer-key", updater.keys[model.ProviderYoutube].Get())
+}
+
+func TestReloadKeepsEditedRetiredFeedUnscheduled(t *testing.T) {
+	ctx := context.Background()
+	reloader, _, queue, _ := newTestReloader(t, reloadBaseConfig)
+	store := reloader.source.store
+	reloader.schedule.SetRetirementReader(store)
+	_, err := store.SetFeedRetired(ctx, "show", 1, true)
+	require.NoError(t, err)
+	_, err = reloader.schedule.Apply(reloader.Current().Feeds)
+	require.NoError(t, err)
+	_, scheduled := reloader.schedule.Lookup("show")
+	require.False(t, scheduled)
+	queuedBefore := len(queue.enqueued)
+
+	saveFeed(t, reloader, "show", map[string]interface{}{
+		"url": "https://rumble.com/c/show", "cron_schedule": "0 6 * * *",
+	})
+	_, err = reloader.Reload("edited retired feed")
+	require.NoError(t, err)
+	_, scheduled = reloader.schedule.Lookup("show")
+	require.False(t, scheduled)
+	require.Len(t, queue.enqueued, queuedBefore, "editing a retired feed cannot queue an update")
+
+	state, err := store.FeedLifecycle(ctx, "show")
+	require.NoError(t, err)
+	_, err = store.SetFeedRetired(ctx, "show", state.Revision, false)
+	require.NoError(t, err)
+	_, err = reloader.schedule.Apply(reloader.Current().Feeds)
+	require.NoError(t, err)
+	entry, scheduled := reloader.schedule.Lookup("show")
+	require.True(t, scheduled)
+	require.Equal(t, "0 6 * * *", entry.Spec)
+	require.Len(t, queue.enqueued, queuedBefore, "restore does not queue a catch-up update")
 }
 
 func TestConfigReloaderKeepsRunningConfigOnError(t *testing.T) {

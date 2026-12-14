@@ -14,6 +14,20 @@ import (
 // EmitSignal commits the event, its matching rules, and a delivery outbox pointer together.
 // The pointer carries only the stable event ID; P7-2 owns delivery and retries.
 func (s *Store) EmitSignal(ctx context.Context, kind signal.Type, feedID string) (signal.Event, error) {
+	event, err := s.newSignal(kind, feedID)
+	if err != nil {
+		return signal.Event{}, err
+	}
+	err = s.Write(ctx, func(tx *sql.Tx) error {
+		return recordSignal(ctx, tx, event)
+	}, Event{Kind: "signal.event", Payload: []byte(event.ID)})
+	if err != nil {
+		return signal.Event{}, err
+	}
+	return event, nil
+}
+
+func (s *Store) newSignal(kind signal.Type, feedID string) (signal.Event, error) {
 	definition, ok := signal.Lookup(kind)
 	if !ok {
 		return signal.Event{}, fmt.Errorf("unknown event type %q", kind)
@@ -28,55 +42,52 @@ func (s *Store) EmitSignal(ctx context.Context, kind signal.Type, feedID string)
 	if _, err := rand.Read(id[:]); err != nil {
 		return signal.Event{}, fmt.Errorf("create event ID: %w", err)
 	}
-	event := signal.Event{ID: hex.EncodeToString(id[:]), Type: kind, Severity: definition.Severity, FeedID: feedID, OccurredAt: webhookTime(s.now())}
-	err := s.Write(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO signal_events (id, type, severity, feed_id, occurred_at) VALUES (?, ?, ?, ?, ?)`, event.ID, event.Type, event.Severity, event.FeedID, event.OccurredAt); err != nil {
-			return err
-		}
-		incidentID, notify, err := recordIncident(ctx, tx, event)
-		if err != nil {
-			return err
-		}
-		rules, err := signalRules(ctx, tx)
-		if err != nil {
-			return err
-		}
-		matched := false
-		for _, rule := range rules {
-			if !rule.Matches(event) {
-				continue
-			}
-			matched = true
-			snapshot, err := json.Marshal(rule)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO signal_matches (event_id, rule_id, rule_snapshot) VALUES (?, ?, ?)`, event.ID, rule.ID, string(snapshot)); err != nil {
-				return err
-			}
-		}
-		if matched && notify {
-			inserted, err := tx.ExecContext(ctx, `INSERT INTO signal_event_targets (event_id, destination_id, url_ref)
-				SELECT ?, id, url_ref FROM webhook_destinations WHERE enabled = 1`, event.ID)
-			if err != nil {
-				return err
-			}
-			count, err := inserted.RowsAffected()
-			if err != nil {
-				return err
-			}
-			if count > 0 && incidentID != 0 {
-				if _, err := tx.ExecContext(ctx, `UPDATE signal_incidents SET alerted_event_id = ? WHERE id = ? AND alerted_event_id = ''`, event.ID, incidentID); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	}, Event{Kind: "signal.event", Payload: []byte(event.ID)})
-	if err != nil {
-		return signal.Event{}, err
+	return signal.Event{ID: hex.EncodeToString(id[:]), Type: kind, Severity: definition.Severity, FeedID: feedID, OccurredAt: webhookTime(s.now())}, nil
+}
+
+func recordSignal(ctx context.Context, tx *sql.Tx, event signal.Event) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO signal_events (id, type, severity, feed_id, occurred_at) VALUES (?, ?, ?, ?, ?)`, event.ID, event.Type, event.Severity, event.FeedID, event.OccurredAt); err != nil {
+		return err
 	}
-	return event, nil
+	incidentID, notify, err := recordIncident(ctx, tx, event)
+	if err != nil {
+		return err
+	}
+	rules, err := signalRules(ctx, tx)
+	if err != nil {
+		return err
+	}
+	matched := false
+	for _, rule := range rules {
+		if !rule.Matches(event) {
+			continue
+		}
+		matched = true
+		snapshot, err := json.Marshal(rule)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO signal_matches (event_id, rule_id, rule_snapshot) VALUES (?, ?, ?)`, event.ID, rule.ID, string(snapshot)); err != nil {
+			return err
+		}
+	}
+	if matched && notify {
+		inserted, err := tx.ExecContext(ctx, `INSERT INTO signal_event_targets (event_id, destination_id, url_ref)
+				SELECT ?, id, url_ref FROM webhook_destinations WHERE enabled = 1`, event.ID)
+		if err != nil {
+			return err
+		}
+		count, err := inserted.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count > 0 && incidentID != 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE signal_incidents SET alerted_event_id = ? WHERE id = ? AND alerted_event_id = ''`, event.ID, incidentID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Store) ListSignals(ctx context.Context, limit int) ([]signal.Event, error) {

@@ -5,6 +5,7 @@ package web
 // private_feed only asks directories not to index; and there are no subscriber credentials.
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mxpv/podsync/pkg/db"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 )
 
 func publicServer(t *testing.T) *Server {
@@ -67,6 +69,26 @@ func TestPublicReadsAreTheSameForEveryone(t *testing.T) {
 			assert.Equal(t, wantBody, rec.Body.String(), "%s for %s", path, who)
 		}
 	}
+}
+
+func TestRetiredFeedKeepsItsPublishedAddress(t *testing.T) {
+	ctx := context.Background()
+	store, _, err := mgmtstore.Open(ctx, filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	require.NoError(t, store.Import(ctx, "config.toml", []mgmtstore.ImportedFeed{{ID: "news", Settings: `url = "https://example.com/news"`}}, ""))
+	srv := publicServer(t)
+	read := func(path string) string {
+		rec := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		return rec.Body.String()
+	}
+	rss, media := read("/news.xml"), read("/news/episode.mp3")
+	_, err = store.SetFeedRetired(ctx, "news", 1, true)
+	require.NoError(t, err)
+	require.Equal(t, rss, read("/news.xml"))
+	require.Equal(t, media, read("/news/episode.mp3"))
 }
 
 func TestHealthIsPublic(t *testing.T) {

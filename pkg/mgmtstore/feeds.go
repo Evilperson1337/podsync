@@ -17,9 +17,10 @@ var ErrRevisionConflict = errors.New("a feed changed since the preview was taken
 
 // FeedRecord is a feed as the store holds it now.
 type FeedRecord struct {
-	ID       string
-	Settings string // canonical feed table, as a TOML document
-	Revision int64
+	ID        string
+	Settings  string // canonical feed table, as a TOML document
+	Revision  int64
+	RetiredAt string // empty while the feed is active
 }
 
 // ImportedFeed is one feed read from the configuration file.
@@ -96,7 +97,7 @@ func (s *Store) Import(ctx context.Context, source string, feeds []ImportedFeed,
 
 // Feeds lists every feed, ordered by ID.
 func (s *Store) Feeds(ctx context.Context) ([]FeedRecord, error) {
-	rows, err := s.db().QueryContext(ctx, `SELECT id, settings, revision FROM feeds ORDER BY id`)
+	rows, err := s.db().QueryContext(ctx, `SELECT id, settings, revision, retired_at FROM feeds ORDER BY id`)
 	if err != nil {
 		return nil, errors.Wrap(err, "list feeds")
 	}
@@ -104,7 +105,7 @@ func (s *Store) Feeds(ctx context.Context) ([]FeedRecord, error) {
 	var feeds []FeedRecord
 	for rows.Next() {
 		var f FeedRecord
-		if err := rows.Scan(&f.ID, &f.Settings, &f.Revision); err != nil {
+		if err := rows.Scan(&f.ID, &f.Settings, &f.Revision, &f.RetiredAt); err != nil {
 			return nil, errors.Wrap(err, "read feed")
 		}
 		feeds = append(feeds, f)

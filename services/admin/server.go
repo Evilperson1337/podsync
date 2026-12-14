@@ -33,9 +33,10 @@ var uiFiles embed.FS
 
 // Options configures the admin server.
 type Options struct {
-	Recovery RecoveryVault
-	Signals  Signals
-	Webhooks Webhooks
+	Recovery   RecoveryVault
+	Signals    Signals
+	Webhooks   Webhooks
+	Retirement Retirement
 	// StoreReplacing reports whether a restore has the management store closed. While it does,
 	// every request is answered 503 with the maintenance flag. Nil means never.
 	StoreReplacing       func() bool
@@ -135,6 +136,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Webhooks != nil {
 		srv.registerWebhookRoutes(mux)
+	}
+	if opts.Retirement != nil {
+		srv.registerRetirementRoutes(mux)
 	}
 	mux.HandleFunc("GET /api/me", srv.handleMe)
 	mux.HandleFunc("GET /api/status", srv.handleStatus)
@@ -294,6 +298,10 @@ func (s *Server) handleUpdateNow(w http.ResponseWriter, r *http.Request) {
 		return s.opts.Runtime.UpdateNow(feedID, watch)
 	})
 	if err != nil {
+		if errors.Is(err, ErrFeedRetired) {
+			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindConflict, Message: "This feed is retired. Restore it before updating."})
+			return
+		}
 		status := http.StatusInternalServerError
 		if errors.Is(err, ErrFeedNotFound) {
 			status = http.StatusNotFound

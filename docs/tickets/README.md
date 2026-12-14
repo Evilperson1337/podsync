@@ -4,7 +4,7 @@ Implementation tickets follow the work packages in `docs/wayfinder/PLAN.md`. P4-
 
 Each ticket lists its source section, the decisions it depends on, and its acceptance criteria. Decisions are in `docs/wayfinder/tickets/`.
 
-Phase 5 is closed: P5-1 through P5-6 and the P5-5a to P5-5c sub-tickets are merged. P7-1 through P7-3 are closed: Signal Desk records typed events, sends matching webhooks with durable retries, and groups repeated problems into incidents.
+Phase 5 is closed: P5-1 through P5-6 and the P5-5a to P5-5c sub-tickets are merged. P7-1 through P7-4 are closed: Signal Desk records typed events, sends matching webhooks with durable retries, and groups repeated problems into incidents. Sunset Desk retires and restores feeds while keeping their public addresses. P7-5 must also guard re-import removal against bypassing its deletion policy.
 
 Phase 6 is closed: P6-1 through P6-7. P6-4 exposes cleanup previews, P6-5 encrypted backups with restore rehearsals, P6-6 the Engine Room (kept downloader versions with pin and rollback, self-update off by default) and the enforced hook allow-list, and P6-7 the shared dry-run and typed-confirmation safeguard behind storage cleanup, restore (with the Recovery Vault workspace) and re-import removal. Permanent feed deletion is P7-5's, on the same safeguard; source deletion after a storage migration is not built.
 

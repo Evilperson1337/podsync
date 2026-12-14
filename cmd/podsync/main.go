@@ -309,6 +309,10 @@ func main() {
 	manager.SetFinishedJobStore(management)
 	manager.SetEpisodePolicies(management)
 	manager.SetPublicationSnapshots(management)
+	retiredFeeds, err := management.RetiredFeedIDs(ctx)
+	if err != nil {
+		log.WithError(err).Fatal("failed to read retired feeds")
+	}
 	if err := management.PruneHistory(ctx); err != nil {
 		log.WithError(err).Error("history retention failed at startup")
 	}
@@ -336,6 +340,9 @@ func main() {
 		started := time.Now()
 		var summaries []*update.FeedSyncSummary
 		for _, _feed := range cfg.Feeds {
+			if retiredFeeds[_feed.ID] {
+				continue
+			}
 			summary, err := manager.UpdateWithSummary(ctx, _feed)
 			emitUpdateSignal(ctx, management, _feed.ID, err)
 			if summary != nil {
@@ -386,6 +393,9 @@ func main() {
 	}()
 
 	scheduler := update.NewScheduler(notifyingUpdater{inner: manager, events: management}, 4, 64)
+	for id := range retiredFeeds {
+		scheduler.Retire(id, nil)
+	}
 	scheduler.Start(ctx)
 	defer scheduler.Stop()
 
@@ -394,6 +404,7 @@ func main() {
 	c := cron.New(cron.WithChain(cron.SkipIfStillRunning(cron.DiscardLogger)))
 	operations := operation.NewRegistry(nil)
 	schedule := newFeedSchedule(c, scheduledUpdates{ops: operations, queue: scheduler}, opts.NoBanner)
+	schedule.SetRetirementReader(management)
 
 	reloader := &configReloader{
 		path:     opts.ConfigPath,
@@ -407,6 +418,7 @@ func main() {
 			opmlPublisher.Request(ctx)
 		},
 	}
+	retirement := &retirementController{store: management, scheduler: scheduler, schedule: schedule, reloader: reloader}
 
 	// Reload the configuration on SIGHUP, and when the file changes unless disabled.
 	hangup := make(chan os.Signal, 1)
@@ -493,6 +505,7 @@ func main() {
 			Profiles:             management,
 			Signals:              management,
 			Webhooks:             management,
+			Retirement:           retirement,
 			Ledger:               manager,
 			Publications:         management,
 			PublicationRebuilder: manager,

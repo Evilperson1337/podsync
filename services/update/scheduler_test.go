@@ -144,6 +144,98 @@ func TestSchedulerEnqueueDoesNotDeadlockOnFullQueue(t *testing.T) {
 	updater.release <- struct{}{}
 }
 
+func TestRetirementSkipsQueuedItemSentAfterRestore(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	updater := &schedulerTestUpdater{entered: make(chan string, 4), release: make(chan struct{}, 4)}
+	scheduler := NewScheduler(updater, 1, 1)
+	scheduler.Start(ctx)
+	t.Cleanup(scheduler.Stop)
+
+	require.True(t, scheduler.Enqueue(&feed.Config{ID: "running"}))
+	require.Equal(t, "running", <-updater.entered)
+	require.True(t, scheduler.Enqueue(&feed.Config{ID: "buffered"}))
+	oldSent := make(chan bool, 1)
+	go func() { oldSent <- scheduler.Enqueue(&feed.Config{ID: "target"}) }()
+	require.Eventually(t, func() bool { return scheduler.QueueDepth() == 2 }, time.Second, time.Millisecond)
+	require.False(t, scheduler.Retire("target", nil))
+	require.True(t, scheduler.Blocked("target"))
+	scheduler.Restore("target")
+	newSent := make(chan bool, 1)
+	go func() { newSent <- scheduler.Enqueue(&feed.Config{ID: "target"}) }()
+
+	updater.release <- struct{}{}
+	require.True(t, <-oldSent)
+	require.Equal(t, "buffered", <-updater.entered)
+	updater.release <- struct{}{}
+	require.True(t, <-newSent)
+	require.Equal(t, "target", <-updater.entered)
+	updater.release <- struct{}{}
+	require.Eventually(t, func() bool { return scheduler.InFlight() == 0 }, time.Second, time.Millisecond)
+	assert.Equal(t, []string{"running", "buffered", "target"}, updater.order)
+}
+
+func TestRetirementCommitExcludesQueuedStartAndEnqueue(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	updater := &schedulerTestUpdater{entered: make(chan string, 2)}
+	scheduler := NewScheduler(updater, 1, 1)
+	require.True(t, scheduler.Enqueue(&feed.Config{ID: "target"}))
+	committing := make(chan struct{})
+	commit := make(chan struct{})
+	retired := make(chan bool, 1)
+	go func() {
+		active, err := scheduler.RetireAfter("target", func() error {
+			close(committing)
+			<-commit
+			return nil
+		}, nil)
+		retired <- err == nil && !active
+	}()
+	<-committing
+	scheduler.Start(ctx)
+	t.Cleanup(scheduler.Stop)
+	enqueued := make(chan bool, 1)
+	go func() { enqueued <- scheduler.Enqueue(&feed.Config{ID: "target"}) }()
+	close(commit)
+	require.True(t, <-retired)
+	require.False(t, <-enqueued)
+	select {
+	case <-updater.entered:
+		t.Fatal("a retired feed started during the state commit")
+	case <-time.After(20 * time.Millisecond):
+	}
+	scheduler.Restore("target")
+	require.True(t, scheduler.Enqueue(&feed.Config{ID: "target"}))
+	select {
+	case id := <-updater.entered:
+		require.Equal(t, "target", id)
+	case <-time.After(time.Second):
+		t.Fatal("restored feed did not start")
+	}
+}
+
+func TestRetireRestoreRejectsInitialEnqueueFromOldLifecycle(t *testing.T) {
+	scheduler := NewScheduler(&schedulerTestUpdater{entered: make(chan string, 1)}, 1, 1)
+	config := &feed.Config{ID: "target"}
+	sequence := scheduler.LifecycleSequence(config.ID)
+	active, err := scheduler.RetireAfter(config.ID, nil, nil)
+	require.NoError(t, err)
+	require.False(t, active)
+	scheduler.Restore(config.ID)
+	require.False(t, scheduler.EnqueueIfLifecycleSequence(config, sequence))
+	require.Zero(t, scheduler.QueueDepth())
+}
+
+func TestUncertainRetirementKeepsGateClosed(t *testing.T) {
+	scheduler := NewScheduler(&schedulerTestUpdater{entered: make(chan string, 1)}, 1, 1)
+	active, err := scheduler.RetireAfter("target", func() error { return ErrRetirementUncertain }, nil)
+	require.ErrorIs(t, err, ErrRetirementUncertain)
+	require.False(t, active)
+	require.True(t, scheduler.Blocked("target"))
+	require.False(t, scheduler.Enqueue(&feed.Config{ID: "target"}))
+}
+
 func TestSchedulerAppliesProviderScopedLimit(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

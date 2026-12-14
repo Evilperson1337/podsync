@@ -539,6 +539,14 @@ Podsync sends a JSON event with `X-Podsync-Event-ID` set to the stable event ID.
 
 Headless runs send due webhooks before exiting. A failed delivery is retried on a later headless run once its backoff period has elapsed.
 
+## Sunset Desk
+
+Sunset Desk at `/app/sunset` retires a feed without removing its configuration, RSS document or media. Review the server's plan and confirm it before changing the state. Retirement cancels queued updates and refuses new ones. An update already running finishes before its cron entry is removed. The feed keeps its published address and can be restored later.
+
+Restore re-adds the feed's current schedule without an immediate update or catch-up download. The next scheduled update uses the usual page-size limit. Editing a retired feed keeps it retired; its edited schedule takes effect on restore. Headless runs also skip retired feeds. Retiring the last feed leaves the admin interface available for restore.
+
+If the state saves but the running schedule cannot be changed, the API returns `202` with `runtime_warning`. Sunset Desk asks for a restart, which rebuilds schedules from the stored state. Startup reconciliation of a crash between the store and scheduler is P7-6.
+
 Signal Desk groups actionable events into incidents. `update_failed`, `feed_retired`, and `storage_nearly_full` open incidents; informational `update_succeeded` and `feed_restored` remain in event history without opening one. Events for the same feed and type join an open incident when they arrive no more than the grouping window after its previous event. The boundary is included, and nearby events that commit out of timestamp order stay together without moving the incident's last-event time backward. The default is one hour, and the window is a management setting from 1 second to 7 days. Every event is recorded, but a repeated problem sends no additional webhook after its incident has an alert target. If there was no matching rule or enabled destination at the first event, the first later event with a target sends once. A successful update closes every open `update_failed` incident for that feed, including older incidents outside the grouping window. An administrator can close an incident after confirming; a later problem starts a new one. Open incidents appear first, with a Show more control for older incidents.
 
 ## API
@@ -570,6 +578,8 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `DELETE /api/v1/webhooks/{id}` | Remove a destination and stop its queued deliveries. |
 | `PUT /api/v1/webhooks/settings` | Set `max_attempts` from 1 to 32; the default is 8. |
 | `GET /api/v1/webhooks/attempts/{id}` | Attempt times, HTTP statuses and safe error codes for one delivery. The retention period is 90 days. |
+| `GET /api/v1/retirement` | Each feed's lifecycle state and sealed retire or restore plan. Retired feeds keep their public RSS and media. |
+| `POST /api/v1/feeds/{id}/retire`, `POST /api/v1/feeds/{id}/restore` | Apply the current plan with `{"token":"...","confirmed":true}`. A stale plan returns `409`; missing confirmation returns `422`. A saved state whose runtime schedule did not apply returns `202` with `runtime_warning` and needs a restart. If the store commit and fresh read both fail to establish the outcome, `503` reports the uncertainty; the feed stays blocked until restart reconciliation. |
 | `GET /api/v1/engine` | The Engine Room: `self_update`, `custom_binary`, `keep`, `running` (a version or `system`), `versions` (kept versions newest first, then `system`, each with `active`, `pinned` and `available`), the 50 newest `history` events, and the `token` a change must send. |
 | `POST /api/v1/engine/versions/{version}/rollback` | Run this kept version, or `system`. Returns the Engine Room. `404` for a version not kept; `409` when its binary is missing, another version is pinned, or `downloader.custom_binary` is set. Rollback, pin and unpin need `{"confirmed": true, "token": ...}`: `422` without them, `409` for a stale token. |
 | `POST /api/v1/engine/versions/{version}/pin` | Run this version and hold it: never pruned, never replaced by self-update. Same answers as rollback. |

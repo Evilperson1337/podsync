@@ -50,6 +50,11 @@ type feedEnqueuer interface {
 	Enqueue(cfg *feed.Config) bool
 }
 
+type lifecycleEnqueuer interface {
+	LifecycleSequence(string) uint64
+	EnqueueIfLifecycleSequence(*feed.Config, uint64) bool
+}
+
 // cronScheduler is the subset of cron.Cron used for feed schedules.
 type cronScheduler interface {
 	AddFunc(spec string, cmd func()) (cron.EntryID, error)
@@ -75,15 +80,47 @@ func (c feedChanges) empty() bool {
 
 // feedSchedule keeps cron entries in sync with the configured feeds, at startup and on reload.
 type feedSchedule struct {
-	mu       sync.Mutex
-	cron     cronScheduler
-	queue    feedEnqueuer
-	noBanner bool
-	entries  map[string]scheduledFeed
+	mu            sync.Mutex
+	cron          cronScheduler
+	queue         feedEnqueuer
+	noBanner      bool
+	entries       map[string]scheduledFeed
+	retiredReader interface {
+		RetiredFeedIDs(context.Context) (map[string]bool, error)
+	}
+	retired map[string]bool
 }
 
 func newFeedSchedule(c cronScheduler, queue feedEnqueuer, noBanner bool) *feedSchedule {
-	return &feedSchedule{cron: c, queue: queue, noBanner: noBanner, entries: map[string]scheduledFeed{}}
+	return &feedSchedule{cron: c, queue: queue, noBanner: noBanner, entries: map[string]scheduledFeed{}, retired: map[string]bool{}}
+}
+
+func (s *feedSchedule) SetRetirementReader(reader interface {
+	RetiredFeedIDs(context.Context) (map[string]bool, error)
+}) {
+	s.mu.Lock()
+	s.retiredReader = reader
+	s.mu.Unlock()
+}
+
+func (s *feedSchedule) Retired(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.retired[id]
+}
+
+// RemoveIfRetired runs after an active update finishes. A restore made before
+// that completion keeps the schedule in place.
+func (s *feedSchedule) RemoveIfRetired(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.retired[id] {
+		return
+	}
+	if scheduled, ok := s.entries[id]; ok {
+		s.cron.Remove(scheduled.entry)
+		delete(s.entries, id)
+	}
 }
 
 // Apply schedules feeds that are new, reschedules feeds whose configuration changed, and stops
@@ -92,14 +129,33 @@ func newFeedSchedule(c cronScheduler, queue feedEnqueuer, noBanner bool) *feedSc
 // Downloaded episodes of removed feeds are left in storage.
 func (s *feedSchedule) Apply(feeds map[string]*feed.Config) (feedChanges, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	previouslyRetired := s.retired
+	retired := map[string]bool{}
+	if s.retiredReader != nil {
+		var err error
+		retired, err = s.retiredReader.RetiredFeedIDs(context.Background())
+		if err != nil {
+			s.mu.Unlock()
+			return feedChanges{}, err
+		}
+	}
+	s.retired = retired
 
 	var (
 		changes feedChanges
 		result  []string
+		initial []struct {
+			config   *feed.Config
+			sequence uint64
+		}
 	)
 	for id, scheduled := range s.entries {
-		if _, ok := feeds[id]; !ok {
+		_, configured := feeds[id]
+		active := false
+		if state, ok := s.queue.(interface{ InFlightFeed(string) bool }); ok {
+			active = state.InFlightFeed(id)
+		}
+		if !configured || (retired[id] && !active) {
 			s.cron.Remove(scheduled.entry)
 			delete(s.entries, id)
 			changes.Removed = append(changes.Removed, id)
@@ -112,6 +168,9 @@ func (s *feedSchedule) Apply(feeds map[string]*feed.Config) (feedChanges, error)
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
+		if retired[id] {
+			continue
+		}
 		cfg := feeds[id]
 		existing, exists := s.entries[id]
 		if exists && reflect.DeepEqual(existing.config, cfg) {
@@ -137,11 +196,27 @@ func (s *feedSchedule) Apply(feeds map[string]*feed.Config) (feedChanges, error)
 		}
 		changes.Added = append(changes.Added, id)
 		hasExplicitSchedule := cfg.CronSchedule != ""
-		if !hasExplicitSchedule || s.noBanner {
-			s.enqueue(cfg, "initial")
+		if !previouslyRetired[id] && (!hasExplicitSchedule || s.noBanner) {
+			sequence := uint64(0)
+			if queue, ok := s.queue.(lifecycleEnqueuer); ok {
+				sequence = queue.LifecycleSequence(id)
+			}
+			initial = append(initial, struct {
+				config   *feed.Config
+				sequence uint64
+			}{cfg, sequence})
 		}
 	}
 	sort.Strings(changes.Removed)
+	s.mu.Unlock()
+	for _, item := range initial {
+		if queue, ok := s.queue.(lifecycleEnqueuer); ok {
+			enqueued := queue.EnqueueIfLifecycleSequence(item.config, item.sequence)
+			log.WithFields(log.Fields{"feed_id": item.config.ID, "reason": "initial", "enqueued": enqueued}).Info("initial feed update requested")
+			continue
+		}
+		s.enqueue(item.config, "initial")
+	}
 	if len(result) > 0 {
 		return changes, errors.New(strings.Join(result, "; "))
 	}

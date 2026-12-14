@@ -19,6 +19,7 @@ import (
 type FeedRuntime struct {
 	Config   *feed.Config
 	Schedule string
+	Retired  bool
 	// NextRun is zero when the feed is not scheduled.
 	NextRun time.Time
 	// RSSURL is the public address of the feed's RSS document, or empty when it is not known.
@@ -27,6 +28,9 @@ type FeedRuntime struct {
 
 // ErrFeedNotFound means a request named a feed that is not configured.
 var ErrFeedNotFound = errors.New("feed not found")
+
+// ErrFeedRetired means a configured feed is kept for subscribers but cannot update.
+var ErrFeedRetired = errors.New("feed is retired")
 
 // Runtime exposes the running configuration to the admin interface. It reflects reloads.
 type Runtime interface {
@@ -52,6 +56,7 @@ type Status struct {
 // FeedStatus summarizes one feed for the dashboard.
 type FeedStatus struct {
 	ID             string                `json:"id"`
+	Retired        bool                  `json:"retired"`
 	URL            string                `json:"url"`
 	Title          string                `json:"title,omitempty"`
 	Format         string                `json:"format"`
@@ -112,6 +117,7 @@ func feedStatus(runtimeFeed FeedRuntime, stored *model.Feed) FeedStatus {
 	cfg := runtimeFeed.Config
 	status := FeedStatus{
 		ID:       cfg.ID,
+		Retired:  runtimeFeed.Retired,
 		URL:      cfg.URL,
 		Format:   string(cfg.Format),
 		Schedule: runtimeFeed.Schedule,

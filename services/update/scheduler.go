@@ -17,14 +17,16 @@ import (
 )
 
 var (
-	metricQueueDepth      = expvar.NewInt("update_queue_depth")
-	metricActiveFeeds     = expvar.NewInt("update_active_feeds")
-	metricEnqueueRequests = expvar.NewInt("update_enqueue_requests_total")
-	metricEnqueueDropped  = expvar.NewInt("update_enqueue_deduplicated_total")
-	metricRunsStarted     = expvar.NewInt("update_runs_started_total")
-	metricRunsFinished    = expvar.NewInt("update_runs_finished_total")
-	metricRunsFailed      = expvar.NewInt("update_runs_failed_total")
-	metricProviderBlocked = expvar.NewInt("update_provider_limit_waits_total")
+	// ErrRetirementUncertain keeps the feed gated when the durable write cannot be resolved.
+	ErrRetirementUncertain = errors.New("feed retirement outcome uncertain")
+	metricQueueDepth       = expvar.NewInt("update_queue_depth")
+	metricActiveFeeds      = expvar.NewInt("update_active_feeds")
+	metricEnqueueRequests  = expvar.NewInt("update_enqueue_requests_total")
+	metricEnqueueDropped   = expvar.NewInt("update_enqueue_deduplicated_total")
+	metricRunsStarted      = expvar.NewInt("update_runs_started_total")
+	metricRunsFinished     = expvar.NewInt("update_runs_finished_total")
+	metricRunsFailed       = expvar.NewInt("update_runs_failed_total")
+	metricProviderBlocked  = expvar.NewInt("update_provider_limit_waits_total")
 )
 
 // FeedUpdater performs a single feed's update; Manager implements it. Scheduler depends on this
@@ -44,6 +46,14 @@ type RunWatcher interface {
 // ErrStopping finishes the watchers of updates that will not run because the scheduler stopped.
 var ErrStopping = errors.New("podsync is shutting down, so the update did not run")
 
+// ErrRetired finishes a queued run that was cancelled when its feed was retired.
+var ErrRetired = errors.New("feed was retired before its update started")
+
+type queuedFeed struct {
+	config   *feed.Config
+	sequence uint64
+}
+
 // Scheduler runs feed updates on a fixed pool of worker goroutines, fed by a bounded queue.
 // Enqueue is deduplicated: a feed already queued or already running is skipped rather than queued
 // twice. Some providers additionally get their own concurrency cap (see providerSem) independent
@@ -52,16 +62,21 @@ type Scheduler struct {
 	updater FeedUpdater
 	workers int
 
-	queue chan *feed.Config
+	queue chan queuedFeed
 
-	mu          sync.Mutex
-	enqueued    map[string]*feed.Config
-	inFlight    map[string]struct{}
-	watchers    map[string][]RunWatcher // by feed ID: who hears about its queued or running update
-	stopping    bool
-	activeRuns  int32
-	wg          sync.WaitGroup
-	providerSem map[model.Provider]chan struct{}
+	mu            sync.Mutex
+	enqueued      map[string]*feed.Config
+	queuedSeq     map[string]uint64
+	nextSeq       uint64
+	inFlight      map[string]struct{}
+	blocked       map[string]bool
+	lifecycleSeq  map[string]uint64
+	idleCallbacks map[string][]func()
+	watchers      map[string][]RunWatcher // by feed ID: who hears about its queued or running update
+	stopping      bool
+	activeRuns    int32
+	wg            sync.WaitGroup
+	providerSem   map[model.Provider]chan struct{}
 }
 
 // NewScheduler builds a Scheduler that dispatches updates to updater across workers goroutines,
@@ -75,12 +90,16 @@ func NewScheduler(updater FeedUpdater, workers int, queueSize int) *Scheduler {
 		queueSize = workers
 	}
 	s := &Scheduler{
-		updater:  updater,
-		workers:  workers,
-		queue:    make(chan *feed.Config, queueSize),
-		enqueued: map[string]*feed.Config{},
-		inFlight: map[string]struct{}{},
-		watchers: map[string][]RunWatcher{},
+		updater:       updater,
+		workers:       workers,
+		queue:         make(chan queuedFeed, queueSize),
+		enqueued:      map[string]*feed.Config{},
+		queuedSeq:     map[string]uint64{},
+		inFlight:      map[string]struct{}{},
+		blocked:       map[string]bool{},
+		lifecycleSeq:  map[string]uint64{},
+		idleCallbacks: map[string][]func(){},
+		watchers:      map[string][]RunWatcher{},
 		providerSem: map[model.Provider]chan struct{}{
 			model.ProviderRumble: make(chan struct{}, 1),
 		},
@@ -140,6 +159,22 @@ func (s *Scheduler) Enqueue(cfg *feed.Config) bool {
 // scheduler is stopping, w hears RunFinished(ErrStopping) at once. Either way w hears RunFinished
 // exactly once. w may be nil.
 func (s *Scheduler) EnqueueWatched(cfg *feed.Config, w RunWatcher) bool {
+	return s.enqueueWatched(cfg, w, nil)
+}
+
+// LifecycleSequence identifies the current retirement/restore generation.
+func (s *Scheduler) LifecycleSequence(id string) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lifecycleSeq[id]
+}
+
+// EnqueueIfLifecycleSequence rejects initial work prepared before a retirement.
+func (s *Scheduler) EnqueueIfLifecycleSequence(cfg *feed.Config, sequence uint64) bool {
+	return s.enqueueWatched(cfg, nil, &sequence)
+}
+
+func (s *Scheduler) enqueueWatched(cfg *feed.Config, w RunWatcher, expectedSequence *uint64) bool {
 	if cfg == nil {
 		log.Info("skipping update enqueue because feed config is nil")
 		return false
@@ -147,11 +182,22 @@ func (s *Scheduler) EnqueueWatched(cfg *feed.Config, w RunWatcher) bool {
 	metricEnqueueRequests.Add(1)
 
 	s.mu.Lock()
+	if expectedSequence != nil && s.lifecycleSeq[cfg.ID] != *expectedSequence {
+		s.mu.Unlock()
+		return false
+	}
 
 	if s.stopping {
 		log.WithFields(log.Fields{"feed_id": cfg.ID, "scheduler_ptr": fmt.Sprintf("%p", s)}).Info("skipping update enqueue because scheduler is stopping")
 		if w != nil {
 			w.RunFinished(ErrStopping)
+		}
+		s.mu.Unlock()
+		return false
+	}
+	if s.blocked[cfg.ID] {
+		if w != nil {
+			w.RunFinished(ErrRetired)
 		}
 		s.mu.Unlock()
 		return false
@@ -177,6 +223,9 @@ func (s *Scheduler) EnqueueWatched(cfg *feed.Config, w RunWatcher) bool {
 	}
 
 	s.enqueued[cfg.ID] = cfg
+	s.nextSeq++
+	sequence := s.nextSeq
+	s.queuedSeq[cfg.ID] = sequence
 	if w != nil {
 		s.watchers[cfg.ID] = []RunWatcher{w}
 	}
@@ -191,8 +240,68 @@ func (s *Scheduler) EnqueueWatched(cfg *feed.Config, w RunWatcher) bool {
 	// worker is mid-update, and workers need s.mu themselves (via startFeed/finishFeed) to make
 	// progress. Holding s.mu across this send would deadlock that case, since no worker could ever
 	// record completion and loop back to drain the queue.
-	s.queue <- cfg
+	s.queue <- queuedFeed{config: cfg, sequence: sequence}
 	return true
+}
+
+// RetireAfter commits the durable state while the scheduler lock excludes a new
+// start or enqueue, then blocks the feed and invalidates queued work. A failed
+// commit leaves the gate and queue unchanged. persist must not call the Scheduler.
+func (s *Scheduler) RetireAfter(id string, persist func() error, afterActive func()) (bool, error) {
+	s.mu.Lock()
+	var persistErr error
+	if persist != nil {
+		persistErr = persist()
+		if persistErr != nil && !errors.Is(persistErr, ErrRetirementUncertain) {
+			s.mu.Unlock()
+			return false, persistErr
+		}
+	}
+	s.blocked[id] = true
+	s.lifecycleSeq[id]++
+	if _, queued := s.enqueued[id]; queued {
+		delete(s.enqueued, id)
+		delete(s.queuedSeq, id)
+		metricQueueDepth.Set(int64(len(s.enqueued)))
+		for _, watcher := range s.watchers[id] {
+			watcher.RunFinished(ErrRetired)
+		}
+		delete(s.watchers, id)
+	}
+	_, active := s.inFlight[id]
+	if active && afterActive != nil {
+		s.idleCallbacks[id] = append(s.idleCallbacks[id], afterActive)
+	}
+	s.mu.Unlock()
+	return active, persistErr
+}
+
+// Retire blocks a feed without a persistent state change. Startup uses it for
+// feeds already retired in the management store.
+func (s *Scheduler) Retire(id string, afterActive func()) bool {
+	active, _ := s.RetireAfter(id, nil, afterActive)
+	return active
+}
+
+// Restore allows later enqueue requests. Invalidated queue items remain invalid.
+func (s *Scheduler) Restore(id string) {
+	s.mu.Lock()
+	delete(s.blocked, id)
+	s.lifecycleSeq[id]++
+	s.mu.Unlock()
+}
+
+func (s *Scheduler) Blocked(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.blocked[id]
+}
+
+func (s *Scheduler) InFlightFeed(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, active := s.inFlight[id]
+	return active
 }
 
 func (s *Scheduler) worker(ctx context.Context, workerID int) {
@@ -201,11 +310,14 @@ func (s *Scheduler) worker(ctx context.Context, workerID int) {
 		select {
 		case <-ctx.Done():
 			return
-		case cfg := <-s.queue:
+		case item := <-s.queue:
+			cfg := item.config
 			if cfg == nil {
 				continue
 			}
-			s.startFeed(cfg)
+			if !s.startFeed(item) {
+				continue
+			}
 			started := time.Now()
 			runCtx, executionID := withExecutionID(ctx, cfg.ID)
 			releaseProvider := s.acquireProviderSlot(cfg, executionID)
@@ -269,26 +381,37 @@ func (s *Scheduler) providerForFeed(cfg *feed.Config) (model.Provider, bool) {
 	return info.Provider, true
 }
 
-func (s *Scheduler) startFeed(cfg *feed.Config) {
+func (s *Scheduler) startFeed(item queuedFeed) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	cfg := item.config
+	if s.blocked[cfg.ID] || s.queuedSeq[cfg.ID] != item.sequence {
+		return false
+	}
 	delete(s.enqueued, cfg.ID)
+	delete(s.queuedSeq, cfg.ID)
 	s.inFlight[cfg.ID] = struct{}{}
 	metricQueueDepth.Set(int64(len(s.enqueued)))
 	for _, w := range s.watchers[cfg.ID] {
 		w.RunStarted()
 	}
+	return true
 }
 
 func (s *Scheduler) finishFeed(cfg *feed.Config, err error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	delete(s.inFlight, cfg.ID)
 	metricQueueDepth.Set(int64(len(s.enqueued)))
 	for _, w := range s.watchers[cfg.ID] {
 		w.RunFinished(err)
 	}
 	delete(s.watchers, cfg.ID)
+	callbacks := s.idleCallbacks[cfg.ID]
+	delete(s.idleCallbacks, cfg.ID)
+	s.mu.Unlock()
+	for _, callback := range callbacks {
+		callback()
+	}
 }
 
 // QueueDepth returns the number of feeds currently waiting to start.

@@ -16,3 +16,7 @@ Make permanent deletion of a feed hard to do by accident, as decided in `0018`.
 
 - Deleting a feed that is not retired is refused.
 - Deleting a retired feed requires a Recovery Vault backup, a dry-run plan, and the typed feed ID.
+
+## Implementation note
+
+`pkg/mgmtstore.ApplyReimport` currently deletes feeds in its confirmed removal path. P7-5 must apply the same retire-before-delete and Recovery Vault backup requirements there, or remove that deletion path, so re-import cannot bypass the permanent-deletion policy.

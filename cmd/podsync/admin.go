@@ -47,6 +47,13 @@ func (s scheduledUpdates) Enqueue(cfg *feed.Config) bool {
 	return queued
 }
 
+func (s scheduledUpdates) InFlightFeed(id string) bool {
+	if queue, ok := s.queue.(interface{ InFlightFeed(string) bool }); ok {
+		return queue.InFlightFeed(id)
+	}
+	return false
+}
+
 // rumbleSessionChecker is the part of update.Manager that reports Rumble session checks.
 type rumbleSessionChecker interface {
 	LastRumbleSessionCheck() (update.RumbleSessionCheck, bool)
@@ -71,6 +78,12 @@ func (r adminRuntime) UpdateNow(feedID string, watch update.RunWatcher) (bool, e
 	if !ok {
 		return false, errors.Wrapf(admin.ErrFeedNotFound, "%q", feedID)
 	}
+	if r.schedule.Retired(feedID) {
+		return false, admin.ErrFeedRetired
+	}
+	if blocked, ok := r.queue.(interface{ Blocked(string) bool }); ok && blocked.Blocked(feedID) {
+		return false, admin.ErrFeedRetired
+	}
 	return r.queue.EnqueueWatched(feedConfig, watch), nil
 }
 
@@ -80,11 +93,14 @@ func (r adminRuntime) Feeds() []admin.FeedRuntime {
 	cfg := r.reloader.Current()
 	feeds := make([]admin.FeedRuntime, 0, len(cfg.Feeds))
 	for id, feedConfig := range cfg.Feeds {
-		runtime := admin.FeedRuntime{Config: feedConfig, Schedule: feedCronSchedule(feedConfig)}
+		runtime := admin.FeedRuntime{Config: feedConfig, Schedule: feedCronSchedule(feedConfig), Retired: r.schedule.Retired(id)}
+		if runtime.Retired {
+			runtime.Schedule = ""
+		}
 		if r.hostname != "" {
 			runtime.RSSURL = feed.XMLURL(r.hostname, id)
 		}
-		if scheduled, ok := r.schedule.Lookup(id); ok {
+		if scheduled, ok := r.schedule.Lookup(id); ok && !runtime.Retired {
 			runtime.Schedule = scheduled.Spec
 			runtime.NextRun = scheduled.NextRun
 		}

@@ -3,10 +3,14 @@ package mgmtstore
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/pkg/errors"
 )
+
+// ErrCommitUncertain means a failed Commit did not prove whether the write persisted.
+var ErrCommitUncertain = errors.New("management write commit outcome uncertain")
 
 // Event is a change another store must make after a management write commits, such as an update
 // to Badger. The management write and its events commit together, so neither can happen without
@@ -75,7 +79,10 @@ func (s *Store) Write(ctx context.Context, fn func(tx *sql.Tx) error, events ...
 			return errors.Wrap(err, "record outbox event")
 		}
 	}
-	return errors.Wrap(tx.Commit(), "commit management write")
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("%w: %w", ErrCommitUncertain, err)
+	}
+	return nil
 }
 
 // Reconcile works through pending events in the order they were written. For each one it asks
