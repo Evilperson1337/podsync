@@ -223,7 +223,7 @@ func TestRetireRestoreRejectsInitialEnqueueFromOldLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, active)
 	scheduler.Restore(config.ID)
-	require.False(t, scheduler.EnqueueIfLifecycleSequence(config, sequence))
+	require.False(t, scheduler.EnqueueIfLifecycleSequence(config, nil, sequence))
 	require.Zero(t, scheduler.QueueDepth())
 }
 

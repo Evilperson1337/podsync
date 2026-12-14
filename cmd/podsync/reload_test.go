@@ -53,6 +53,8 @@ func (f *fakeCron) Remove(id cron.EntryID) {
 type fakeQueue struct {
 	enqueued []string
 	watchers []update.RunWatcher
+	// sequence is the lifecycle generation; a refused guarded enqueue is reported to its watcher.
+	sequence uint64
 }
 
 type blockingInitialQueue struct {
@@ -99,6 +101,21 @@ func (q *fakeQueue) Enqueue(cfg *feed.Config) bool {
 }
 
 func (q *fakeQueue) EnqueueWatched(cfg *feed.Config, w update.RunWatcher) bool {
+	q.watchers = append(q.watchers, w)
+	return q.Enqueue(cfg)
+}
+
+func (q *fakeQueue) LifecycleSequence(string) uint64 {
+	return q.sequence
+}
+
+func (q *fakeQueue) EnqueueIfLifecycleSequence(cfg *feed.Config, w update.RunWatcher, sequence uint64) bool {
+	if sequence != q.sequence {
+		if w != nil {
+			w.RunFinished(update.ErrRetired)
+		}
+		return false
+	}
 	q.watchers = append(q.watchers, w)
 	return q.Enqueue(cfg)
 }

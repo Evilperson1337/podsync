@@ -31,7 +31,16 @@ type adminRuntime struct {
 // watchedEnqueuer queues a feed update that a caller follows; implemented by update.Scheduler.
 type watchedEnqueuer interface {
 	EnqueueWatched(cfg *feed.Config, w update.RunWatcher) bool
+	LifecycleSequence(id string) uint64
+	EnqueueIfLifecycleSequence(cfg *feed.Config, w update.RunWatcher, sequence uint64) bool
 }
+
+// The schedule finds these through type assertions. A missing method would silently drop the
+// retirement guard, so the adapter must provide them.
+var (
+	_ feedEnqueuer      = scheduledUpdates{}
+	_ lifecycleEnqueuer = scheduledUpdates{}
+)
 
 // scheduledUpdates queues the updates the schedule starts and follows each as an operation owned
 // by the system, the same operation an "Update now" of the feed would follow.
@@ -45,6 +54,19 @@ func (s scheduledUpdates) Enqueue(cfg *feed.Config) bool {
 		return s.queue.EnqueueWatched(cfg, watch), nil
 	})
 	return queued
+}
+
+// EnqueueIfLifecycleSequence queues the initial update of a feed only while its retirement
+// generation is unchanged, and follows it as an operation like any scheduled update.
+func (s scheduledUpdates) EnqueueIfLifecycleSequence(cfg *feed.Config, sequence uint64) bool {
+	_, queued, _ := admin.FollowFeedUpdate(s.ops, cfg.ID, operation.OwnerSystem, func(watch update.RunWatcher) (bool, error) {
+		return s.queue.EnqueueIfLifecycleSequence(cfg, watch, sequence), nil
+	})
+	return queued
+}
+
+func (s scheduledUpdates) LifecycleSequence(id string) uint64 {
+	return s.queue.LifecycleSequence(id)
 }
 
 func (s scheduledUpdates) InFlightFeed(id string) bool {

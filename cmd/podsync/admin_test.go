@@ -249,3 +249,22 @@ type noopWatcher struct{}
 
 func (*noopWatcher) RunStarted()       {}
 func (*noopWatcher) RunFinished(error) {}
+
+// A feed retired and restored after its initial update was prepared must not be queued by that
+// update, and the operation that followed it must not stay queued.
+func TestScheduledInitialUpdateFromOldLifecycleIsRefused(t *testing.T) {
+	queue := &fakeQueue{}
+	ops := operation.NewRegistry(nil)
+	scheduled := scheduledUpdates{ops: ops, queue: queue}
+	administrator := authz.Principal{Role: authz.RoleAdministrator, Authenticated: true}
+	show := &feed.Config{ID: "show"}
+
+	sequence := scheduled.LifecycleSequence(show.ID)
+	queue.sequence++ // retirement and restore since the initial update was prepared
+
+	assert.False(t, scheduled.EnqueueIfLifecycleSequence(show, sequence))
+	assert.Empty(t, queue.enqueued)
+	list := ops.List(administrator)
+	require.Len(t, list, 1)
+	assert.Equal(t, operation.Failed, list[0].State, "the refused update must not stay queued")
+}

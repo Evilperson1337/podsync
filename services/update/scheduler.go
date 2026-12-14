@@ -169,9 +169,11 @@ func (s *Scheduler) LifecycleSequence(id string) uint64 {
 	return s.lifecycleSeq[id]
 }
 
-// EnqueueIfLifecycleSequence rejects initial work prepared before a retirement.
-func (s *Scheduler) EnqueueIfLifecycleSequence(cfg *feed.Config, sequence uint64) bool {
-	return s.enqueueWatched(cfg, nil, &sequence)
+// EnqueueIfLifecycleSequence queues cfg only while the feed is still in the lifecycle generation
+// sequence was read in. A retirement or restore since then refuses it, and w hears
+// RunFinished(ErrRetired), so an operation following the update never stays queued.
+func (s *Scheduler) EnqueueIfLifecycleSequence(cfg *feed.Config, w RunWatcher, sequence uint64) bool {
+	return s.enqueueWatched(cfg, w, &sequence)
 }
 
 func (s *Scheduler) enqueueWatched(cfg *feed.Config, w RunWatcher, expectedSequence *uint64) bool {
@@ -183,6 +185,9 @@ func (s *Scheduler) enqueueWatched(cfg *feed.Config, w RunWatcher, expectedSeque
 
 	s.mu.Lock()
 	if expectedSequence != nil && s.lifecycleSeq[cfg.ID] != *expectedSequence {
+		if w != nil {
+			w.RunFinished(ErrRetired)
+		}
 		s.mu.Unlock()
 		return false
 	}
