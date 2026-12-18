@@ -8,6 +8,8 @@ Phase 5 is closed: P5-1 through P5-6 and the P5-5a to P5-5c sub-tickets are merg
 
 Phase 6 is closed: P6-1 through P6-7. P6-4 exposes cleanup previews, P6-5 encrypted backups with restore rehearsals, P6-6 the Engine Room (kept downloader versions with pin and rollback, self-update off by default) and the enforced hook allow-list, and P6-7 the shared dry-run and typed-confirmation safeguard behind storage cleanup, restore (with the Recovery Vault workspace) and re-import removal. P7-5 replaced re-import removal with permanent feed deletion on the same safeguard. Source deletion after a storage migration is not built.
 
+Phase 8 release gates are in progress. P8-6 is closed: `scripts/rehearsal.sh` runs configuration import, the store migration with a performed rollback, an isolated backup restore, and a local-to-S3 storage migration on fixtures, with the run recorded in `docs/release/rehearsal.md`.
+
 ## Standard checks
 
 Every ticket is done only when `go fmt ./...`, `golangci-lint run`, and `make test` pass, as the plan requires before each commit. Commits use Conventional Commits.
