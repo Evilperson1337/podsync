@@ -61,6 +61,35 @@ database files were kept under `upgrade/db/rolled-back`, and the base binary the
 restored store. The migration was applied again afterwards so the rest of the run used the
 current schema.
 
+## Release-candidate rerun (P8-7)
+
+The rehearsal was rerun at the release candidate after migrations 0022 to 0024 and the P8-5
+fixes landed, so the end-to-end record matches the schema the release ships.
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-18 (UTC) |
+| Revision | `7ebee442824f99229100e3d6b1351adaf707b0eb` |
+| Base revision for the store migration | `31fd03a88939a7ccd8097c65b6ffa4a2e9b366d0` (schema 14) |
+| Current schema | 24 |
+| Result | All 61 checks passed |
+| Log | `docs/release/rehearsal-2026-12-18.log` |
+
+Run it with:
+
+```sh
+scripts/rehearsal.sh docs/release/rehearsal-2026-12-18.log
+```
+
+The rerun imported the three-feed fixture, wrote ten pre-migration backups (v15 through v24),
+migrated the base store to schema 24, restored the `pre-v0015` backup to schema 14 with an
+identical dump, reopened it with the base binary, and migrated it again to schema 24 with the same
+rows. The backup rehearsal and isolated restore checked schema 24 and all four media objects, and
+the storage migration copied and verified all four objects before switching the configuration. The
+rollback record is in the log: `migrated v14 -> v24, restored
+management.sqlite.pre-v0015.20261218T135846.135996634Z.bak, store back at v14 with an identical
+dump; the migrated files were kept in /tmp/podsync-rehearsal.3wsl3M/upgrade/db/rolled-back`.
+
 ## Limits
 
 - The rehearsal runs offline against synthetic data. It makes no provider calls and does not

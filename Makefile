@@ -53,6 +53,13 @@ test:
 	go test -v ./...
 
 #
+# Check the written release approval before publishing or deploying
+#
+.PHONY: release-check
+release-check:
+	scripts/check-release-approval.sh
+
+#
 # Clean
 #
 .PHONY: clean

@@ -64,6 +64,7 @@ brew install yt-dlp ffmpeg go
 - [Getting started](./docs/getting-started.md)
 - [Audiobookshelf hardlink export](./docs/audiobookshelf.md)
 - [Admin interface](./docs/admin.md)
+- [Release package: notes, deployment and rollback](./docs/release/README.md)
 - [Rumble feeds and Premium episodes](./docs/rumble.md)
 
 ## 🌙 Nightly builds

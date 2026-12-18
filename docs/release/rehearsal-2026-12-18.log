@@ -1,0 +1,254 @@
+13:58:42Z Podsync migration and recovery rehearsal
+13:58:42Z date: 2026-12-18T13:58:42Z
+13:58:42Z revision: 7ebee442824f99229100e3d6b1351adaf707b0eb
+13:58:42Z base revision for the migration: 31fd03a88939a7ccd8097c65b6ffa4a2e9b366d0
+13:58:42Z work directory: /tmp/podsync-rehearsal.3wsl3M
+13:58:42Z == Step 0 (build and fixtures)
+13:58:42Z $ go build -trimpath -o /tmp/podsync-rehearsal.3wsl3M/bin/podsync ./cmd/podsync
+13:58:44Z   exit 0
+13:58:44Z $ go build -o /tmp/podsync-rehearsal.3wsl3M/bin/agetool ./scripts/rehearsal/agetool
+13:58:44Z   exit 0
+13:58:44Z $ go -C /tmp/podsync-rehearsal.3wsl3M/base-src build -trimpath -o /tmp/podsync-rehearsal.3wsl3M/bin/podsync-base ./cmd/podsync
+13:58:45Z   exit 0
+13:58:45Z store schema: base 14, current 24
+13:58:45Z generated a throwaway age key; recipient age1ld3auafnaazvc3s93xehn76erqwyvnkj7xjg47ep465jqlvnqphsgdg6ae
+13:58:45Z == Step 1 (configuration import)
+13:58:45Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync --config /tmp/podsync-rehearsal.3wsl3M/live/config.toml --no-config-watch &   (stopped with SIGTERM once it serves HTTP)
+    | time="2026-12-18T08:58:45-05:00" level=info msg="\n _______  _______  ______   _______           _        _______ \n(  ____ )(  ___  )(  __  \\ (  ____ \\|\\     /|( (    /|(  ____ \\\n| (    )|| (   ) || (  \\  )| (    \\/( \\   / )|  \\  ( || (    \\/\n| (____)|| |   | || |   ) || (_____  \\ (_) / |   \\ | || |      \n|  _____)| |   | || |   | |(_____  )  \\   /  | (\\ \\) || |      \n| (      | |   | || |   ) |      ) |   ) (   | | \\   || |      \n| )      | (___) || (__/  )/\\____) |   | |   | )  \\  || (____/\\\n|/       (_______)(______/ \\_______)   \\_/   |/    )_)(_______/\n"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="running podsync" arch= commit=none date=unknown version=dev
+    | time="2026-12-18T08:58:45-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    | time="2026-12-18T08:58:45-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="Imported 3 feeds and the global cleanup and downloader settings into the management store. From now on they are managed in the admin interface, and edits to them in the configuration file are ignored unless re-imported with podsync --reimport." config=/tmp/podsync-rehearsal.3wsl3M/live/config.toml
+    | time="2026-12-18T08:58:45-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="using yt-dlp 2026.12.12" path=/usr/bin/yt-dlp
+    | time="2026-12-18T08:58:45-05:00" level=info msg="found ffmpeg: ffmpeg version n9.1 Copyright (c) 2000-2026 the FFmpeg developers\nbuilt with gcc 16 (GCC)\nconfiguration: --prefix=/usr --disable-debug --disable-static --disable-stripping --enable-amf --enable-avisynth --enable-cuda-llvm --enable-lto --enable-fontconfig --enable-frei0r --enable-gmp --enable-gnutls --enable-gpl --enable-ladspa --enable-lcms2 --enable-libaom --enable-libass --enable-libbluray --enable-libbs2b --enable-libdav1d --enable-libdrm --enable-libdvdnav --enable-libdvdread --enable-libfreetype --enable-libfribidi --enable-libgsm --enable-libharfbuzz --enable-libiec61883 --enable-libjack --enable-libjxl --enable-libmodplug --enable-libmp3lame --enable-libopencore_amrnb --enable-libopencore_amrwb --enable-libopenjpeg --enable-libopenmpt --enable-libopus --enable-libplacebo --enable-libpulse --enable-librav1e --enable-librist --enable-librsvg --enable-librubberband --enable-libsnappy --enable-libsoxr --enable-libspeex --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libtheora --enable-libv4l2 --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpl --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxcb --enable-libxml2 --enable-libxvid --enable-libzimg --enable-libzmq --enable-nvdec --enable-nvenc --enable-opencl --enable-shared --enable-vapoursynth --enable-version3 --enable-vulkan --disable-decoder=magicyuv\nlibavutil      61. 19.100 / 61. 19.100\nlibavcodec     63. 24.100 / 63. 24.100\nlibavformat    63. 16.100 / 63. 16.100\nlibavdevice    63.  5.100 / 63.  5.100\nlibavfilter    12.  8.100 / 12.  8.100\nlibswscale     10.  5.100 / 10.  5.100\nlibswresample   7.  6.100 /  7.  6.100\n\nExiting with exit code 0\n"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="opening database \"/tmp/podsync-rehearsal.3wsl3M/live/db/episodes\""
+    | time="2026-12-18T08:58:45-05:00" level=info msg="All 0 tables opened in 0s\n"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="signature trim enabled" signatures_dir="/tmp/podsync-rehearsal.3wsl3M/live/media/<feed_id>/signatures" signatures_root=/tmp/podsync-rehearsal.3wsl3M/live/media
+    | time="2026-12-18T08:58:45-05:00" level=info msg="scheduler created" queue_size=64 scheduler_ptr=0x298babff1950 stopping=false workers=4
+    | time="2026-12-18T08:58:45-05:00" level=info msg="scheduler starting workers" scheduler_ptr=0x298babff1950 stopping=false
+    | time="2026-12-18T08:58:45-05:00" level=info msg="running listener at 127.0.0.1:31314"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="shutting down web server"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="shutting down cron"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="scheduler stop requested" scheduler_ptr=0x298babff1950
+    | time="2026-12-18T08:58:45-05:00" level=info msg="gracefully stopped"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="Got compaction priority: {level:0 score:1.73 dropPrefixes:[]}"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="Running for level: 0\n"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="LOG Compact 0->1, del 1 tables, add 1 tables, took 159.8µs\n"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="Compaction for level: 0 DONE"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="Force compaction on level 0 done"
+13:58:45Z   exit 0
+13:58:45Z   PASS: Podsync started and stopped cleanly (0)
+13:58:45Z   PASS: store is at the current schema (24)
+13:58:45Z   PASS: imported feeds (rehearsal-one,rehearsal-three,rehearsal-two)
+13:58:45Z   PASS: one import run recorded (import:3)
+13:58:45Z   PASS: custom title kept
+13:58:45Z   PASS: feed cleanup kept
+13:58:45Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync --config /tmp/podsync-rehearsal.3wsl3M/live/config.toml --reimport
+    | Re-import from /tmp/podsync-rehearsal.3wsl3M/live/config.toml:
+    |   Unchanged feeds: 3
+    | Nothing to apply.
+    ! time="2026-12-18T08:58:45-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    ! time="2026-12-18T08:58:45-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+13:58:45Z   exit 0
+13:58:45Z   PASS: re-import preview exit code (0)
+13:58:45Z   PASS: file and store agree after the import
+13:58:45Z   PASS: nothing to apply
+13:58:45Z   PASS: configuration file untouched by the import (3b80f1b0d801d8a1ab1312986d2607b14c58dfd8bc80fe905e8ae172f859eedc  -)
+13:58:45Z == Step 2 (store migration with rollback)
+13:58:45Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync-base --config /tmp/podsync-rehearsal.3wsl3M/upgrade/config.toml --no-config-watch &   (stopped with SIGTERM once it serves HTTP)
+    | time="2026-12-18T08:58:45-05:00" level=info msg="\n _______  _______  ______   _______           _        _______ \n(  ____ )(  ___  )(  __  \\ (  ____ \\|\\     /|( (    /|(  ____ \\\n| (    )|| (   ) || (  \\  )| (    \\/( \\   / )|  \\  ( || (    \\/\n| (____)|| |   | || |   ) || (_____  \\ (_) / |   \\ | || |      \n|  _____)| |   | || |   | |(_____  )  \\   /  | (\\ \\) || |      \n| (      | |   | || |   ) |      ) |   ) (   | | \\   || |      \n| )      | (___) || (__/  )/\\____) |   | |   | )  \\  || (____/\\\n|/       (_______)(______/ \\_______)   \\_/   |/    )_)(_______/\n"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="running podsync" arch= commit=none date=unknown version=dev
+    | time="2026-12-18T08:58:45-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    | time="2026-12-18T08:58:45-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="Imported 3 feeds and the global cleanup and downloader settings into the management store. From now on they are managed in the admin interface, and edits to them in the configuration file are ignored unless re-imported with podsync --reimport." config=/tmp/podsync-rehearsal.3wsl3M/upgrade/config.toml
+    | time="2026-12-18T08:58:45-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="using yt-dlp 2026.12.12" path=/usr/bin/yt-dlp
+    | time="2026-12-18T08:58:45-05:00" level=info msg="found ffmpeg: ffmpeg version n9.1 Copyright (c) 2000-2026 the FFmpeg developers\nbuilt with gcc 16 (GCC)\nconfiguration: --prefix=/usr --disable-debug --disable-static --disable-stripping --enable-amf --enable-avisynth --enable-cuda-llvm --enable-lto --enable-fontconfig --enable-frei0r --enable-gmp --enable-gnutls --enable-gpl --enable-ladspa --enable-lcms2 --enable-libaom --enable-libass --enable-libbluray --enable-libbs2b --enable-libdav1d --enable-libdrm --enable-libdvdnav --enable-libdvdread --enable-libfreetype --enable-libfribidi --enable-libgsm --enable-libharfbuzz --enable-libiec61883 --enable-libjack --enable-libjxl --enable-libmodplug --enable-libmp3lame --enable-libopencore_amrnb --enable-libopencore_amrwb --enable-libopenjpeg --enable-libopenmpt --enable-libopus --enable-libplacebo --enable-libpulse --enable-librav1e --enable-librist --enable-librsvg --enable-librubberband --enable-libsnappy --enable-libsoxr --enable-libspeex --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libtheora --enable-libv4l2 --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpl --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxcb --enable-libxml2 --enable-libxvid --enable-libzimg --enable-libzmq --enable-nvdec --enable-nvenc --enable-opencl --enable-shared --enable-vapoursynth --enable-version3 --enable-vulkan --disable-decoder=magicyuv\nlibavutil      61. 19.100 / 61. 19.100\nlibavcodec     63. 24.100 / 63. 24.100\nlibavformat    63. 16.100 / 63. 16.100\nlibavdevice    63.  5.100 / 63.  5.100\nlibavfilter    12.  8.100 / 12.  8.100\nlibswscale     10.  5.100 / 10.  5.100\nlibswresample   7.  6.100 /  7.  6.100\n\nExiting with exit code 0\n"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="opening database \"/tmp/podsync-rehearsal.3wsl3M/upgrade/db/episodes\""
+    | time="2026-12-18T08:58:45-05:00" level=info msg="All 0 tables opened in 0s\n"
+    | time="2026-12-18T08:58:45-05:00" level=info msg="signature trim enabled" signatures_dir="/tmp/podsync-rehearsal.3wsl3M/upgrade/media/<feed_id>/signatures" signatures_root=/tmp/podsync-rehearsal.3wsl3M/upgrade/media
+    | time="2026-12-18T08:58:45-05:00" level=info msg="scheduler created" queue_size=64 scheduler_ptr=0x400a7046720 stopping=false workers=4
+    | time="2026-12-18T08:58:45-05:00" level=info msg="scheduler starting workers" scheduler_ptr=0x400a7046720 stopping=false
+    | time="2026-12-18T08:58:45-05:00" level=info msg="running listener at 127.0.0.1:26562"
+    | time="2026-12-18T08:58:46-05:00" level=info msg="shutting down cron"
+    | time="2026-12-18T08:58:46-05:00" level=info msg="shutting down web server"
+    | time="2026-12-18T08:58:46-05:00" level=info msg="scheduler stop requested" scheduler_ptr=0x400a7046720
+    | time="2026-12-18T08:58:46-05:00" level=info msg="gracefully stopped"
+    | time="2026-12-18T08:58:46-05:00" level=info msg="Got compaction priority: {level:0 score:1.73 dropPrefixes:[]}"
+    | time="2026-12-18T08:58:46-05:00" level=info msg="Running for level: 0\n"
+    | time="2026-12-18T08:58:46-05:00" level=info msg="LOG Compact 0->1, del 1 tables, add 1 tables, took 147.731µs\n"
+    | time="2026-12-18T08:58:46-05:00" level=info msg="Compaction for level: 0 DONE"
+    | time="2026-12-18T08:58:46-05:00" level=info msg="Force compaction on level 0 done"
+13:58:46Z   exit 0
+13:58:46Z   PASS: base Podsync started and stopped cleanly (0)
+13:58:46Z   PASS: store written by the base revision (14)
+13:58:46Z   PASS: base revision imported the fixture (rehearsal-one,rehearsal-three,rehearsal-two)
+13:58:46Z pre-migration state: schema 14, dump sha256 d4ca0a526460b1d1, 19 tables
+13:58:46Z -- migrate: the current binary opens the store, which applies migrations 15..24
+13:58:46Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync --config /tmp/podsync-rehearsal.3wsl3M/upgrade/config.toml --reimport
+    | Re-import from /tmp/podsync-rehearsal.3wsl3M/upgrade/config.toml:
+    |   Unchanged feeds: 3
+    | Nothing to apply.
+    ! time="2026-12-18T08:58:46-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0015.20261218T135846.135996634Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0016.20261218T135846.138164399Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0017.20261218T135846.139578797Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0018.20261218T135846.141385743Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0019.20261218T135846.143201348Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0020.20261218T135846.145168274Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0021.20261218T135846.147307500Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0022.20261218T135846.149411479Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0023.20261218T135846.151579293Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0024.20261218T135846.155284969Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+13:58:46Z   exit 0
+13:58:46Z   PASS: migrating open exit code (0)
+13:58:46Z   PASS: migrated schema (24)
+13:58:46Z   PASS: one pre-migration backup per migration (10)
+13:58:46Z   PASS: integrity after migration (ok)
+13:58:46Z   PASS: pre-migration backup management.sqlite.pre-v0015.20261218T135846.135996634Z.bak
+13:58:46Z   PASS: imported rows survive the migration (f73d375da7c84470c72e5d922b85241b81682b2af2c07f450048ffa373486987  -)
+13:58:46Z   PASS: migrated store still matches the file
+13:58:46Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync-base --config /tmp/podsync-rehearsal.3wsl3M/upgrade/config.toml --reimport
+    | Re-import failed: database is at version 24, this binary knows up to 14: management store schema is newer than this version of Podsync understands
+    ! time="2026-12-18T08:58:46-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+13:58:46Z   exit 1
+13:58:46Z   PASS: base binary refuses the migrated store (1)
+13:58:46Z   PASS: refusal names the newer schema
+13:58:46Z -- rollback: restore the backup taken before migration 15 (Podsync stopped)
+13:58:46Z $ mv /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite /tmp/podsync-rehearsal.3wsl3M/upgrade/db/rolled-back/
+13:58:46Z   exit 0
+13:58:46Z $ cp /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0015.20261218T135846.135996634Z.bak /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite
+13:58:46Z   exit 0
+13:58:46Z   PASS: rollback restored the base schema (14)
+13:58:46Z   PASS: integrity after rollback (ok)
+13:58:46Z   PASS: foreign keys after rollback (0)
+13:58:46Z   PASS: no tables from newer migrations (0)
+13:58:46Z   PASS: full dump after rollback is identical to the pre-migration dump
+13:58:46Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync-base --config /tmp/podsync-rehearsal.3wsl3M/upgrade/config.toml --reimport
+    | Re-import from /tmp/podsync-rehearsal.3wsl3M/upgrade/config.toml:
+    |   Unchanged feeds: 3
+    | Nothing to apply.
+    ! time="2026-12-18T08:58:46-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    ! time="2026-12-18T08:58:46-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+13:58:46Z   exit 0
+13:58:46Z   PASS: base binary opens the rolled-back store (0)
+13:58:46Z   PASS: rolled-back store matches the file
+13:58:46Z ROLLBACK RECORD: migrated v14 -> v24, restored management.sqlite.pre-v0015.20261218T135846.135996634Z.bak, store back at v14 with an identical dump; the migrated files were kept in /tmp/podsync-rehearsal.3wsl3M/upgrade/db/rolled-back
+13:58:46Z -- roll forward again from the rolled-back store
+13:58:46Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync --config /tmp/podsync-rehearsal.3wsl3M/upgrade/config.toml --reimport
+    | Re-import from /tmp/podsync-rehearsal.3wsl3M/upgrade/config.toml:
+    |   Unchanged feeds: 3
+    | Nothing to apply.
+    ! time="2026-12-18T08:58:46-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0015.20261218T135846.258387789Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0016.20261218T135846.260354665Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0017.20261218T135846.261879617Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0018.20261218T135846.263985635Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0019.20261218T135846.266308981Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0020.20261218T135846.268554431Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0021.20261218T135846.271343900Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0022.20261218T135846.273474857Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0023.20261218T135846.276198819Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Backed up the management database to /tmp/podsync-rehearsal.3wsl3M/upgrade/db/management.sqlite.pre-v0024.20261218T135846.280295683Z.bak before migrating it"
+    ! time="2026-12-18T08:58:46-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+13:58:46Z   exit 0
+13:58:46Z   PASS: second migration exit code (0)
+13:58:46Z   PASS: second migration reaches the current schema (24)
+13:58:46Z   PASS: imported rows survive the second migration (f73d375da7c84470c72e5d922b85241b81682b2af2c07f450048ffa373486987  -)
+13:58:46Z == Step 3 (backup restore into an isolated directory)
+13:58:46Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync --config /tmp/podsync-rehearsal.3wsl3M/live/config.toml --backup
+    | {"id":"backup-20261218T135846Z-429166674.age","size":371992,"created_at":"2026-12-18T13:58:46.330859403Z"}
+    ! time="2026-12-18T08:58:46-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="opening database \"/tmp/podsync-rehearsal.3wsl3M/live/db/episodes\""
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="All 1 tables opened in 0s\n"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Replaying file id: 0 at offset: 88\n"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Replay took: 1.84µs\n"
+    ! time="2026-12-18T08:58:46-05:00" level=info msg="Got compaction priority: {level:0 score:1.73 dropPrefixes:[]}"
+13:58:46Z   exit 0
+13:58:46Z   PASS: backup exit code (0)
+13:58:46Z   PASS: backup backup-20261218T135846Z-429166674.age written to the vault
+13:58:46Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync --config /tmp/podsync-rehearsal.3wsl3M/live/config.toml --rehearse-backup backup-20261218T135846Z-429166674.age
+    | {"id":"rehearsal-2527367434","backup_id":"backup-20261218T135846Z-429166674.age","backup_sha256":"7c8f0c6d6cb5cd2ea8b7d1a4a389d89474e569d9ccefb0e6d514532b2b167d3d","database_sha256":"1cd14d93c029e5d120c1f012f40bb91adc22c49b7e3419332b1d1cacd94c0879","schema_version":24,"media_objects":4,"created_at":"2026-12-18T13:58:46.360926201Z"}
+    | Rehearsal passed in a separate private directory. Live data was unchanged; no restore was applied.
+    ! time="2026-12-18T08:58:46-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+13:58:46Z   exit 0
+13:58:46Z   PASS: rehearsal exit code (0)
+13:58:46Z   PASS: rehearsal passed
+13:58:46Z   PASS: rehearsal checked the current schema (24)
+13:58:46Z   PASS: rehearsal checked every media object (4)
+13:58:46Z   PASS: rehearsal directory keeps only its report (report.json)
+13:58:46Z   PASS: live data unchanged by the rehearsal (10 lines, sha256 07b5c98228e58980)
+13:58:46Z -- restore the backup into an isolated directory (admin.md stopped-Podsync restore, steps 2 and 4, aimed away from live data)
+13:58:46Z $ agetool decrypt identity.txt <vault/backup-20261218T135846Z-429166674.age | tar -x -C /tmp/podsync-rehearsal.3wsl3M/restore-isolated/db management.sqlite manifest.json
+13:58:46Z   PASS: restored database checksum matches the manifest (1cd14d93c029e5d120c1f012f40bb91adc22c49b7e3419332b1d1cacd94c0879)
+13:58:46Z   PASS: restored integrity (ok)
+13:58:46Z   PASS: restored schema (24)
+13:58:46Z   PASS: restored rows equal live rows (ad3912568b7fed63ef25f2d16c5843941f57b2ae2bb8fe030e0742c7e5b3ecc8  -)
+13:58:46Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync --config /tmp/podsync-rehearsal.3wsl3M/restore-isolated/config.toml --reimport
+    | Re-import from /tmp/podsync-rehearsal.3wsl3M/restore-isolated/config.toml:
+    |   Unchanged feeds: 3
+    | Nothing to apply.
+    ! time="2026-12-18T08:58:46-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    ! time="2026-12-18T08:58:46-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+13:58:46Z   exit 0
+13:58:46Z   PASS: Podsync opens the restored store (0)
+13:58:46Z   PASS: restored store matches the fixture
+13:58:46Z   PASS: live data unchanged by the isolated restore (10 lines, sha256 07b5c98228e58980)
+13:58:46Z == Step 4 (storage migration, local to S3-compatible)
+13:58:46Z $ docker run -d --name podsync-rehearsal-2993405 -p 127.0.0.1:31891:9000 -e RUSTFS_ACCESS_KEY=podsync-test -e RUSTFS_SECRET_KEY=podsync-test-secret rustfs/rustfs:latest
+    | 429df2252ad315a31cbd872b63b1f1bcf4f7f7d962be902089413ffc62ddbcd0
+13:58:46Z   exit 0
+13:58:47Z   PASS: bucket created (200)
+13:58:47Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync --config /tmp/podsync-rehearsal.3wsl3M/live/config.toml --migrate-storage /tmp/podsync-rehearsal.3wsl3M/destination.toml
+    |   rehearsal-one/empty.mp3  0 bytes  e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    |   rehearsal-one/episode one.mp3  19 bytes  e1b33769ad7d34216da3db8a3d45212097431b06268dd744bbc66ee379e90321
+    |   rehearsal-two.xml  24 bytes  77fe37910556ffa5131b000391248a051323d1530fe8b89566601f4f95f722ca
+    |   rehearsal-two/episode-two.m4a  300000 bytes  0dcad7acced8567a04d1d668ffcfaf039059df34aae57cf85b5a00ad558d3605
+    | Migration 789a1a1002f1069be1672c4538f26f43e8f9a3c0f5feb9fc3de3eb78d36cafb7: 4 objects, 300043 bytes. Source remains local until every destination checksum verifies.
+    | Nothing was copied or switched. Run the same command with --apply to copy, verify and switch. Source files will remain on disk.
+    ! time="2026-12-18T08:58:47-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    ! time="2026-12-18T08:58:47-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="opening database \"/tmp/podsync-rehearsal.3wsl3M/live/db/episodes\""
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="All 1 tables opened in 0s\n"
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="Replaying file id: 0 at offset: 88\n"
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="Replay took: 1.6µs\n"
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="Got compaction priority: {level:0 score:1.73 dropPrefixes:[]}"
+13:58:47Z   exit 0
+13:58:47Z   PASS: preview exit code (0)
+13:58:47Z   PASS: preview uploads nothing (0)
+13:58:47Z   PASS: preview leaves storage on local
+13:58:47Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync --config /tmp/podsync-rehearsal.3wsl3M/live/config.toml --migrate-storage /tmp/podsync-rehearsal.3wsl3M/destination.toml --apply
+    | Verified 1 of 4 objects
+    | Verified 2 of 4 objects
+    | Verified 3 of 4 objects
+    | Verified 4 of 4 objects
+    | Migration 789a1a1002f1069be1672c4538f26f43e8f9a3c0f5feb9fc3de3eb78d36cafb7 verified. Storage configuration switched to S3; start Podsync with /tmp/podsync-rehearsal.3wsl3M/live/config.toml. All source files remain at /tmp/podsync-rehearsal.3wsl3M/live/media. No source files were deleted.
+    ! time="2026-12-18T08:58:47-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    ! time="2026-12-18T08:58:47-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="opening database \"/tmp/podsync-rehearsal.3wsl3M/live/db/episodes\""
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="All 1 tables opened in 0s\n"
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="Replaying file id: 0 at offset: 88\n"
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="Replay took: 1.4µs\n"
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="uploading staged file to podsync-rehearsal" key=rehearsal/rehearsal-one/empty.mp3 temp_key=rehearsal/rehearsal-one/empty.mp3.tmp-1797602327838418901
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="uploading staged file to podsync-rehearsal" key="rehearsal/rehearsal-one/episode one.mp3" temp_key="rehearsal/rehearsal-one/episode one.mp3.tmp-1797602327872707968"
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="uploading staged file to podsync-rehearsal" key=rehearsal/rehearsal-two.xml temp_key=rehearsal/rehearsal-two.xml.tmp-1797602327897298736
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="uploading staged file to podsync-rehearsal" key=rehearsal/rehearsal-two/episode-two.m4a temp_key=rehearsal/rehearsal-two/episode-two.m4a.tmp-1797602327943602849
+    ! time="2026-12-18T08:58:47-05:00" level=info msg="Got compaction priority: {level:0 score:1.73 dropPrefixes:[]}"
+13:58:47Z   exit 0
+13:58:47Z   PASS: apply exit code (0)
+13:58:48Z   PASS: configuration switched to s3
+13:58:48Z   PASS: configuration backup written
+13:58:48Z   PASS: source files kept unchanged (4 lines, sha256 5e968d2e557560cf)
+13:58:48Z   PASS: s3 copy of rehearsal-one/empty.mp3 (e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855)
+13:58:48Z   PASS: s3 copy of rehearsal-one/episode one.mp3 (e1b33769ad7d34216da3db8a3d45212097431b06268dd744bbc66ee379e90321)
+13:58:48Z   PASS: s3 copy of rehearsal-two/episode-two.m4a (0dcad7acced8567a04d1d668ffcfaf039059df34aae57cf85b5a00ad558d3605)
+13:58:48Z   PASS: s3 copy of rehearsal-two.xml (77fe37910556ffa5131b000391248a051323d1530fe8b89566601f4f95f722ca)
+13:58:48Z   PASS: verified checkpoints in the store (4:4)
+13:58:48Z $ /tmp/podsync-rehearsal.3wsl3M/bin/podsync --config /tmp/podsync-rehearsal.3wsl3M/live/config.toml --check-config
+    | Configuration OK: /tmp/podsync-rehearsal.3wsl3M/live/config.toml (3 feeds)
+    ! time="2026-12-18T08:58:48-05:00" level=warning msg="tokens.youtube holds a literal key in the configuration file; move it to an environment variable (env:NAME) or a file (file:PATH)"
+13:58:48Z   exit 0
+13:58:48Z   PASS: switched configuration validates (0)
+13:58:48Z == All steps passed
