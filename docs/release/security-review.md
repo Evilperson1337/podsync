@@ -6,8 +6,8 @@ restores, outbound probes and webhooks, hooks, and the phase 8.1 security-adjace
 and evidence redaction).
 
 Reviewed worktree: `/home/josh/Projects/github.com/podsync-p8-5`, branch
-`p8-5-security-review` at commit `53a6f84` (based on `admin-ui` at `53a6f84`). Review date:
-2026-12-18. This review did not change product code or tests, made no provider calls, used no
+`p8-5-security-review`. Initial review at commit `53a6f84` (based on `admin-ui` at `53a6f84`);
+fixes re-tested at commit `a1e9961` on 2026-12-18. This review did not change product code or tests, made no provider calls, used no
 developer configuration or data, and used only synthetic fixtures in temporary directories under
 `/tmp/opencode`.
 
@@ -70,7 +70,7 @@ masked values (or render placeholders for secret paths), keeping the real values
 server side for validation and persistence. Add API tests asserting that validate, save, invalid
 save and import responses never contain a synthetic secret.
 
-**Status:** open; not fixed.
+**Status:** resolved in `a1e9961`; re-tested 2026-12-18 (see Re-test below).
 
 ### SEC-02 — Windows local public storage path traversal and unpublished-gate bypass
 
@@ -104,7 +104,7 @@ non-local paths and confine access with `os.OpenRoot` or `filepath.Localize`; no
 `\` in `publicStorageName`, and apply the same normalization before the unpublished gate. Add
 platform-independent traversal tests for encoded backslashes and a Windows-specific check.
 
-**Status:** open; not fixed.
+**Status:** resolved in `a1e9961`; re-tested 2026-12-18 (see Re-test below).
 
 ### SEC-03 — Public directory listings and staged files bypass unpublished gating
 
@@ -136,7 +136,7 @@ names), treat `name == id` as part of the unpublished namespace, and block stora
 names (`.tmp-*`) from public serving or store staging files outside the public root. Add tests for
 directory URLs, root listing and staged publication files with an unpublished feed.
 
-**Status:** open; not fixed.
+**Status:** resolved in `a1e9961`; re-tested 2026-12-18 (see Re-test below).
 
 ### SEC-04 — Feed IDs and custom format extensions are unvalidated path components
 
@@ -173,7 +173,7 @@ and leading dots); validate `custom_format.extension` as a simple extension toke
 only, no separators); keep path joins confined with root-relative validation. Add config and
 storage tests for traversal feed IDs and extensions.
 
-**Status:** open; not fixed.
+**Status:** resolved in `a1e9961`; re-tested 2026-12-18 (see Re-test below).
 
 ### SEC-05 — `shell = "none"` still runs a shell
 
@@ -196,7 +196,7 @@ storage tests for traversal feed IDs and extensions.
 `forceDirect` boolean) used by both `Mode` and `buildCommand`, and add tests that `none` never
 invokes a shell for single-string commands with shell syntax.
 
-**Status:** open; not fixed.
+**Status:** resolved in `a1e9961`; re-tested 2026-12-18 (see Re-test below).
 
 ### SEC-06 — Logs and `/api/status` expose unredacted URL/error secrets
 
@@ -227,7 +227,7 @@ invokes a shell for single-string commands with shell syntax.
 `FeedStatus.LastFailure` in `/api/status`); avoid logging raw source/media URLs or provider output.
 Add tests with synthetic URL queries in log messages/fields and `/api/status`.
 
-**Status:** open; not fixed.
+**Status:** resolved in `a1e9961`; re-tested 2026-12-18 (see Re-test below).
 
 ### SEC-07 — Management database and migration backups have default file permissions
 
@@ -247,7 +247,7 @@ Add tests with synthetic URL queries in log messages/fields and `/api/status`.
 creation and on the WAL/SHM files), and `chmod 0600` migration backup files. Add a test that
 asserts owner-only permissions on the database and pre-migration backup on Unix platforms.
 
-**Status:** open; not fixed.
+**Status:** resolved in `a1e9961`; re-tested 2026-12-18 (see Re-test below).
 
 ### SEC-08 — Recovery path restrictions bypassed with deprecated `server.data_dir`
 
@@ -274,7 +274,7 @@ asserts owner-only permissions on the database and pre-migration backup on Unix 
 calling `Recovery.Validate`, and validate recovery paths after all defaults/fallbacks. Add a
 config test for the legacy `server.data_dir` case.
 
-**Status:** open; not fixed.
+**Status:** resolved in `a1e9961`; re-tested 2026-12-18 (see Re-test below).
 
 ### SEC-09 — Disable/password-reset session revocation is not atomic with session lookup
 
@@ -298,7 +298,48 @@ and/or reject sessions whose local account is disabled/missing during session va
 preserving OIDC-only identities). Add a test that simulates a failure between the account update
 and session deletion and asserts the old session is refused.
 
-**Status:** open; not fixed.
+**Status:** resolved in `a1e9961`; re-tested 2026-12-18 (see Re-test below).
+
+## Re-test after fixes (2026-12-18)
+
+Worktree `/home/josh/Projects/github.com/podsync-p8-5` was fast-forwarded to `a1e9961` (fixes
+`4e79c48`, `a6052cc`, `ae028f6`, `a85a6ae`, `1de9e66`, `51bdcda`, `796db74`, plus docs). This
+re-test was independent: no product code or tests were changed, no provider calls were made,
+and only synthetic temporary fixtures under `/tmp/opencode` were used.
+
+| ID | Re-test result | Evidence |
+|---|---|---|
+| SEC-01 | resolved | Built-binary temp fixture with token arrays, `admin.password_hash` and `oidc.client_secret`: `GET /api/config` returned placeholders only; validate, valid save, invalid save, import (omitted and literal-secret), malformed import and export responses contained no secret values; saving a new `vimeo` secret wrote it to the config file while placeholders kept the token array and password hash; a temp admin server returning secret preview/error/reload_error from a fake store returned masked preview/errors/reload_error for the current secret. |
+| SEC-02 | resolved | Temp `pkg/fs` PoC: 11/11 traversal, backslash, encoded-like, absolute, drive, control, dot-segment and repeated-slash names rejected by `Open` and `BeginPublish`; directories rejected; symlink escape failed with `path escapes from parent`; valid nested names with spaces worked. Public HTTP temp server returned 404 with no outside content for encoded backslash/traversal paths. Windows cross-compilation of `pkg/fs`, `services/web` and `pkg/feed` succeeded (`go test -c`); no Windows runtime was available. |
+| SEC-03 | fixed for security behavior; regression R-01 open | Temp binary with an unpublished `news` feed returned 404 with no leak markers for `/`, `/news`, `/news/`, `/news.xml`, `/news/e1.mp3`, `/other/`, all `.tmp-*`/`.part` staged paths and encoded traversal; published `/other.xml` and `/other/o1.mp3` returned 200; S3 redirect and OPML filtering tests passed. R-01 records the public `web_ui` page regression. |
+| SEC-04 | resolved | Built binary `--check-config` rejected `[feeds."../escape"]` and `extension = "../m4a"` (exit 1, field messages); admin `PUT /api/config` rejected both with `422` at `feeds.<id>` / `feeds.show.custom_format.extension`; admin import rejected the unsafe feed ID with `422`; config file/stored feeds unchanged; valid `my show`, `news.daily` and `m4a` saved with `200`. |
+| SEC-05 | resolved | Temp Go PoC: `Shell: "none"` reported `Mode() == direct`, `Invoke` failed without creating the shell marker, and a multi-argument direct command succeeded. Package tests also pass. |
+| SEC-06 | resolved | Temp `logbuf` and admin-server module: messages and `source_url`/`media_url`/`error` fields redacted to `https://...?...`, `Authorization: ***`; `/api/logs`, `/api/logs/download` and `/api/status` had zero synthetic secret hits while preserving hosts/paths/status. Temp `ytdl` fake-binary PoC had no URL/output/bearer secret in log output. Existing updater/log/status tests pass. |
+| SEC-07 | resolved | Temp Go PoC: pre-created `0644` `management.db` tightened to `0600` on open; fresh DB `0600`; snapshot `0600`; live `-wal`/`-shm` `0600`; built-binary fixture `management.db` was `600`. Tests `TestManagementDatabaseIsPrivate`, `TestMigrationBackupsArePrivate`, `TestSnapshotsArePrivate` and restore/preserved-copy mode assertions passed (Windows tests skip mode bits). |
+| SEC-08 | resolved | Built binary `--check-config` with legacy `server.data_dir`: vault and identity inside media failed with `recovery directory and identity must be outside media storage...` (exit 1); identity-only inside legacy media also failed (exit 1); explicit local storage failed (exit 1); valid legacy paths outside media passed (exit 0). Existing recovery config test passes. |
+| SEC-09 | resolved | Temp Go PoC: a disabled local account's surviving session row was refused by `Session` and removed; an OIDC-only identity session stayed valid; `SetUserDisabledAndEndSessions` cleared the account session atomically. Existing atomic disable/reset tests, session validation test and admin user/session tests pass. |
+
+Re-test commands: `go test ./pkg/fs ./services/web ./pkg/feed ./services/admin ./cmd/podsync ./pkg/mgmtstore ./pkg/recovery ./internal/logbuf ./services/update ./pkg/ytdl -count=1`; targeted `go test -v -run ...` for the security tests; `go test ./...`; `go test -race ./pkg/fs ./services/web ./pkg/feed ./services/admin ./cmd/podsync ./pkg/mgmtstore ./pkg/recovery ./internal/logbuf`; `node --test services/webui/` (527 passed); `node --test services/admin/ui/` (7 passed); `gofmt -l .` (clean); `golangci-lint run` (0 issues); `go build -o /tmp/opencode/podsync-p8-5-retest ./cmd/podsync`; Windows cross-compilation with `GOOS=windows GOARCH=amd64 go test -c` for `pkg/fs`, `services/web` and `pkg/feed`; plus the synthetic temp PoCs described in the table. Playwright was not rerun by this reviewer; the main session reports it passed on the merged tree.
+
+### Regression R-01 — public `web_ui` page returns 404 (open)
+
+**Affected:** `pkg/fs/local.go` (`Local.Open` special `/index.html` handling),
+`services/web/server.go` (`publicFileSystem`, `serveFile`/root directory handling).
+
+**Evidence:** With `server.web_ui = true` and a temp local storage directory, the old binary at
+`53a6f84` returned `200` (30,061 bytes) for `/` and `/index.html` (the embedded
+`./html/index.html` page). The fixed binary at `a1e9961` returned `404` (19 bytes) for both.
+`publicFileSystem.Open` strips the leading slash and passes relative `index.html` to
+`Local.Open`, whose special case only checks `/index.html`, and it rejects the directory `/`, so
+`http.FileServer` can no longer reach the embedded page. `server.web_ui` is still documented and
+`config.toml.example` still sets `web_ui = true`. No test covered this state.
+
+**Recommended fix:** preserve the embedded public page for `/` and `/index.html` when
+`web_ui` is enabled without re-enabling directory listings (for example, serve the embedded
+page from an explicit route or teach `Local`/`publicFileSystem` to allow the single index page
+while rejecting all directory URLs), and add a regression test with `web_ui = true`.
+
+**Status:** open; regression introduced by the SEC-02/SEC-03 storage confinement fix.
 
 ## Controls verified
 

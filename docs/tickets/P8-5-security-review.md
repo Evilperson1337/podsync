@@ -33,8 +33,9 @@ restore-gate changes.
 
 ## Findings
 
-Nine findings are open; none are fixed or accepted in writing yet (details and evidence are in
-`docs/release/security-review.md`):
+At the first review (`53a6f84`), all nine findings were open; they were subsequently fixed and
+re-tested at `a1e9961` as recorded below. Original evidence is in
+`docs/release/security-review.md`:
 
 - **SEC-01 High:** Config validate, save and import responses disclose write-only secrets
   (API tokens, admin password hash, OIDC secret) in `validation.preview` and import documents.
@@ -52,9 +53,26 @@ Nine findings are open; none are fixed or accepted in writing yet (details and e
 - **SEC-09 Low:** Account disable/password reset and session deletion are two writes; a failure
   or cancellation between them leaves a disabled/reset account's session valid.
 
+## Re-test after fixes (2026-12-18)
+
+The worktree was fast-forwarded to `a1e9961` with fixes for SEC-01 through SEC-09. An independent re-test (no product/test edits, synthetic fixtures under `/tmp/opencode`) verified every original finding with concrete temporary PoCs and the focused Go/Node gates. Full details and evidence are in `docs/release/security-review.md` under "Re-test after fixes".
+
+- **SEC-01:** resolved. Config GET/validate/save/invalid-save/import/export responses contain only masked secrets (token arrays, password hash, OIDC secret); internal save of a new secret still writes the config file; preview/error/reload_error masking verified.
+- **SEC-02:** resolved. Local storage rejects traversal, backslashes, encoded backslashes, absolute/drive/control/dot paths and symlink escapes; valid nested names work; Windows cross-compilation succeeded (`go test -c` for `pkg/fs`, `services/web`, `pkg/feed`).
+- **SEC-03:** security behavior fixed (directories, staged files, unpublished RSS/OPML/enclosures and traversal return 404 with no names or bytes; published files serve), but regression **R-01** is open.
+- **SEC-04:** resolved. Unsafe feed IDs and `custom_format.extension` rejected by config load (`--check-config`), admin validate/save and import with field errors; valid IDs (`my show`, `news.daily`) and `m4a` accepted.
+- **SEC-05:** resolved. `shell = "none"` reports direct mode, never invokes a shell for shell-like single strings, and multi-argument direct commands still work.
+- **SEC-06:** resolved. Messages/fields are redacted before log capture; `/api/logs`, `/api/logs/download`, `/api/status`, updater fields and youtube-dl log output retain hosts/paths but no URL-query/bearer/secret values.
+- **SEC-07:** resolved. Existing `0644` management DB is tightened to `0600`; fresh DB, WAL/SHM, migration backups, snapshots and restore copies are `0600` (non-Windows tests).
+- **SEC-08:** resolved. Legacy `server.data_dir` is used as the media root for recovery validation; vault/identity inside media are refused and valid outside paths pass.
+- **SEC-09:** resolved. Atomic disable/reset + session deletion and session validation refuse disabled/missing local accounts (deleting surviving rows) while OIDC-only sessions remain valid.
+
+**Commands run:** targeted package tests and focused re-test tests (`go test -count=1`), `go test ./...`, `go test -race` on all touched packages, `node --test services/webui/` (527 passed), `node --test services/admin/ui/` (7 passed), `gofmt -l .` (clean), `golangci-lint run` (0 issues), `go build` to `/tmp/opencode`, and Windows cross-compilation of `pkg/fs`, `services/web` and `pkg/feed`. Playwright was not rerun by this reviewer; the main session reports it passed on the merged tree.
+
+### Regression R-01 (open)
+
+With `server.web_ui = true`, the public server previously served the embedded page at `/` and `/index.html` (old binary `53a6f84`: `200`, 30,061 bytes). On `a1e9961`, both return `404` because `publicFileSystem` passes relative `index.html` while `Local.Open`'s special case checks `/index.html`, and root directory access is rejected. This is a user-facing regression from the SEC-02/SEC-03 confinement fix; a test with `web_ui = true` is needed. `server.web_ui` remains documented and `config.toml.example` still sets it.
+
 ## Status
 
-Open pending fixes and re-tests of SEC-01 through SEC-09, or written owner acceptance for any
-finding the owner chooses to accept. Re-test should verify the API secret masking, public storage
-path handling/directory handling, config path validation, hook `shell = "none"`, diagnostic
-redaction, database permissions, legacy recovery validation and session revocation failure path.
+Open: SEC-01 through SEC-09 are fixed and re-tested, but regression R-01 (public `web_ui` page) must be fixed and re-tested before closing this ticket.
