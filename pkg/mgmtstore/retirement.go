@@ -78,7 +78,7 @@ func (s *Store) SetFeedRetired(ctx context.Context, id string, expected int64, r
 	if !retire {
 		kind = signal.FeedRestored
 	}
-	event, err := s.newSignal(kind, id)
+	event, err := s.newSignal(kind, id, "")
 	if err != nil {
 		return FeedLifecycle{}, err
 	}

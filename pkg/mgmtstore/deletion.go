@@ -34,7 +34,7 @@ var feedRecordTables = []struct{ table, kind string }{
 
 // feedHistoryTables keep a deleted feed's rows: the event log and its incidents record what
 // happened to the feed, its deletion included, and age out under their own retention.
-var feedHistoryTables = []string{"signal_events", "signal_incidents"}
+var feedHistoryTables = []string{"signal_events", "signal_incidents", "signal_cooldowns", "signal_batches"}
 
 // FeedRecordCount is how many rows of one kind a feed has.
 type FeedRecordCount struct {
@@ -116,7 +116,7 @@ func (s *Store) MarkFeedDeleting(ctx context.Context, id string, expected int64)
 // belongs to it, and records the feed_deleted event with its outbox pointer, in one transaction.
 // The event is recorded before the feed's own signal rules go, so they can still match it.
 func (s *Store) DeleteFeed(ctx context.Context, id string) error {
-	event, err := s.newSignal(signal.FeedDeleted, id)
+	event, err := s.newSignal(signal.FeedDeleted, id, "")
 	if err != nil {
 		return err
 	}

@@ -93,14 +93,17 @@ func (s *Store) SetWebhookMaxAttempts(ctx context.Context, count int) error {
 }
 
 type WebhookDelivery struct {
-	ID            int64        `json:"id"`
-	Event         signal.Event `json:"event"`
-	DestinationID int64        `json:"destination_id"`
-	URLRef        string       `json:"-"`
-	Status        string       `json:"status"`
-	Attempts      int          `json:"attempts"`
-	NextAt        string       `json:"next_at"`
-	LastErrorCode string       `json:"last_error_code,omitempty"`
+	ID             int64        `json:"id"`
+	Event          signal.Event `json:"event"`
+	DestinationID  int64        `json:"destination_id"`
+	URLRef         string       `json:"-"`
+	Status         string       `json:"status"`
+	Attempts       int          `json:"attempts"`
+	NextAt         string       `json:"next_at"`
+	LastErrorCode  string       `json:"last_error_code,omitempty"`
+	BatchID        int64        `json:"batch_id,omitempty"`
+	DeliveryPolicy string       `json:"delivery_policy,omitempty"`
+	EventCount     int          `json:"event_count,omitempty"`
 }
 
 type WebhookAttempt struct {
@@ -154,13 +157,22 @@ func (s *Store) PrepareWebhookDeliveries(ctx context.Context) error {
 		}
 		createdAt := webhookTime(created)
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO signal_deliveries
-			(event_id, destination_id, url_ref, status, next_at, created_at, updated_at)
-			SELECT event_id, destination_id, url_ref, 'pending', ?, ?, ? FROM signal_event_targets WHERE event_id = ?`, createdAt, createdAt, createdAt, p.eventID); err != nil {
+			(event_id, destination_id, url_ref, status, batch_id, next_at, created_at, updated_at)
+			SELECT event_id, destination_id, url_ref, 'pending', 0,
+				CASE WHEN deliver_at <> '' AND deliver_at > ? THEN deliver_at ELSE ? END, ?, ?
+			FROM signal_event_targets WHERE event_id = ?`, createdAt, createdAt, createdAt, createdAt, p.eventID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET status = 'done', updated_at = ? WHERE id = ?`, webhookTime(s.now()), p.id); err != nil {
 			return err
 		}
+	}
+	settings, err := readSignalSettings(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := finalizeSignalBatches(ctx, tx, s.now(), settings); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -179,16 +191,19 @@ func (s *Store) ClaimDueWebhook(ctx context.Context) (WebhookDelivery, WebhookAt
 		return WebhookDelivery{}, WebhookAttempt{}, false, err
 	}
 	var d WebhookDelivery
-	err = tx.QueryRowContext(ctx, `SELECT d.id, e.id, e.type, e.severity, e.feed_id, e.occurred_at,
-		d.destination_id, d.url_ref, d.status, d.attempts, d.next_at, d.last_error_code
+	err = tx.QueryRowContext(ctx, `SELECT d.id, e.id, e.type, e.severity, e.feed_id, e.occurred_at, e.reason,
+		d.destination_id, d.url_ref, d.status, d.attempts, d.next_at, d.last_error_code, d.batch_id
 		FROM signal_deliveries d JOIN signal_events e ON e.id = d.event_id
 		WHERE d.status = 'pending' AND d.next_at <= ? ORDER BY d.next_at, d.id LIMIT 1`, now).
-		Scan(&d.ID, &d.Event.ID, &d.Event.Type, &d.Event.Severity, &d.Event.FeedID, &d.Event.OccurredAt,
-			&d.DestinationID, &d.URLRef, &d.Status, &d.Attempts, &d.NextAt, &d.LastErrorCode)
+		Scan(&d.ID, &d.Event.ID, &d.Event.Type, &d.Event.Severity, &d.Event.FeedID, &d.Event.OccurredAt, &d.Event.Reason,
+			&d.DestinationID, &d.URLRef, &d.Status, &d.Attempts, &d.NextAt, &d.LastErrorCode, &d.BatchID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WebhookDelivery{}, WebhookAttempt{}, false, tx.Commit()
 	}
 	if err != nil {
+		return WebhookDelivery{}, WebhookAttempt{}, false, err
+	}
+	if err := loadBatchPayload(ctx, tx, &d); err != nil {
 		return WebhookDelivery{}, WebhookAttempt{}, false, err
 	}
 	var maxAttempts int
@@ -284,8 +299,11 @@ func (s *Store) ListWebhookDeliveries(ctx context.Context, limit int) ([]Webhook
 	if limit < 1 || limit > 200 {
 		limit = 100
 	}
-	rows, err := s.db().QueryContext(ctx, `SELECT d.id, e.id, e.type, e.severity, e.feed_id, e.occurred_at, d.destination_id,
-		d.status, d.attempts, d.next_at, d.last_error_code FROM signal_deliveries d JOIN signal_events e ON e.id = d.event_id
+	rows, err := s.db().QueryContext(ctx, `SELECT d.id, e.id, e.type, e.severity, e.feed_id, e.occurred_at, e.reason, d.destination_id,
+		d.status, d.attempts, d.next_at, d.last_error_code, d.batch_id,
+		COALESCE((SELECT policy FROM signal_batches b WHERE b.id = d.batch_id), ''),
+		COALESCE((SELECT COUNT(*) FROM signal_batch_events be WHERE be.batch_id = d.batch_id), 0)
+		FROM signal_deliveries d JOIN signal_events e ON e.id = d.event_id
 		ORDER BY d.id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -294,10 +312,12 @@ func (s *Store) ListWebhookDeliveries(ctx context.Context, limit int) ([]Webhook
 	result := make([]WebhookDelivery, 0)
 	for rows.Next() {
 		var d WebhookDelivery
-		if err := rows.Scan(&d.ID, &d.Event.ID, &d.Event.Type, &d.Event.Severity, &d.Event.FeedID, &d.Event.OccurredAt,
-			&d.DestinationID, &d.Status, &d.Attempts, &d.NextAt, &d.LastErrorCode); err != nil {
+		if err := rows.Scan(&d.ID, &d.Event.ID, &d.Event.Type, &d.Event.Severity, &d.Event.FeedID, &d.Event.OccurredAt, &d.Event.Reason,
+			&d.DestinationID, &d.Status, &d.Attempts, &d.NextAt, &d.LastErrorCode, &d.BatchID, &d.DeliveryPolicy, &d.EventCount); err != nil {
 			return nil, err
 		}
+		d.Event.DeliveryPolicy = d.DeliveryPolicy
+		d.Event.EventCount = d.EventCount
 		result = append(result, d)
 	}
 	return result, rows.Err()
@@ -320,8 +340,23 @@ func (s *Store) ListWebhookAttempts(ctx context.Context, deliveryID int64) ([]We
 	return result, rows.Err()
 }
 
+// PruneWebhookAttempts keeps the 90-day boundary for webhook attempts and also
+// removes expired rule cooldowns and closed aggregate or digest batches.
 func (s *Store) PruneWebhookAttempts(ctx context.Context) error {
 	cutoff := webhookTime(s.now().Add(-90 * 24 * time.Hour))
-	_, err := s.db().ExecContext(ctx, `DELETE FROM signal_delivery_attempts WHERE started_at < ?`, cutoff)
-	return err
+	tx, err := s.db().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM signal_delivery_attempts WHERE started_at < ?`, cutoff); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM signal_cooldowns WHERE last_notified_at < ?`, cutoff); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM signal_batches WHERE flushed_at <> '' AND flushed_at < ?`, cutoff); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
