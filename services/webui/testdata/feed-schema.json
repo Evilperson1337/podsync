@@ -371,7 +371,7 @@
                 },
                 "shell": {
                   "type": "string",
-                  "description": "Shell for single-string commands: \"sh\", \"cmd\", \"powershell\" or \"pwsh\" (default: the platform shell)."
+                  "description": "Shell for single-string commands: \"sh\", \"cmd\", \"powershell\" or \"pwsh\"; \"none\" forces direct execution (default: the platform shell)."
                 },
                 "timeout": {
                   "type": "integer",
@@ -421,7 +421,7 @@
                 },
                 "shell": {
                   "type": "string",
-                  "description": "Shell for single-string commands: \"sh\", \"cmd\", \"powershell\" or \"pwsh\" (default: the platform shell)."
+                  "description": "Shell for single-string commands: \"sh\", \"cmd\", \"powershell\" or \"pwsh\"; \"none\" forces direct execution (default: the platform shell)."
                 },
                 "timeout": {
                   "type": "integer",

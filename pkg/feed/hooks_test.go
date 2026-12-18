@@ -102,13 +102,41 @@ func TestHookModeAndCommandPolicy(t *testing.T) {
 	assert.Equal(t, "direct", (&ExecHook{Command: []string{"echo", "hi"}}).Mode())
 	assert.Equal(t, "shell", (&ExecHook{Command: []string{"echo hi"}}).Mode())
 	assert.Equal(t, "shell", (&ExecHook{Command: []string{"echo hi"}, Shell: "sh"}).Mode())
+	assert.Equal(t, "direct", (&ExecHook{Command: []string{"echo hi"}, Shell: "none"}).Mode(), "none forces direct execution")
+	assert.Equal(t, "direct", (&ExecHook{Command: []string{"echo hi; touch x"}, Shell: " NONE "}).Mode(), "none is case-insensitive")
 	if runtime.GOOS != "windows" {
 		assert.NoError(t, ValidateHookCommand([]string{"echo hi"}, "sh"))
 	}
 	assert.NoError(t, ValidateHookCommand([]string{"echo", "hi"}, "none"))
+	assert.NoError(t, ValidateHookCommand([]string{"echo hi"}, "none"))
 	assert.ErrorContains(t, ValidateHookCommand([]string{"echo", "hi"}, "sh"), "multi-argument direct command")
 	assert.ErrorContains(t, ValidateHookCommand([]string{"echo hi"}, "zsh"), "unsupported hook shell")
 	assert.ErrorContains(t, (&ExecHook{Command: []string{"sh", "-c", "true"}, Shell: "sh"}).Invoke(nil), "multi-argument direct command")
+}
+
+// SEC-05: shell = "none" must force direct execution. A single-string command with shell syntax
+// must not reach sh or cmd.exe, so a shell side effect never happens and Mode reports direct.
+func TestHookShellNoneNeverRunsAShell(t *testing.T) {
+	tempDir := t.TempDir()
+	marker := filepath.Join(tempDir, "shell-side-effect.txt")
+	hook := &ExecHook{
+		Command: []string{fmt.Sprintf("echo hacked > %s", marker)},
+		Shell:   "none",
+		Timeout: 5,
+	}
+	assert.Equal(t, "direct", hook.Mode())
+	assert.Error(t, hook.Invoke(nil), "the shell-like single string fails as a direct executable")
+	_, err := os.Stat(marker)
+	assert.True(t, os.IsNotExist(err), "no shell ran, so no file was created")
+
+	// Multi-argument direct commands remain valid with shell = "none".
+	direct := &ExecHook{
+		Command: []string{os.Args[0], "-test.run=TestHookHelperProcess", "--", "stdout:direct-ok"},
+		Shell:   "none",
+		Timeout: 5,
+	}
+	assert.Equal(t, "direct", direct.Mode())
+	assert.NoError(t, direct.Invoke(nil))
 }
 
 func TestExecuteHook_CornerCases(t *testing.T) {

@@ -20,6 +20,8 @@ func TestValidateAllowedHooks(t *testing.T) {
 	valid := HooksConfig{Allowed: []AllowedHook{
 		{Name: "notify", Command: []string{"echo", "done"}, Timeout: 30},
 		{Name: "shell-hook_2", Command: []string{"echo second"}, Shell: "sh"},
+		{Name: "direct-only", Command: []string{"echo hi"}, Shell: "none"},
+		{Name: "direct-multi", Command: []string{"echo", "hi"}, Shell: "none"},
 	}}
 	assert.NoError(t, validateAllowedHooks(valid))
 
@@ -56,6 +58,27 @@ timeout = 15
 	assert.Equal(t, "notify", cfg.Hooks.Allowed[0].Name)
 	assert.Equal(t, []string{"echo", "done"}, cfg.Hooks.Allowed[0].Command)
 	assert.Equal(t, 15, cfg.Hooks.Allowed[0].Timeout)
+}
+
+func TestLoadConfigAcceptsHookShellNone(t *testing.T) {
+	data := []byte(`
+[feeds.news]
+url = "https://www.youtube.com/channel/SYNTHETIC"
+
+[[feeds.news.post_episode_download]]
+command = ["echo hi"]
+shell = "none"
+
+[[hooks.allow]]
+name = "notify"
+command = ["echo hi"]
+shell = "none"
+`)
+	cfg, err := loadConfigData(filepath.Join(t.TempDir(), "config.toml"), data)
+	require.NoError(t, err)
+	require.Len(t, cfg.Feeds["news"].PostEpisodeDownload, 1)
+	assert.Equal(t, "none", cfg.Feeds["news"].PostEpisodeDownload[0].Shell)
+	assert.Equal(t, "none", cfg.Hooks.Allowed[0].Shell)
 }
 
 func TestLoadConfigRejectsMultiArgumentHookWithShell(t *testing.T) {

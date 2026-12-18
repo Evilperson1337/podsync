@@ -42,8 +42,9 @@ type ExecHook struct {
 	Command []string `toml:"command" doc:"Command and arguments. A single string runs through a shell (see shell)."`
 
 	// Shell enables explicit shell execution for single-string commands.
-	// Supported values: "", "sh", "cmd", "powershell", "pwsh", "none".
-	Shell string `toml:"shell" doc:"Shell for single-string commands: \"sh\", \"cmd\", \"powershell\" or \"pwsh\" (default: the platform shell)."`
+	// Supported values: "", "sh", "cmd", "powershell", "pwsh", "none". "none" forces direct
+	// execution and never invokes a shell.
+	Shell string `toml:"shell" doc:"Shell for single-string commands: \"sh\", \"cmd\", \"powershell\" or \"pwsh\"; \"none\" forces direct execution (default: the platform shell)."`
 
 	// Timeout in seconds for command execution.
 	// If 0 or unset, defaults to 60 seconds.
@@ -123,7 +124,7 @@ func (h *ExecHook) Mode() string {
 	}
 	shell := normalizeShell(h.Shell)
 	command := strings.TrimSpace(h.Command[0])
-	if shell == "" && !looksLikeShellCommand(command) {
+	if shell == "none" || (shell == "" && !looksLikeShellCommand(command)) {
 		return "direct"
 	}
 	return "shell"
@@ -137,7 +138,7 @@ func ValidateHookCommand(command []string, shell string) error {
 	}
 	normalized := normalizeShell(shell)
 	switch normalized {
-	case "", "cmd", "powershell", "pwsh":
+	case "", "none", "cmd", "powershell", "pwsh":
 	case "sh":
 		if runtime.GOOS == "windows" {
 			return fmt.Errorf("hook shell %q is not supported on %s", shell, runtime.GOOS)
@@ -145,7 +146,7 @@ func ValidateHookCommand(command []string, shell string) error {
 	default:
 		return fmt.Errorf("unsupported hook shell %q", shell)
 	}
-	if len(command) > 1 && normalized != "" {
+	if len(command) > 1 && normalized != "" && normalized != "none" {
 		return fmt.Errorf("hook shell %q cannot be used with multi-argument direct command", shell)
 	}
 	return nil
@@ -198,11 +199,7 @@ func (h *ExecHook) Invoke(env []string) error {
 }
 
 func normalizeShell(shell string) string {
-	normalized := strings.ToLower(strings.TrimSpace(shell))
-	if normalized == "none" {
-		return ""
-	}
-	return normalized
+	return strings.ToLower(strings.TrimSpace(shell))
 }
 
 func (h *ExecHook) buildCommand(ctx context.Context) (*exec.Cmd, error) {
@@ -216,7 +213,7 @@ func (h *ExecHook) buildCommand(ctx context.Context) (*exec.Cmd, error) {
 	}
 
 	command := strings.TrimSpace(h.Command[0])
-	if shell == "" && !looksLikeShellCommand(command) {
+	if shell == "none" || (shell == "" && !looksLikeShellCommand(command)) {
 		return exec.CommandContext(ctx, command), nil
 	}
 
@@ -233,6 +230,8 @@ func looksLikeShellCommand(command string) bool {
 
 func shellCommand(shell, command string) (string, []string, error) {
 	switch shell {
+	case "none":
+		return "", nil, fmt.Errorf("hook shell %q forces direct execution", shell)
 	case "", "sh":
 		if runtime.GOOS == "windows" {
 			if shell == "sh" {

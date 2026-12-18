@@ -23,7 +23,7 @@ type HooksConfig struct {
 type AllowedHook struct {
 	Name    string   `toml:"name" doc:"Identifier a feed uses to select this command. Lowercase letters, digits, dashes, and underscores."`
 	Command []string `toml:"command" doc:"Command and arguments. Run directly unless shell is set."`
-	Shell   string   `toml:"shell" doc:"Shell for single-string commands: sh, cmd, powershell, or pwsh."`
+	Shell   string   `toml:"shell" doc:"Shell for single-string commands: sh, cmd, powershell, pwsh, or none to force direct execution."`
 	Timeout int      `toml:"timeout" doc:"Timeout in seconds."`
 }
 
