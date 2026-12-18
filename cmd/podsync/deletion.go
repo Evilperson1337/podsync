@@ -5,11 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
 
+	"github.com/mxpv/podsync/pkg/archive"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
+	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/pkg/recovery"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
@@ -46,6 +49,7 @@ type feedDeletion struct {
 	lifecycle *retirementController
 	vault     deletionVault // nil when no Recovery Vault is configured
 	data      feedData
+	ops       *operation.Registry
 	// reload applies the configuration without the deleted feed (configReloader.Reload).
 	reload func(reason string) (feedChanges, error)
 }
@@ -66,10 +70,10 @@ func (d *feedDeletion) planLocked(ctx context.Context, id string) (admin.FeedDel
 		return admin.FeedDeletionPlan{}, mgmtstore.ErrFeedNotRetired
 	case d.vault == nil:
 		return admin.FeedDeletionPlan{}, admin.ErrDeletionNeedsVault
-	case d.lifecycle.scheduler.InFlightFeed(id):
-		return admin.FeedDeletionPlan{}, admin.ErrFeedUpdating
 	}
-	plan := admin.FeedDeletionPlan{Feed: state}
+	plan := admin.FeedDeletionPlan{
+		Feed: state, Findings: []archive.Finding{}, Blockers: []admin.DeletionBlocker{},
+	}
 	if plan.Backup, err = d.backupSince(ctx, state.RetiredAt); err != nil {
 		return admin.FeedDeletionPlan{}, err
 	}
@@ -78,10 +82,90 @@ func (d *feedDeletion) planLocked(ctx context.Context, id string) (admin.FeedDel
 		return admin.FeedDeletionPlan{}, err
 	}
 	plan.Files, plan.Bytes, plan.Episodes = data.Files, data.Bytes, data.Episodes
+	if data.Findings != nil {
+		plan.Findings = data.Findings
+	}
 	if plan.Records, err = d.lifecycle.store.FeedRecords(ctx, id); err != nil {
 		return admin.FeedDeletionPlan{}, err
 	}
+	plan.Blockers = append(plan.Blockers, d.operationBlockers(id)...)
+	plan.Blockers = append(plan.Blockers, findingBlockers(data.Findings)...)
 	return plan, nil
+}
+
+func (d *feedDeletion) operationBlockers(id string) []admin.DeletionBlocker {
+	var unfinished []operation.Operation
+	if d.ops != nil {
+		unfinished = d.ops.Unfinished()
+	}
+	blockers := make([]admin.DeletionBlocker, 0, len(unfinished)+1)
+	if d.lifecycle.scheduler != nil && d.lifecycle.scheduler.InFlightFeed(id) {
+		blockers = append(blockers, admin.DeletionBlocker{
+			Kind: "active_update", Message: "An update of this feed is still running. Wait for it to finish before deleting the feed.",
+		})
+	}
+	for _, op := range unfinished {
+		kind := string(op.Kind)
+		if kind == "feed-deletion" {
+			continue
+		}
+		if strings.HasPrefix(kind, "recovery-") {
+			label := op.Label
+			if label == "" {
+				label = kind
+			}
+			blockers = append(blockers, admin.DeletionBlocker{
+				Kind: "recovery_operation", Message: fmt.Sprintf("Recovery Vault operation %q is still running or queued. Wait for it to finish before deleting the feed.", label),
+			})
+			continue
+		}
+		if op.FeedID != id {
+			continue
+		}
+		label := op.Label
+		if label == "" {
+			label = kind
+		}
+		blockers = append(blockers, admin.DeletionBlocker{
+			Kind: "active_operation", Message: fmt.Sprintf("Operation %q (%s) is %s for this feed. Wait for it to finish before deleting the feed.", label, kind, op.State),
+		})
+	}
+	return blockers
+}
+
+func findingBlockers(findings []archive.Finding) []admin.DeletionBlocker {
+	blockers := make([]admin.DeletionBlocker, 0, len(findings))
+	for _, finding := range archive.BlockingFindings(findings) {
+		blocker := admin.DeletionBlocker{Kind: string(finding.Kind), Name: finding.Name, EpisodeID: finding.EpisodeID, Title: finding.Title}
+		switch finding.Kind {
+		case archive.FindingProtected:
+			subject := finding.EpisodeID
+			if finding.Title != "" {
+				subject = fmt.Sprintf("%s (%s)", finding.Title, finding.EpisodeID)
+			}
+			blocker.Message = fmt.Sprintf("Media %s of protected or unpublished episode %s is retained. Resolve its protection or unpublish state before deleting the feed.", finding.Name, subject)
+		case archive.FindingShared:
+			blocker.Message = fmt.Sprintf("Object %s is shared or has ambiguous ownership. Resolve the shared reference before deleting the feed.", finding.Name)
+		case archive.FindingStaged:
+			blocker.Message = fmt.Sprintf("Temporary staged object %s is an unfinished publish. Finish or remove it before deleting the feed.", finding.Name)
+		case archive.FindingUnknown:
+			blocker.Message = fmt.Sprintf("Object %s is not classified for this feed. Inspect and resolve it before deleting the feed.", finding.Name)
+		default:
+			blocker.Message = finding.Reason
+		}
+		blockers = append(blockers, blocker)
+	}
+	return blockers
+}
+
+func (d *feedDeletion) currentBlockers(ctx context.Context, id string) ([]admin.DeletionBlocker, error) {
+	data, err := d.data.FeedData(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	blockers := d.operationBlockers(id)
+	blockers = append(blockers, findingBlockers(data.Findings)...)
+	return blockers, nil
 }
 
 // backupSince returns the newest backup created after retiredAt, or nil when there is none.
@@ -128,6 +212,9 @@ func (d *feedDeletion) deleteLocked(ctx context.Context, id string, accept func(
 	if err := accept(plan); err != nil {
 		return admin.FeedDeletionResult{}, err
 	}
+	if len(plan.Blockers) > 0 {
+		return admin.FeedDeletionResult{}, &admin.DeletionBlockedError{Blockers: plan.Blockers}
+	}
 	result := admin.FeedDeletionResult{FeedID: id, Files: len(plan.Files), Bytes: plan.Bytes, Episodes: plan.Episodes}
 	if plan.Backup != nil {
 		result.BackupID = plan.Backup.ID
@@ -138,6 +225,15 @@ func (d *feedDeletion) deleteLocked(ctx context.Context, id string, accept func(
 		}
 		result.BackupID = backup.ID
 	}
+	// Revalidate after the backup and before the store commits the deletion, so a blocker that
+	// appeared while the plan was being confirmed cannot start a partial deletion.
+	blockers, err := d.currentBlockers(ctx, id)
+	if err != nil {
+		return admin.FeedDeletionResult{}, err
+	}
+	if len(blockers) > 0 {
+		return admin.FeedDeletionResult{}, &admin.DeletionBlockedError{Blockers: blockers}
+	}
 	logger := log.WithFields(log.Fields{"feed_id": id, "backup": result.BackupID})
 	if _, err := d.lifecycle.store.MarkFeedDeleting(ctx, id, plan.Feed.Revision); err != nil {
 		if errors.Is(err, mgmtstore.ErrCommitUncertain) {
@@ -147,6 +243,9 @@ func (d *feedDeletion) deleteLocked(ctx context.Context, id string, accept func(
 	}
 	logger.Warn("permanent feed deletion started")
 	if err := d.data.DeleteFeedData(ctx, id); err != nil {
+		if errors.Is(err, update.ErrFeedDataBlocked) {
+			return admin.FeedDeletionResult{}, err
+		}
 		return admin.FeedDeletionResult{}, fmt.Errorf("%w: files and episode records: %v", admin.ErrDeletionIncomplete, err)
 	}
 	if err := d.lifecycle.store.DeleteFeed(ctx, id); err != nil && !d.gone(id) {

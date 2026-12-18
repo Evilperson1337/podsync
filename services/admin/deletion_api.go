@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	log "github.com/sirupsen/logrus"
 
 	"github.com/mxpv/podsync/pkg/apierror"
+	"github.com/mxpv/podsync/pkg/archive"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/pkg/recovery"
@@ -46,6 +48,38 @@ type FeedDeletionPlan struct {
 	Bytes    int64                 `json:"bytes"`
 	Episodes int                   `json:"episodes"`
 	Records  mgmtstore.FeedRecords `json:"records"`
+	// Findings are the shared storage classification for this feed and its objects.
+	Findings []archive.Finding `json:"findings"`
+	// Blockers lists every active job, shared, protected, staged or unknown object that must be
+	// resolved before the deletion can run.
+	Blockers []DeletionBlocker `json:"blockers"`
+}
+
+// DeletionBlocker is one reason permanent deletion is refused.
+type DeletionBlocker struct {
+	Kind      string `json:"kind"`
+	Message   string `json:"message"`
+	Name      string `json:"name,omitempty"`
+	EpisodeID string `json:"episode_id,omitempty"`
+	Title     string `json:"title,omitempty"`
+}
+
+// DeletionBlockedError refuses a deletion whose recomputed plan has blockers. Nothing is changed.
+type DeletionBlockedError struct {
+	Blockers []DeletionBlocker
+}
+
+func (e *DeletionBlockedError) Error() string {
+	return "deletion blocked: " + strings.Join(e.Messages(), " ")
+}
+
+// Messages returns each blocker's user-facing message.
+func (e *DeletionBlockedError) Messages() []string {
+	messages := make([]string, 0, len(e.Blockers))
+	for _, blocker := range e.Blockers {
+		messages = append(messages, blocker.Message)
+	}
+	return messages
 }
 
 // FeedDeletionResult is what a finished deletion removed.
@@ -68,6 +102,12 @@ type deletionPlan struct {
 }
 
 func sealDeletion(plan FeedDeletionPlan) (deletionPlan, error) {
+	if plan.Findings == nil {
+		plan.Findings = []archive.Finding{}
+	}
+	if plan.Blockers == nil {
+		plan.Blockers = []DeletionBlocker{}
+	}
 	sealed := deletionPlan{FeedDeletionPlan: plan, Effects: deletionEffects(plan)}
 	var err error
 	sealed.Seal, err = safeguard.Typed(struct {
@@ -177,6 +217,12 @@ func deletionFailure(err error) *apierror.Error {
 func writeDeletionError(w http.ResponseWriter, r *http.Request, err error) {
 	if failure := deletionFailure(err); failure != nil {
 		apierror.Write(w, r, failure)
+		return
+	}
+	var blocked *DeletionBlockedError
+	if errors.As(err, &blocked) {
+		message := "Deletion is blocked. Nothing was changed. Resolve these first: " + strings.Join(blocked.Messages(), " ")
+		apierror.Write(w, r, apierror.Conflict(message, ""))
 		return
 	}
 	switch {

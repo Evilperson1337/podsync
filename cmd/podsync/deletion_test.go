@@ -20,7 +20,9 @@ import (
 	"github.com/mxpv/podsync/pkg/fs"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/pkg/recovery"
+	"github.com/mxpv/podsync/pkg/safeguard"
 	"github.com/mxpv/podsync/pkg/signal"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
@@ -39,6 +41,7 @@ type deletionFixture struct {
 	schedule   *feedSchedule
 	controller *retirementController
 	deletion   *feedDeletion
+	ops        *operation.Registry
 	updates    *heldRetirementUpdate
 	reloads    int
 }
@@ -78,6 +81,8 @@ func newDeletionFixture(t *testing.T) *deletionFixture {
 	require.NoError(t, err)
 	f.manager, err = update.NewUpdater(feedsOf(deletionFeeds...), nil, "https://podsync.test", "", nil, f.database, storage)
 	require.NoError(t, err)
+	f.manager.SetEpisodePolicies(f.store)
+	f.ops = operation.NewRegistry(nil)
 
 	identity, err := age.GenerateX25519Identity()
 	require.NoError(t, err)
@@ -109,7 +114,7 @@ func (f *deletionFixture) start(t *testing.T) {
 	f.schedule.SetRetirementReader(f.store)
 	reloader := &configReloader{current: &Config{Feeds: f.storedFeeds(t)}}
 	f.controller = &retirementController{store: f.store, scheduler: f.scheduler, schedule: f.schedule, reloader: reloader}
-	f.deletion = &feedDeletion{lifecycle: f.controller, vault: f.vault, data: f.manager, reload: func(string) (feedChanges, error) {
+	f.deletion = &feedDeletion{lifecycle: f.controller, vault: f.vault, data: f.manager, ops: f.ops, reload: func(string) (feedChanges, error) {
 		f.reloads++
 		feeds := f.storedFeeds(t)
 		reloader.mu.Lock()
@@ -361,10 +366,154 @@ func TestFeedDeletionWaitsForAnActiveUpdate(t *testing.T) {
 		t.Fatal("update did not start")
 	}
 	f.retire(t, "show")
-	_, err := f.deletion.DeletionPlan(ctx, "show")
-	require.ErrorIs(t, err, admin.ErrFeedUpdating)
+	before := f.files(t)
+	plan, err := f.deletion.DeletionPlan(ctx, "show")
+	require.NoError(t, err)
+	require.Len(t, plan.Blockers, 1)
+	assert.Equal(t, "active_update", plan.Blockers[0].Kind)
+	_, err = f.deletion.DeleteFeed(ctx, "show", acceptAll)
+	var blocked *admin.DeletionBlockedError
+	require.ErrorAs(t, err, &blocked)
+	assert.Equal(t, before, f.files(t), "a blocked deletion changes no files")
+	assert.Zero(t, f.deletedEvents(t), "a blocked deletion records no feed_deleted event")
 	close(f.updates.release)
 	require.Eventually(t, func() bool { return !f.scheduler.InFlightFeed("show") }, time.Second, time.Millisecond)
-	_, err = f.deletion.DeletionPlan(ctx, "show")
+	plan, err = f.deletion.DeletionPlan(ctx, "show")
+	require.NoError(t, err)
+	assert.Empty(t, plan.Blockers)
+}
+
+func assertDeletionBlocked(t *testing.T, f *deletionFixture, id, kind, name string) {
+	t.Helper()
+	ctx := context.Background()
+	before := f.files(t)
+	plan, err := f.deletion.DeletionPlan(ctx, id)
+	require.NoError(t, err)
+	found := false
+	for _, blocker := range plan.Blockers {
+		if blocker.Kind == kind && (name == "" || blocker.Name == name) {
+			found = true
+			assert.Contains(t, blocker.Message, name)
+		}
+	}
+	assert.True(t, found, "expected blocker %s for %s, got %+v", kind, name, plan.Blockers)
+	if kind != "active_operation" && kind != "recovery_operation" && kind != "active_update" {
+		assert.NotEmpty(t, plan.Findings, "object blockers come from the shared findings model")
+	}
+	_, err = f.deletion.DeleteFeed(ctx, id, acceptAll)
+	var blocked *admin.DeletionBlockedError
+	require.ErrorAs(t, err, &blocked)
+	assert.Equal(t, before, f.files(t), "blocked deletion changes no files")
+	state, err := f.store.FeedLifecycle(ctx, id)
+	require.NoError(t, err)
+	assert.False(t, state.Deleting(), "blocked deletion does not mark the feed deleting")
+	assert.Zero(t, f.deletedEvents(t), "blocked deletion records no feed_deleted event")
+	backups, err := f.vault.List(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, backups, "blocked deletion creates no backup")
+}
+
+func TestFeedDeletionBlocksOnActiveOperations(t *testing.T) {
+	ctx := context.Background()
+	f := newDeletionFixture(t)
+	f.retire(t, "show")
+	queued := f.ops.Start(operation.Spec{Kind: "signature-job", Label: "Check: show", FeedID: "show", Owner: "admin"})
+	assertDeletionBlocked(t, f, "show", "active_operation", "")
+	require.NoError(t, f.ops.Running(queued.ID))
+	assertDeletionBlocked(t, f, "show", "active_operation", "")
+	require.NoError(t, f.ops.Cancel(queued.ID))
+
+	recovery := f.ops.Start(operation.Spec{Kind: operation.Kind("recovery-backup"), Label: "Create encrypted backup", Owner: "admin"})
+	assertDeletionBlocked(t, f, "show", "recovery_operation", "")
+	require.NoError(t, f.ops.Cancel(recovery.ID))
+
+	plan, err := f.deletion.DeletionPlan(ctx, "show")
+	require.NoError(t, err)
+	assert.Empty(t, plan.Blockers)
+}
+
+func TestFeedDeletionBlocksOnStorageFindings(t *testing.T) {
+	ctx := context.Background()
+	f := newDeletionFixture(t)
+	f.retire(t, "show")
+	neighbour := f.neighbourFiles(t)
+
+	policy, err := f.store.ChangeEpisodePolicy(ctx, "show", "e1", "protect", "admin", 0)
+	require.NoError(t, err)
+	assertDeletionBlocked(t, f, "show", "protected", "show/e1.mp3")
+	_, err = f.store.ChangeEpisodePolicy(ctx, "show", "e1", "unprotect", "admin", policy.Revision)
+	require.NoError(t, err)
+
+	staged := filepath.Join(f.dataDir, "show", "e1.mp3.tmp-123456")
+	require.NoError(t, os.WriteFile(staged, []byte("partial"), 0o644))
+	assertDeletionBlocked(t, f, "show", "staged", "show/e1.mp3.tmp-123456")
+	require.NoError(t, os.Remove(staged))
+
+	unknown := filepath.Join(f.dataDir, "show", "unclassified.bin")
+	require.NoError(t, os.WriteFile(unknown, []byte("unclassified"), 0o644))
+	assertDeletionBlocked(t, f, "show", "unknown", "show/unclassified.bin")
+	require.NoError(t, os.Remove(unknown))
+
+	nested := &feed.Config{ID: "show/inner", URL: "https://example.com/inner", Format: model.FormatAudio}
+	feeds := feedsOf(deletionFeeds...)
+	feeds[nested.ID] = nested
+	f.manager.SetFeeds(feeds)
+	require.NoError(t, f.database.AddFeed(ctx, nested.ID, &model.Feed{ID: nested.ID, Title: nested.ID, Format: model.FormatAudio, Episodes: []*model.Episode{
+		{ID: "e1", Title: "Nested", VideoURL: "https://example.com/nested", PubDate: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), Status: model.EpisodePublished, Size: 5},
+	}}))
+	shared := filepath.Join(f.dataDir, "show", "inner", "e1.mp3")
+	require.NoError(t, os.MkdirAll(filepath.Dir(shared), 0o755))
+	require.NoError(t, os.WriteFile(shared, []byte("shared"), 0o644))
+	assertDeletionBlocked(t, f, "show", "shared", "show/inner/e1.mp3")
+	assert.Equal(t, neighbour, f.neighbourFiles(t), "the neighbour is never changed by a blocked deletion")
+	_, err = os.Stat(shared)
+	require.NoError(t, err, "a shared object is not deleted when deletion is blocked")
+}
+
+func TestFeedDeletionRefusesStalePlanWhenBlockerAppears(t *testing.T) {
+	ctx := context.Background()
+	f := newDeletionFixture(t)
+	f.retire(t, "show")
+	before := f.files(t)
+	plan, err := f.deletion.DeletionPlan(ctx, "show")
+	require.NoError(t, err)
+	require.Empty(t, plan.Blockers)
+	oldSeal, err := safeguard.Typed(plan, plan.Feed.ID)
+	require.NoError(t, err)
+	oldRequest := safeguard.Request{Token: oldSeal.Token, Confirm: plan.Feed.ID}
+
+	staged := filepath.Join(f.dataDir, "show", "e1.mp3.tmp-555")
+	require.NoError(t, os.WriteFile(staged, []byte("partial"), 0o644))
+
+	var seen admin.FeedDeletionPlan
+	_, err = f.deletion.DeleteFeed(ctx, "show", func(current admin.FeedDeletionPlan) error {
+		seen = current
+		seal, err := safeguard.Typed(current, current.Feed.ID)
+		if err != nil {
+			return err
+		}
+		return seal.Check(oldRequest)
+	})
+	require.ErrorIs(t, err, safeguard.ErrStale, "a blocker appearing after the plan makes it stale")
+	require.NotEmpty(t, seen.Blockers)
+	after := f.files(t)
+	delete(after, "show/e1.mp3.tmp-555")
+	assert.Equal(t, before, after, "a stale plan deletes no files")
+	state, err := f.store.FeedLifecycle(ctx, "show")
+	require.NoError(t, err)
+	assert.False(t, state.Deleting())
+	assert.Zero(t, f.deletedEvents(t))
+	backups, err := f.vault.List(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, backups)
+
+	fresh, err := safeguard.Typed(seen, seen.Feed.ID)
+	require.NoError(t, err)
+	_, err = f.deletion.DeleteFeed(ctx, "show", func(admin.FeedDeletionPlan) error {
+		return fresh.Check(safeguard.Request{Token: fresh.Token, Confirm: "show"})
+	})
+	var blocked *admin.DeletionBlockedError
+	require.ErrorAs(t, err, &blocked, "a fresh plan that lists a blocker still refuses to delete")
+	_, err = os.Stat(staged)
 	require.NoError(t, err)
 }

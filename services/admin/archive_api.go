@@ -35,9 +35,16 @@ func sealCleanup(preview update.CleanupPreview) (safeguard.Seal, error) {
 
 // ArchiveInventory is the last completed checksum scan in this process. A restart loses the cache.
 type ArchiveInventory struct {
-	Objects   []archive.Object `json:"objects"`
-	ScannedAt *time.Time       `json:"scanned_at,omitempty"`
-	Bytes     int64            `json:"bytes"`
+	Objects       []archive.Object  `json:"objects"`
+	Findings      []archive.Finding `json:"findings"`
+	FindingCounts map[string]int    `json:"finding_counts"`
+	ScannedAt     *time.Time        `json:"scanned_at,omitempty"`
+	Bytes         int64             `json:"bytes"`
+}
+
+// archiveReporter is implemented by an archive that classifies its inventory into findings.
+type archiveReporter interface {
+	ArchiveReport(context.Context, func(int, int)) (archive.Report, error)
 }
 
 func (s *Server) registerArchiveRoutes(mux *routeMux) {
@@ -54,6 +61,12 @@ func (s *Server) handleArchiveInventory(w http.ResponseWriter, r *http.Request) 
 	if snapshot.Objects == nil {
 		snapshot.Objects = []archive.Object{}
 	}
+	if snapshot.Findings == nil {
+		snapshot.Findings = []archive.Finding{}
+	}
+	if snapshot.FindingCounts == nil {
+		snapshot.FindingCounts = map[string]int{}
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, snapshot)
 }
@@ -69,19 +82,32 @@ func (s *Server) handleArchiveScan(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(base, 2*time.Hour)
 			defer cancel()
 			logTransition(op.ID, s.ops.Running(op.ID))
-			objects, err := s.opts.Archive.ArchiveInventory(ctx, func(done, total int) {
+			progress := func(done, total int) {
 				if total > 0 {
 					logTransition(op.ID, s.ops.Progress(op.ID, float64(done)/float64(total)))
 				}
-			})
+			}
+			var report archive.Report
+			var err error
+			if reporter, ok := s.opts.Archive.(archiveReporter); ok {
+				report, err = reporter.ArchiveReport(ctx, progress)
+			} else {
+				report.Objects, err = s.opts.Archive.ArchiveInventory(ctx, progress)
+			}
 			if err != nil {
 				log.WithError(err).Error("archive inventory failed")
 				logTransition(op.ID, s.ops.Fail(op.ID, "The storage scan failed. The previous inventory is unchanged; check the server log."))
 				return
 			}
 			now := time.Now().UTC()
-			snapshot := ArchiveInventory{Objects: objects, ScannedAt: &now}
-			for _, item := range objects {
+			if report.Findings == nil {
+				report.Findings = []archive.Finding{}
+			}
+			if report.FindingCounts == nil {
+				report.FindingCounts = archive.CountFindings(report.Findings)
+			}
+			snapshot := ArchiveInventory{Objects: report.Objects, Findings: report.Findings, FindingCounts: report.FindingCounts, ScannedAt: &now}
+			for _, item := range report.Objects {
 				snapshot.Bytes += item.Size
 			}
 			s.archiveMu.Lock()

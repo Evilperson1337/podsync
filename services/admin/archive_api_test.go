@@ -22,11 +22,26 @@ import (
 type fakeArchive struct {
 	mu         sync.Mutex
 	candidates []string
+	findings   []archive.Finding
 	cleanups   int
 }
 
 func (*fakeArchive) ArchiveInventory(context.Context, func(int, int)) ([]archive.Object, error) {
 	return []archive.Object{{Object: fs.Object{Name: "show/ep.mp3", Size: 5}, SHA256: "checksum"}}, nil
+}
+
+func (f *fakeArchive) ArchiveReport(ctx context.Context, progress func(int, int)) (archive.Report, error) {
+	objects, err := f.ArchiveInventory(ctx, progress)
+	if err != nil {
+		return archive.Report{}, err
+	}
+	f.mu.Lock()
+	findings := append([]archive.Finding(nil), f.findings...)
+	f.mu.Unlock()
+	if findings == nil {
+		findings = []archive.Finding{}
+	}
+	return archive.Report{Objects: objects, Findings: findings, FindingCounts: archive.CountFindings(findings)}, nil
 }
 func (f *fakeArchive) ArchiveCleanupPreview(_ context.Context, id string) (update.CleanupPreview, error) {
 	f.mu.Lock()
@@ -80,6 +95,27 @@ func TestArchiveScanPublishesCompletedInventoryAsOperation(t *testing.T) {
 	assert.Contains(t, inventory.Body.String(), "checksum")
 	preview := serve(srv, requestFor("GET /api/v1/feeds/show/archive/cleanup-preview", cookie))
 	require.Equal(t, http.StatusOK, preview.Code)
+}
+
+func TestArchiveScanPublishesFindingsSeparatelyFromObjects(t *testing.T) {
+	srv, signIn := fullServer(t, nil)
+	cookie := signIn(authz.RoleAdministrator)
+	fake := srv.opts.Archive.(*fakeArchive)
+	fake.mu.Lock()
+	fake.findings = []archive.Finding{{Kind: archive.FindingStaged, Name: "show/ep.mp3.tmp-1", FeedID: "show", Reason: "Temporary staged object"}}
+	fake.mu.Unlock()
+	scan := serve(srv, requestFor("POST /api/v1/media-archive/scan", cookie))
+	require.Equal(t, http.StatusAccepted, scan.Code, scan.Body.String())
+	require.Eventually(t, func() bool {
+		srv.archiveMu.Lock()
+		defer srv.archiveMu.Unlock()
+		return srv.archiveSnapshot.ScannedAt != nil
+	}, time.Second, time.Millisecond)
+	inventory := serve(srv, requestFor("GET /api/v1/media-archive", cookie))
+	require.Equal(t, http.StatusOK, inventory.Code)
+	assert.Contains(t, inventory.Body.String(), `"objects":[{"name":"show/ep.mp3"`)
+	assert.Contains(t, inventory.Body.String(), `"findings":[{"kind":"staged","name":"show/ep.mp3.tmp-1"`)
+	assert.Contains(t, inventory.Body.String(), `"finding_counts":{"staged":1}`)
 }
 
 const cleanupRoute = "POST /api/v1/feeds/show/archive/cleanup"

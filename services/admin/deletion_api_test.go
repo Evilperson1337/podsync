@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mxpv/podsync/pkg/apierror"
+	"github.com/mxpv/podsync/pkg/archive"
 	"github.com/mxpv/podsync/pkg/authz"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/operation"
@@ -45,6 +46,9 @@ func (f *fakeDeletion) DeleteFeed(ctx context.Context, id string, accept func(Fe
 	}
 	if err := accept(plan); err != nil {
 		return FeedDeletionResult{}, err
+	}
+	if len(plan.Blockers) > 0 {
+		return FeedDeletionResult{}, &DeletionBlockedError{Blockers: plan.Blockers}
 	}
 	f.runs++
 	if f.runErr != nil {
@@ -151,6 +155,42 @@ func TestFeedDeletionRefusesAChangedPlan(t *testing.T) {
 	deletion.plan.Files = append(deletion.plan.Files, update.FeedFile{Name: "one/e2.mp3", Size: 5})
 	rec := sendJSON(t, srv, "POST /api/v1/feeds/one/delete", admin, safeguard.Request{Token: plan.Token, Confirm: "one"})
 	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Zero(t, deletion.runs)
+}
+
+func TestFeedDeletionPlanListsBlockersAndRefusesBlockedDeletion(t *testing.T) {
+	plan := retiredFeedPlan("one")
+	blocker := DeletionBlocker{
+		Kind: "shared", Name: "one/shared.mp3",
+		Message: "Object one/shared.mp3 is shared or has ambiguous ownership. Resolve the shared reference before deleting the feed.",
+	}
+	deletion := &fakeDeletion{plan: plan}
+	deletion.plan.Blockers = []DeletionBlocker{blocker}
+	deletion.plan.Findings = []archive.Finding{{Kind: archive.FindingShared, Name: "one/shared.mp3", FeedID: "one", Reason: blocker.Message}}
+	srv, signIn := deletionServer(t, deletion)
+	admin := signIn(authz.RoleAdministrator)
+
+	read := readDeletionPlan(t, srv, admin, "one")
+	require.Len(t, read.Blockers, 1)
+	assert.Equal(t, "shared", read.Blockers[0].Kind)
+	assert.Equal(t, "one/shared.mp3", read.Blockers[0].Name)
+	assert.Contains(t, read.Blockers[0].Message, "shared reference")
+	rec := sendJSON(t, srv, "POST /api/v1/feeds/one/delete", admin, safeguard.Request{Token: read.Token, Confirm: "one"})
+	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "one/shared.mp3")
+	assert.Contains(t, rec.Body.String(), "Resolve these first")
+	assert.Zero(t, deletion.runs, "a blocked deletion never runs")
+}
+
+func TestFeedDeletionRefusesStalePlanWhenBlockerAppears(t *testing.T) {
+	deletion := &fakeDeletion{plan: retiredFeedPlan("one")}
+	srv, signIn := deletionServer(t, deletion)
+	admin := signIn(authz.RoleAdministrator)
+	plan := readDeletionPlan(t, srv, admin, "one")
+	deletion.plan.Blockers = []DeletionBlocker{{Kind: "staged", Name: "one/e1.mp3.tmp-1", Message: "Temporary staged object one/e1.mp3.tmp-1 is an unfinished publish."}}
+	rec := sendJSON(t, srv, "POST /api/v1/feeds/one/delete", admin, safeguard.Request{Token: plan.Token, Confirm: "one"})
+	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "The plan changed since it was shown")
 	assert.Zero(t, deletion.runs)
 }
 

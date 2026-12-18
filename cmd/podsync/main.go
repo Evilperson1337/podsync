@@ -467,7 +467,7 @@ func main() {
 				log.WithError(err).Warn("could not remove files an interrupted backup or rehearsal left in the Recovery Vault")
 			}
 		}
-		deletion := &feedDeletion{lifecycle: retirement, data: manager, reload: reloader.Reload}
+		deletion := &feedDeletion{lifecycle: retirement, data: manager, ops: operations, reload: reloader.Reload}
 		if vault != nil {
 			deletion.vault = vault
 		}
