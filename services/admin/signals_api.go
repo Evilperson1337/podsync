@@ -24,10 +24,14 @@ type Signals interface {
 	IncidentWindowSeconds(context.Context) (int, error)
 	SetIncidentWindowSeconds(context.Context, int) error
 	CloseIncident(context.Context, int64) (signal.Incident, error)
+	SignalSettings(context.Context) (signal.Settings, error)
+	SetSignalSettings(context.Context, signal.Settings) error
 }
 
 func (s *Server) registerSignalRoutes(mux *routeMux) {
 	mux.HandleFunc("GET /api/v1/signals", s.handleSignals)
+	mux.HandleFunc("GET /api/v1/signals/settings", s.handleSignalSettings)
+	mux.HandleFunc("PUT /api/v1/signals/settings", s.handleSignalSettings)
 	mux.HandleFunc("POST /api/v1/signals/rules", s.handleSaveSignalRule)
 	mux.HandleFunc("PUT /api/v1/signals/rules/{id}", s.handleSaveSignalRule)
 	mux.HandleFunc("DELETE /api/v1/signals/rules/{id}", s.handleDeleteSignalRule)
@@ -57,6 +61,11 @@ func (s *Server) handleSignals(w http.ResponseWriter, r *http.Request) {
 		apierror.Write(w, r, err)
 		return
 	}
+	settings, err := s.opts.Signals.SignalSettings(r.Context())
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, struct {
 		Catalogue     []signal.Definition `json:"catalogue"`
@@ -65,7 +74,60 @@ func (s *Server) handleSignals(w http.ResponseWriter, r *http.Request) {
 		Incidents     []signal.Incident   `json:"incidents"`
 		IncidentsMore bool                `json:"incidents_has_more"`
 		WindowSeconds int                 `json:"incident_window_seconds"`
-	}{signal.Catalogue(), events, rules, incidents, more, windowSeconds})
+		Settings      signal.Settings     `json:"settings"`
+	}{signal.Catalogue(), events, rules, incidents, more, windowSeconds, settings})
+}
+
+func (s *Server) handleSignalSettings(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		settings, err := s.opts.Signals.SignalSettings(r.Context())
+		if err != nil {
+			apierror.Write(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, settings)
+		return
+	}
+	var input struct {
+		QuietHoursEnabled *bool `json:"quiet_hours_enabled"`
+		QuietStartMinute  *int  `json:"quiet_start_minute"`
+		QuietEndMinute    *int  `json:"quiet_end_minute"`
+		CriticalFallback  *bool `json:"critical_fallback"`
+		DigestHour        *int  `json:"digest_hour"`
+	}
+	if !decodeStrictJSON(w, r, &input) {
+		return
+	}
+	settings, err := s.opts.Signals.SignalSettings(r.Context())
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	if input.QuietHoursEnabled != nil {
+		settings.QuietHoursEnabled = *input.QuietHoursEnabled
+	}
+	if input.QuietStartMinute != nil {
+		settings.QuietStartMinute = *input.QuietStartMinute
+	}
+	if input.QuietEndMinute != nil {
+		settings.QuietEndMinute = *input.QuietEndMinute
+	}
+	if input.CriticalFallback != nil {
+		settings.CriticalFallback = *input.CriticalFallback
+	}
+	if input.DigestHour != nil {
+		settings.DigestHour = *input.DigestHour
+	}
+	if err := settings.Validate(); err != nil {
+		apierror.Write(w, r, apierror.Invalid(err.Error(), nil))
+		return
+	}
+	if err := s.opts.Signals.SetSignalSettings(r.Context(), settings); err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleIncidentPage(w http.ResponseWriter, r *http.Request) {
@@ -178,6 +240,11 @@ func (s *Server) handleSaveSignalRule(w http.ResponseWriter, r *http.Request) {
 	saved, err := s.opts.Signals.SaveSignalRule(r.Context(), rule)
 	if errors.Is(err, sql.ErrNoRows) {
 		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindNotFound, Message: "Rule not found."})
+		return
+	}
+	var conflict *signal.RuleConflictError
+	if errors.As(err, &conflict) {
+		apierror.Write(w, r, &apierror.Error{Kind: apierror.KindConflict, Message: conflict.Error()})
 		return
 	}
 	if err != nil {

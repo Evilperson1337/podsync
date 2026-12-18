@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/netpolicy"
@@ -78,6 +79,39 @@ func TestWorkerRecordsPrivateDestinationRefusal(t *testing.T) {
 	attempts, err := store.ListWebhookAttempts(ctx, deliveries[0].ID)
 	require.NoError(t, err)
 	require.Equal(t, "destination_denied", attempts[0].ErrorCode)
+}
+
+func TestWorkerDeliversAggregatePayloadWithCountAndDetails(t *testing.T) {
+	ctx := context.Background()
+	store, _, err := mgmtstore.Open(ctx, filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+	_, err = store.SaveSignalRule(ctx, signal.Rule{Name: "group", Types: []signal.Type{signal.UpdateSucceeded}, MinSeverity: signal.Info, Enabled: true, Policy: signal.PolicyAggregate, GroupWindowSeconds: 1})
+	require.NoError(t, err)
+	var received signal.Event
+	var receivedID string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedID = r.Header.Get("X-Podsync-Event-ID")
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&received))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	t.Setenv("PODSYNC_TEST_AGGREGATE_WEBHOOK", server.URL)
+	_, err = store.SaveWebhookDestination(ctx, mgmtstore.WebhookDestination{Name: "receiver", URLRef: "env:PODSYNC_TEST_AGGREGATE_WEBHOOK", Enabled: true})
+	require.NoError(t, err)
+	first, err := store.EmitSignal(ctx, signal.UpdateSucceeded, "feed")
+	require.NoError(t, err)
+	_, err = store.EmitSignal(ctx, signal.UpdateSucceeded, "feed")
+	require.NoError(t, err)
+	time.Sleep(1200 * time.Millisecond)
+	client, err := netpolicy.NewProbeClient(server.URL, netpolicy.Config{PrivateCIDRs: []string{"127.0.0.1/32"}})
+	require.NoError(t, err)
+	require.NoError(t, (Worker{Store: store, Sender: client}).RunOnce(ctx))
+	require.Equal(t, first.ID, received.ID)
+	require.Equal(t, first.ID, receivedID)
+	require.Equal(t, "aggregate", received.DeliveryPolicy)
+	require.Equal(t, 2, received.EventCount)
+	require.Len(t, received.Events, 2)
 }
 
 func TestEveryCatalogueTypeCanReachWebhook(t *testing.T) {
