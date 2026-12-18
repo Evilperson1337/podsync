@@ -133,5 +133,6 @@ Nothing in phases 2 and 3 is left unowned. Every row above names an owner.
 
 | Decision (source) | Tests | Status | Owner ticket |
 |---|---|---|---|
-| The 29 acceptance scenarios are mapped to tests, fixtures, and results (`0019`) | `docs/release/traceability.md` (19 passed, 8 failed, 2 deferred approved 2026-12-17) | exists | P8-1 (done) |
+| The 29 acceptance scenarios are mapped to tests, fixtures, and results (`0019`) | `docs/release/traceability.md`; P8-1 recorded 19 passed, 8 failed, 2 deferred on 2026-12-17; after P8-2 UI-01 is passed: 20 passed, 8 failed, 1 deferred | exists | P8-1 (done), P8-2 (done) |
+| Every workspace is browser-tested at 390, 768, 1024 and 1440 px with no horizontal scroll at 390 and no duplicated header (`0019`, `PLAN.md` 8.2) | `e2e/workspaces.spec.mjs` (route completeness against `ROUTES`, all 23 routes × 4 widths), `e2e/auth.setup.mjs`, `e2e/fixture/main.go`, `e2e/global-setup.mjs`; run recorded in `docs/release/browser-suite.md` | exists (94 Playwright tests passed) | P8-2 (done) |
 | Migration and recovery paths run end to end on fixtures, with the rollback performed and recorded (`0019`) | `scripts/rehearsal.sh`, `docs/release/rehearsal.md`, `docs/release/rehearsal-2026-12-17.log` | exists (61 checks passed) | P8-6 (done) |
