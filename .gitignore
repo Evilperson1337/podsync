@@ -28,6 +28,9 @@ bin/
 node_modules/
 dist/
 venv/
+test-results/
+playwright-report/
+blob-report/
 
 .DS_Store
 /podsync
