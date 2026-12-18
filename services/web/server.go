@@ -9,9 +9,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strings"
 	"time"
+	"unicode"
 
 	log "github.com/sirupsen/logrus"
 
@@ -110,7 +112,7 @@ func New(cfg Config, storage http.FileSystem, database db.Storage) *Server {
 	// Runtime metrics (/debug/vars) are diagnostics, not public reads, so they live on the admin
 	// interface behind admin sign-in. See docs/wayfinder/tickets/0013-phase-3-access-control.md.
 
-	srv.Handler = mux
+	srv.Handler = guardPublicPaths(mux)
 
 	return &srv
 }
@@ -218,54 +220,153 @@ type redirector interface {
 	RedirectURL(name string) (string, bool, error)
 }
 
-// gateUnpublished refuses an unpublished feed's RSS and enclosures with a plain 404 before any
-// redirect, and filters the feed out of a served OPML document. Media stays in storage.
-func (s *Server) gateUnpublished(next http.Handler, storage http.FileSystem, base string) http.Handler {
+// guardPublicPaths rejects unsafe request paths before routing, so backslashes, control
+// characters and dot segments never reach the public file server or its lifecycle gate.
+func guardPublicPaths(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.lifecycle == nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
-			next.ServeHTTP(w, r)
+		if unsafePublicPath(r.URL) {
+			http.NotFound(w, r)
 			return
-		}
-		unpublished, err := s.lifecycle.UnpublishedFeedIDs(r.Context())
-		if err != nil {
-			log.WithError(err).Error("could not read feed unpublished state")
-			http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if len(unpublished) == 0 {
-			next.ServeHTTP(w, r)
-			return
-		}
-		name := publicStorageName(r.URL.Path, base)
-		for id := range unpublished {
-			if name == id+".xml" || strings.HasPrefix(name, id+"/") {
-				http.NotFound(w, r)
-				return
-			}
-		}
-		if name == "podsync.opml" {
-			if s.serveFilteredOPML(w, r, storage, unpublished) {
-				return
-			}
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// publicStorageName maps a request path under the configured base to its storage object name.
-func publicStorageName(requestPath, base string) string {
-	name := strings.TrimPrefix(requestPath, "/")
+func hasControlRune(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func unsafePublicPath(u *url.URL) bool {
+	requestPath := u.Path
+	if requestPath == "" || !strings.HasPrefix(requestPath, "/") {
+		return true
+	}
+	if strings.ContainsRune(requestPath, '\\') || hasControlRune(requestPath) {
+		return true
+	}
+	escaped := strings.ToLower(u.EscapedPath())
+	if strings.Contains(escaped, "%5c") || strings.Contains(escaped, "%00") {
+		return true
+	}
+	trimmed := strings.TrimPrefix(requestPath, "/")
+	trimmed = strings.TrimSuffix(trimmed, "/")
+	if trimmed == "" {
+		return false
+	}
+	for _, segment := range strings.Split(trimmed, "/") {
+		if segment == "." || segment == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+// publicStorageName maps a request path under the configured base to its validated storage object
+// name. It rejects backslashes, control characters, dot segments, empty segments and directory
+// style paths instead of cleaning them, so gating and file serving see the same name.
+func publicStorageName(requestPath, base string) (string, bool) {
+	if requestPath == "" || !strings.HasPrefix(requestPath, "/") {
+		return "", false
+	}
+	if strings.ContainsRune(requestPath, '\\') || hasControlRune(requestPath) {
+		return "", false
+	}
+	trimmed := strings.TrimPrefix(requestPath, "/")
 	base = strings.Trim(base, "/")
 	if base != "" {
-		name = strings.TrimPrefix(name, base+"/")
+		switch {
+		case trimmed == base:
+			trimmed = ""
+		case strings.HasPrefix(trimmed, base+"/"):
+			trimmed = trimmed[len(base)+1:]
+		default:
+			return "", false
+		}
 	}
-	return strings.TrimPrefix(path.Clean("/"+name), "/")
+	if trimmed == "" {
+		return "", true
+	}
+	if strings.HasSuffix(trimmed, "/") {
+		return "", false
+	}
+	parts := strings.Split(trimmed, "/")
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return "", false
+		}
+	}
+	return strings.Join(parts, "/"), true
+}
+
+// isStagedStorageName reports whether name is a temporary publish or partial file that must never
+// be served publicly.
+func isStagedStorageName(name string) bool {
+	for _, segment := range strings.Split(name, "/") {
+		lower := strings.ToLower(segment)
+		if strings.Contains(lower, ".tmp-") || strings.HasSuffix(lower, ".tmp") || strings.HasSuffix(lower, ".part") {
+			return true
+		}
+	}
+	return false
+}
+
+func unpublishedName(name string, unpublished map[string]bool) bool {
+	for id := range unpublished {
+		if strings.EqualFold(name, id) || strings.EqualFold(name, id+".xml") ||
+			strings.HasPrefix(strings.ToLower(name), strings.ToLower(id)+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// gateUnpublished refuses an unpublished feed's RSS, directories, enclosures and staged files with
+// a plain 404 before any redirect, and filters the feed out of a served OPML document. Names are
+// normalized once before both the gate and the file server or redirector see them.
+func (s *Server) gateUnpublished(next http.Handler, storage http.FileSystem, base string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name, ok := publicStorageName(r.URL.Path, base)
+		if !ok || name == "" || isStagedStorageName(name) {
+			http.NotFound(w, r)
+			return
+		}
+		if s.lifecycle != nil {
+			unpublished, err := s.lifecycle.UnpublishedFeedIDs(r.Context())
+			if err != nil {
+				log.WithError(err).Error("could not read feed unpublished state")
+				http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			if len(unpublished) > 0 {
+				if unpublishedName(name, unpublished) {
+					http.NotFound(w, r)
+					return
+				}
+				if strings.EqualFold(name, "podsync.opml") {
+					if s.serveFilteredOPML(w, r, storage, name, unpublished) {
+						return
+					}
+				}
+			}
+		}
+		normalized := r.Clone(r.Context())
+		u := *r.URL
+		u.Path = "/" + name
+		u.RawPath = ""
+		normalized.URL = &u
+		next.ServeHTTP(w, normalized)
+	})
 }
 
 // serveFilteredOPML writes the stored OPML with unpublished outlines removed. It reports false
 // when the OPML cannot be opened so the normal file server handles missing files.
-func (s *Server) serveFilteredOPML(w http.ResponseWriter, r *http.Request, storage http.FileSystem, unpublished map[string]bool) bool {
-	file, err := storage.Open("/podsync.opml")
+func (s *Server) serveFilteredOPML(w http.ResponseWriter, r *http.Request, storage http.FileSystem, name string, unpublished map[string]bool) bool {
+	file, err := storage.Open(name)
 	if err != nil {
 		return false
 	}
@@ -283,7 +384,7 @@ func (s *Server) serveFilteredOPML(w http.ResponseWriter, r *http.Request, stora
 		}
 		path := parsed.Path
 		for id := range unpublished {
-			if path == id+".xml" || strings.HasSuffix(path, "/"+id+".xml") {
+			if strings.EqualFold(path, id+".xml") || strings.HasSuffix(strings.ToLower(path), "/"+strings.ToLower(id)+".xml") {
 				return true
 			}
 		}
@@ -339,27 +440,57 @@ func filterOPML(data []byte, exclude func(xmlURL string) bool) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// publicFileSystem adapts the public URL namespace to storage object names: it validates the
+// name, never exposes directories or staged temporary files, and passes only a relative storage
+// name to the backend.
+type publicFileSystem struct {
+	storage http.FileSystem
+}
+
+func (p publicFileSystem) Open(name string) (http.File, error) {
+	object, ok := publicStorageName(name, "")
+	if !ok || object == "" || isStagedStorageName(object) {
+		return nil, os.ErrNotExist
+	}
+	file, err := p.storage.Open(object)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if info.IsDir() {
+		_ = file.Close()
+		return nil, os.ErrNotExist
+	}
+	return file, nil
+}
+
 // serveStorage serves files from storage, redirecting the ones storage says to redirect. Reads are
 // public by design (docs/wayfinder/tickets/0013-phase-3-access-control.md), so no credentials are
 // checked here. A redirect is never cached, because the signed URL it points to expires.
 func serveStorage(storage http.FileSystem) http.Handler {
-	files := http.FileServer(storage)
+	files := http.FileServer(publicFileSystem{storage: storage})
 	r, ok := storage.(redirector)
 	if !ok {
 		return files
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodGet || req.Method == http.MethodHead {
-			target, redirect, err := r.RedirectURL(path.Clean(req.URL.Path))
-			if err != nil {
-				log.WithError(err).WithField("path", req.URL.Path).Error("could not sign a download URL")
-				http.Error(w, "storage unavailable", http.StatusBadGateway)
-				return
-			}
-			if redirect {
-				w.Header().Set("Cache-Control", "no-store")
-				http.Redirect(w, req, target, http.StatusFound)
-				return
+			if object, valid := publicStorageName(req.URL.Path, ""); valid && object != "" && !isStagedStorageName(object) {
+				target, redirect, err := r.RedirectURL(path.Clean(req.URL.Path))
+				if err != nil {
+					log.WithError(err).WithField("path", req.URL.Path).Error("could not sign a download URL")
+					http.Error(w, "storage unavailable", http.StatusBadGateway)
+					return
+				}
+				if redirect {
+					w.Header().Set("Cache-Control", "no-store")
+					http.Redirect(w, req, target, http.StatusFound)
+					return
+				}
 			}
 		}
 		files.ServeHTTP(w, req)
