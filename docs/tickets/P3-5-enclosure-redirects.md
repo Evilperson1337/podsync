@@ -51,3 +51,7 @@ Not done:
 1. **Path-style addressing is not configurable.** Uploads and signed URLs both use the SDK's default addressing, as uploads always have. Providers that need path-style requests did not work before this change and still do not.
 2. **A missing episode is still redirected.** Podsync signs without checking the object exists, to save a round trip, so the bucket answers `404` after the redirect.
 3. **No web UI page in S3 mode.** `server.web_ui` serves a page from local disk only.
+
+## Security review follow-up (P8-5)
+
+- SEC-02/03: public paths reach S3 redirects only after the same normalization, unpublished-feed gating, directory/staged-name refusal and backslash/dot-segment rejection as local serving. Existing S3 redirect tests still pass with unknown signed paths and unpublished blocks.

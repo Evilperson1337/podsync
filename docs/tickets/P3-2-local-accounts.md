@@ -47,3 +47,8 @@ Not done, and where it went:
 Found while testing:
 
 - **A fresh install got one backup per migration, of an empty database** (four files on first start). Fixed afterwards by the user's choice: a brand-new database (version 0, no tables) now skips backups on its first run. Upgrades still back up before each migration.
+
+## Security review follow-up (P8-5)
+
+- SEC-09: account disable and password reset now update the user and delete that user's sessions in one transaction (`SetUserDisabledAndEndSessions`, `SetPasswordHashAndEndSessions` in `pkg/mgmtstore/users.go`). The Users API uses them, and the Account page's own password change uses the atomic reset before issuing the fresh session, preserving its existing behavior.
+- Tests: `TestDisableAndEndSessionsIsAtomic` and `TestPasswordResetAndEndSessionsIsAtomic` inject a failing session-delete trigger and confirm the account update rolls back; `TestDisabledAccountSessionRowBypassingEndSessionsIsRefused` covers the HTTP path.

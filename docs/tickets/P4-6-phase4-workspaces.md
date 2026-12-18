@@ -48,3 +48,7 @@ The handoff shows a listener version of Library, Podcast details, Episode detail
 ## Result
 
 All seven workspace tickets, P4-6a to P4-6g, are closed, and the old Overview and Feeds tabs are gone from the current interface (P4-6g). Shared states was built by P4-3. The listener variants wait for the listener server (see the open item above).
+
+## Security review follow-up (P8-5)
+
+- No workspace UI changes were needed. The Account page password change still ends every session and issues a fresh one, now through the atomic password-reset store method (SEC-09); public file/directory handling behind library links is covered by the P3-4 follow-up (SEC-02/03).

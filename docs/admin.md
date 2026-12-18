@@ -99,7 +99,7 @@ HTTP Basic sign-in is deprecated for the browser and stays for scripts. A browse
 
 ### Local accounts and sign-in sessions
 
-Podsync keeps users and sign-in sessions in a management database. By default it is `management.db` in the directory that holds `[database] dir`, so a volume that holds the episode database holds this too. Set `[database] management_file` to put it elsewhere. Podsync opens it on every start, applies any schema migrations, and writes a backup next to it before each migration of an existing database. A brand-new database has nothing to back up, so its first start writes none.
+Podsync keeps users and sign-in sessions in a management database. By default it is `management.db` in the directory that holds `[database] dir`, so a volume that holds the episode database holds this too. Set `[database] management_file` to put it elsewhere. Podsync opens it on every start, applies any schema migrations, and writes a backup next to it before each migration of an existing database. A brand-new database has nothing to back up, so its first start writes none. The management database, its SQLite `-wal`/`-shm` sidecars and migration backups are created owner-only (`0600`), and an existing database is tightened on open where possible.
 
 On first start, Podsync creates the **recovery administrator** from `admin.password_hash`. It is a local account, so it can sign in even when your identity provider is down. Until its password is changed in Podsync, the account follows `password_hash`: when Podsync starts with a different hash (first-run setup saves one), the account takes it and its sessions end. The first change on the **Account** page or a reset on the **Users** screen makes the password the account's own, and later starts keep it whatever `password_hash` says. Without a `password_hash`, Podsync logs a warning, creates no recovery account, and leaves an existing one unchanged. See [ADR 0001](adr/0001-recovery-administrator-follows-password-hash.md).
 
@@ -113,7 +113,7 @@ The **Users** screen appears once sign-in sessions are on. On it, an administrat
 - disable or enable an account. Disabling signs the account out everywhere.
 - reset an account's password. A reset also signs the account out everywhere.
 
-The recovery administrator can't be disabled, so one way in always works. Its password can be reset.
+Disabling an account and resetting its password update the account and end its sessions in one transaction; session checks also refuse a session whose local account is disabled or missing. The recovery administrator can't be disabled, so one way in always works. Its password can be reset.
 
 #### Your account
 
@@ -425,7 +425,7 @@ Backups are encrypted with [age](https://age-encryption.org) to an operator key 
    identity_file = "/secure/podsync-recovery.txt"
    ```
 
-`directory` is created with mode `0700` and must be outside media storage; the management database must not be inside it. `identity_file` must be outside both. These are deployment settings, so a change needs a restart.
+`directory` is created with mode `0700` and must be outside media storage; the management database must not be inside it. `identity_file` must be outside both. Snapshot, restore and `.pre-restore-*` database copies are owner-only (`0600`). These are deployment settings, so a change needs a restart.
 
 The **Recovery Vault** workspace (`/app/recovery-vault`, administrators only) lists the backups and their passing rehearsals, and creates, rehearses and restores them. It needs the admin interface.
 
@@ -530,7 +530,7 @@ timeout = 30
 - The server enforces the list on every admin save (`PUT /api/config`, which the editor's import also goes through). A name that is not on the list, a new command, or a changed command is refused with `422`, and nothing is stored. `POST /api/config/validate` reports the same issues.
 - Commands written in the configuration file itself (`command = [...]` in a feed's hook) still run, and an admin save that keeps them unchanged is accepted. The interface shows them read-only and can remove them, but cannot add or change one.
 - A feed hook that names an entry missing from the list stops the configuration from loading, with the feed and hook in the error.
-- A multi-argument command always runs directly: setting `shell` on it is refused when the configuration loads and when the admin API validates a save. A single-string command can name `sh`, `cmd`, `powershell` or `pwsh` (or `none` to force direct execution); unsupported shells are refused. A single-string command with shell syntax and no `shell` uses the platform shell.
+- A multi-argument command always runs directly: setting `shell` on it is refused when the configuration loads and when the admin API validates a save. A single-string command can name `sh`, `cmd`, `powershell` or `pwsh` (or `none` to force direct execution without a shell); unsupported shells are refused. A single-string command with shell syntax and no `shell` uses the platform shell.
 - Hooks do not inherit the Podsync process environment. They receive only the documented hook variables (`EPISODE_FILE`, `FEED_NAME`, `EPISODE_TITLE`, and `ERROR_MESSAGE` for download-error hooks) plus a safe process allow-list: `PATH`, `HOME`, `USERPROFILE`, `TMPDIR`, `TEMP`, `TMP`, `LANG`, `LC_ALL`, `LC_CTYPE`, `LC_MESSAGES`, `LANGUAGE`, `TZ`, and the Windows essentials `SystemRoot`, `ComSpec`, `PATHEXT`, `WINDIR`, `SYSTEMDRIVE`, `HOMEDRIVE`, `HOMEPATH`, `PSMODULEPATH` and `OS`. `PODSYNC_*` tokens, API keys, passwords, cookies and every other process variable are withheld.
 - Hooks in both lists run one at a time in configuration order. A hook has a timeout (60 seconds by default); when it expires Podsync stops the hook and records a failed outcome with a clear timeout error. A hook failure is logged and recorded in the Decision Trace, but does not fail the episode or the feed run.
 - The editor at `/` is driven by the schema, which offers the list's names for `name`. It still shows a free-text command field for hooks; the server refuses anything typed there.

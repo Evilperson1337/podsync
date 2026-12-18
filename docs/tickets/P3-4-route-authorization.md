@@ -47,3 +47,9 @@ Not done, and why:
 Decided afterwards (by the user): `/debug/vars` moved behind the admin check.
 
 - **`/debug/vars` was on the public web server.** `0013` names the public reads: feed XML, OPML, enclosures, artwork, and health. Diagnostics are not on the list, but `/debug/vars` is served there without sign-in when `server.debug_endpoints` is on (off by default, and documented as "only when not publicly reachable"). It now lives on the admin server, registered through the recording router, so the single admin check and `TestEveryAdminRouteIsAuthorized` cover it. `TestDebugVarsNeedAnAdministrator` checks it directly, and `TestDebugEndpointNeverOnThePublicServer` checks that the public server never serves it, even with the setting on. `server.debug_endpoints` keeps its name, and Podsync warns when it is on while the admin interface is off.
+
+## Security review follow-up (P8-5)
+
+- SEC-02: local storage names are validated as relative slash-separated object names on every platform: absolute paths, dot segments, backslashes, colons, control characters and escapes are rejected, and `Open`/`Delete`/`BeginPublish` confine access with `os.OpenRoot` plus containment checks. The public server rejects backslash, control and dot-segment request paths before routing, and passes only validated relative names to storage.
+- SEC-03: the public server refuses directory and staged temporary publication names (`.tmp-*`, `*.tmp`, `*.part`) before gating or serving, and the public file server never exposes directories or directory listings. Unpublished-feed matching uses the same normalized name for RSS, directories, enclosures and OPML filtering.
+- Tests: `pkg/fs/local_security_test.go` (including symlink escape), `services/web/security_test.go` (directories, staged files, encoded backslashes, OPML filtering, published files) and Windows cross-compilation of `pkg/fs`.

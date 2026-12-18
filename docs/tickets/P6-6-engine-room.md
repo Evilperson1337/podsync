@@ -55,3 +55,8 @@ Make downloader changes reversible and hooks restricted, as decided in `0017` an
 - Direct/shell policy is shared through `feed.ValidateHookCommand`: multi-argument direct commands cannot name a shell, unsupported shells are refused, and both the configuration loader and the `[[hooks.allow]]` validator enforce it. The admin API keeps refusing literal commands and unknown allow-list names.
 - A hook timeout now stops the process promptly (including a `WaitDelay` bound for child pipes) and returns `hook timed out after N seconds`. Both post-download and download-error hooks run sequentially in configuration order and record per-hook evidence and failures in the Decision Trace.
 - Tests: `TestExecuteHook_WithholdsProcessSecretsAndKeepsSafePath`, `TestExecuteHook_TimeoutStopsLongHook`, `TestHookModeAndCommandPolicy`, `TestLoadConfigRejectsMultiArgumentHookWithShell`, `TestValidateAllowedHooks` multi-argument case, `TestHooksRunSequentiallyInConfigurationOrder`, and the hook failure/redaction update tests. All pass; see the branch report for gate results.
+
+## Security review follow-up (P8-5)
+
+- SEC-05: `shell = "none"` is preserved as an explicit force-direct value instead of normalizing to unset. `Mode()` reports `direct`, `buildCommand` executes directly (so a single-string shell-like command fails without invoking `sh`/`cmd`), multi-argument direct commands stay valid, and `ValidateHookCommand`, `checkHookShell` and configuration validation accept `none`.
+- Tests: `TestHookShellNoneNeverRunsAShell`, `TestHookModeAndCommandPolicy` (none cases), `TestLoadConfigAcceptsHookShellNone` and `TestValidateAllowedHooks` (`none` entries). `docs/admin.md` states `none` forces direct execution without a shell.

@@ -98,3 +98,8 @@ Not done:
 2. **Nothing opens the store at startup yet.** The first consumer (P2-3) will open it, and migrations will then run at startup. Opening it now would create a new database file in every deployment, for no use.
 3. **Backups are never pruned.** Each migration adds one full copy. A retention rule is not decided.
 4. **Backups copy the whole database.** That is fine at management-store size, but it should be checked once real data exists.
+
+## Security review follow-up (P8-5)
+
+- SEC-07: `pkg/mgmtstore` now pre-creates the management database owner-only (`0600`) before SQLite opens it, tightens an existing database on open where possible, and tightens the SQLite `-wal` and `-shm` sidecars when present. Migration backups created by `VACUUM INTO` are chmodded to `0600` before they are returned; failure to restrict a backup removes it and fails the migration. Windows ignores Unix mode-bit errors.
+- Tests: `TestManagementDatabaseIsPrivate`, `TestMigrationBackupsArePrivate` and `TestSnapshotsArePrivate` in `pkg/mgmtstore/permissions_test.go` (mode assertions skip on Windows).

@@ -39,3 +39,8 @@ Behaviour changes to know about:
 3. **`Secure` cookies need HTTPS.** Browsers treat `localhost` and `127.0.0.1` as secure, so the first-run admin on `127.0.0.1` works. An admin reached over plain HTTP on another address will not keep the cookie. P3-2 should say so in the docs.
 
 Not done: no endpoint issues sessions yet (P3-2), and no route reads them yet (P3-4). Expired sessions are deleted when next presented, but never swept in bulk.
+
+## Security review follow-up (P8-5)
+
+- SEC-09: session validation (`pkg/mgmtstore.Session`) left-joins `users` and refuses a session whose local account is missing or disabled, removing the refused row; OIDC-only identities with no local account row stay valid. Session checks therefore cannot be bypassed by a crash or failure that leaves a session row behind.
+- Tests: `TestSessionDisabledOrMissingLocalAccountIsRefused` covers disabled-account rows that bypass `EndSessions`, missing local accounts, OIDC-only identities, and a disabled local account sharing an OIDC username.

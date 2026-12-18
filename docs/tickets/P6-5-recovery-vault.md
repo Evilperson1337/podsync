@@ -41,3 +41,8 @@ The free-space check works on Linux, macOS, FreeBSD, DragonFly and Windows. On o
 - `Vault.RestoreCutover` adds the post-cutover hook and automatic rollback, with `PreservedDatabase` recording the `.pre-restore-*` files so a failed cutover can move them back. The baseline `Vault.Restore` keeps its existing stopped/store swap contract for callers that need no runtime verification.
 - `Vault.Restore` and `RestoreCutover` still rehearse before touching the live database, and `RestoreCutover` wraps the whole window in the runtime restore gate at the `cmd/podsync` boundary. A rehearsal through the admin API or workspace holds the same gate; the CLI rehearsal opens no database and has no running service to gate.
 - The vault backup file is never modified by rollback. The restored database that was discarded by rollback is kept beside the live database with `.rolled-back-restore-*`; the preserved pre-restore files move back to the live path.
+
+## Security review follow-up (P8-5)
+
+- SEC-07: snapshot, restore and preserved-database copies stay owner-only: `Snapshot` chmods its `VACUUM INTO` target to `0600`, restore stages its copy with `0600` and tightens moved-aside `.pre-restore-*` files, and reopening the restored database tightens it again through the management store.
+- Tests: `TestSnapshotsArePrivate`, plus mode assertions in `TestRestoreAppliesOnlyAfterAPassingRehearsal` and `TestRapidRestoresPreserveEveryPreviousDatabase` (skip on Windows).
