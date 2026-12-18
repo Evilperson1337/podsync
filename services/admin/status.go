@@ -104,6 +104,9 @@ func buildStatus(ctx context.Context, database db.Storage, runtime Runtime) Stat
 		}
 	}
 	status.Rumble = buildRumbleSessionStatus(runtime.RumbleSession(), hasRumbleFeeds, time.Now())
+	if status.Rumble != nil {
+		status.Rumble.Message = redactURLQueries(status.Rumble.Message)
+	}
 	return status
 }
 
@@ -133,7 +136,7 @@ func feedStatus(runtimeFeed FeedRuntime, stored *model.Feed) FeedStatus {
 		Paused:      runtimeFeed.Paused,
 		Archived:    runtimeFeed.Archived,
 		Unpublished: runtimeFeed.Unpublished,
-		URL:         cfg.URL,
+		URL:         redactURLQueries(cfg.URL),
 		Format:      string(cfg.Format),
 		Schedule:    runtimeFeed.Schedule,
 		NextRun:     timePtr(runtimeFeed.NextRun),
@@ -149,7 +152,7 @@ func feedStatus(runtimeFeed FeedRuntime, stored *model.Feed) FeedStatus {
 	status.Title = stored.Title
 	status.LastSuccessAt = timePtr(stored.LastSuccessAt)
 	status.LastFailureAt = timePtr(stored.LastFailureAt)
-	status.LastFailure = stored.LastFailure
+	status.LastFailure = redactURLQueries(stored.LastFailure)
 	for _, episode := range stored.Episodes {
 		status.Episodes[string(episode.Status)]++
 		if status.Audiobookshelf != nil && episode.AudiobookshelfLink != nil {

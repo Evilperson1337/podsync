@@ -353,6 +353,33 @@ func TestStatusEndpoint(t *testing.T) {
 	assert.Empty(t, zeta.Episodes)
 }
 
+func TestStatusRedactsURLAndFailureSecrets(t *testing.T) {
+	runtime := fakeRuntime{feeds: []FeedRuntime{
+		{Config: &feed.Config{ID: "rumble", URL: "https://rumble.example/feed?key=SYNTHETIC-URL-KEY", Format: model.FormatAudio}, Schedule: "@every 6h0m0s"},
+	}}
+	srv, database := newTestServer(t, proxyConfig(), runtime)
+	failed := time.Now().Add(-time.Hour).UTC()
+	require.NoError(t, database.AddFeed(t.Context(), "rumble", &model.Feed{
+		ID:            "rumble",
+		Title:         "Rumble Show",
+		LastFailureAt: failed,
+		LastFailure:   `Get "https://rumble.example/api?key=SYNTHETIC-FAILURE-KEY": 503`,
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	req.RemoteAddr = "10.0.0.2:1"
+	req.Header.Set("Remote-User", "alice")
+	rec := serve(srv, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), "SYNTHETIC-FAILURE-KEY")
+	assert.NotContains(t, rec.Body.String(), "SYNTHETIC-URL-KEY")
+	var status Status
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &status))
+	require.Len(t, status.Feeds, 1)
+	assert.Equal(t, `Get "https://rumble.example/api?…": 503`, status.Feeds[0].LastFailure)
+	assert.Equal(t, "https://rumble.example/feed?…", status.Feeds[0].URL)
+}
+
 func TestSchemaEndpoint(t *testing.T) {
 	srv, _ := newTestServer(t, proxyConfig(), nil)
 	req := httptest.NewRequest(http.MethodGet, "/api/schema", nil)

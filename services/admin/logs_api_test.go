@@ -85,6 +85,30 @@ func TestLogsEndpoint(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "Signature match found")
 }
 
+func TestLogsEndpointsRedactSecrets(t *testing.T) {
+	srv, logs := newLogsServer(t)
+	logs.Add(time.Now(), "error", `updating "https://api.example/feed?key=SYNTHETIC-MSG-KEY"`, map[string]interface{}{
+		"feed_id":    "show",
+		"source_url": "https://youtube.example/channel?key=SYNTHETIC-SOURCE-KEY",
+		"media_url":  "https://cdn.example/v?token=SYNTHETIC-MEDIA-KEY",
+		"error":      `Get "https://api.example/v?key=SYNTHETIC-ERROR-KEY": 403`,
+	})
+
+	rec := serve(srv, editorRequest(http.MethodGet, "/api/logs", "", false))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	for _, secret := range []string{"SYNTHETIC-MSG-KEY", "SYNTHETIC-SOURCE-KEY", "SYNTHETIC-MEDIA-KEY", "SYNTHETIC-ERROR-KEY"} {
+		assert.NotContains(t, rec.Body.String(), secret)
+	}
+	assert.Contains(t, rec.Body.String(), "https://api.example/feed?…")
+
+	rec = serve(srv, editorRequest(http.MethodGet, "/api/logs/download", "", false))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	for _, secret := range []string{"SYNTHETIC-MSG-KEY", "SYNTHETIC-SOURCE-KEY", "SYNTHETIC-MEDIA-KEY", "SYNTHETIC-ERROR-KEY"} {
+		assert.NotContains(t, rec.Body.String(), secret)
+	}
+	assert.Contains(t, rec.Body.String(), "https://cdn.example/v?…")
+}
+
 func jsonNumber(n uint64) string {
 	data, _ := json.Marshal(n)
 	return string(data)

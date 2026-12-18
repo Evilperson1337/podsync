@@ -98,6 +98,30 @@ func TestSensitiveFieldsAndLongTextAreCut(t *testing.T) {
 	assert.Empty(t, b.Query(Query{Text: "AIza-secret"}).Entries, "a redacted value cannot be searched for")
 }
 
+func TestSanitizesMessagesAndFieldValues(t *testing.T) {
+	b := New(0)
+	add(b, "info", `Get "https://api.example/videos?key=SYNTHETIC-MSG-SECRET&part=id": 403`, map[string]interface{}{
+		"source_url": "https://youtube.example/channel?key=SYNTHETIC-SOURCE-SECRET",
+		"media_url":  "https://cdn.example/v?id=1&token=SYNTHETIC-MEDIA-SECRET",
+		"error":      fmt.Errorf(`Get "https://api.example/x?key=SYNTHETIC-ERROR-SECRET": 500`),
+		"api_key":    "SYNTHETIC-FIELD-SECRET",
+		"note":       "Authorization: Bearer SYNTHETIC-BEARER-SECRET",
+	})
+	e := b.Query(Query{}).Entries[0]
+	for _, secret := range []string{"SYNTHETIC-MSG-SECRET", "SYNTHETIC-SOURCE-SECRET", "SYNTHETIC-MEDIA-SECRET", "SYNTHETIC-ERROR-SECRET", "SYNTHETIC-FIELD-SECRET", "SYNTHETIC-BEARER-SECRET"} {
+		assert.NotContains(t, e.Message, secret)
+		for _, value := range e.Fields {
+			assert.NotContains(t, value, secret)
+		}
+		assert.Empty(t, b.Query(Query{Text: secret}).Entries, "redacted text cannot be searched")
+	}
+	assert.Equal(t, "***", e.Fields["api_key"])
+	assert.Contains(t, e.Message, "https://api.example/videos?…")
+	assert.Contains(t, e.Fields["source_url"], "https://youtube.example/channel?…")
+	assert.Contains(t, e.Fields["error"], "https://api.example/x?…")
+	assert.Contains(t, e.Fields["note"], "Authorization: ***")
+}
+
 func TestHookCapturesLogrusEntries(t *testing.T) {
 	b := New(0)
 	logger := logrus.New()

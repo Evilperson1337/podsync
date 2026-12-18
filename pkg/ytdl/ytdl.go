@@ -20,6 +20,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/pkg/redact"
 )
 
 // binaryCandidates are the downloader names searched on PATH when downloader.custom_binary is
@@ -285,7 +286,7 @@ func toolDependency(name string, output []byte) string {
 // --playlist-items 0 (metadata only, no items) and -J (JSON output). It returns ErrTooManyRequests
 // if the provider responded with HTTP 429.
 func (dl *YoutubeDl) PlaylistMetadata(ctx context.Context, url string) (metadata PlaylistMetadata, err error) {
-	log.Info("getting playlist metadata for: ", url)
+	log.Info("getting playlist metadata for: ", redact.Text(url))
 	args := []string{
 		"--playlist-items", "0",
 		"-J",            // JSON output
@@ -295,14 +296,14 @@ func (dl *YoutubeDl) PlaylistMetadata(ctx context.Context, url string) (metadata
 	}
 	output, err := dl.exec(ctx, args...)
 	if err != nil {
-		log.WithError(err).Errorf("youtube-dl error: %s", url)
+		log.WithError(err).Errorf("youtube-dl error: %s", redact.Text(url))
 
 		// YouTube might block host with HTTP Error 429: Too Many Requests
 		if strings.Contains(output, "HTTP Error 429") {
 			return PlaylistMetadata{}, ErrTooManyRequests
 		}
 
-		log.Error(output)
+		log.Error(redact.Text(output))
 		return PlaylistMetadata{}, errors.New(output)
 	}
 
@@ -347,7 +348,7 @@ func (dl *YoutubeDl) Download(ctx context.Context, feedConfig *feed.Config, epis
 			return nil, ErrTooManyRequests
 		}
 
-		log.Error(output)
+		log.Error(redact.Text(output))
 
 		return nil, errors.New(output)
 	}

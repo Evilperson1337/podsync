@@ -287,7 +287,7 @@ func (u *Manager) currentKeys() map[model.Provider]feed.KeyProvider {
 func defaultBuildFeed(ctx context.Context, feedConfig *feed.Config, keys map[model.Provider]feed.KeyProvider, opts builder.Options, downloader Downloader) (*model.Feed, error) {
 	info, err := builder.ParseURL(feedConfig.URL)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to parse URL: %s", feedConfig.URL)
+		return nil, errors.Wrapf(err, "failed to parse URL: %s", redact.Text(feedConfig.URL))
 	}
 
 	keyProvider, ok := keys[info.Provider]
@@ -360,7 +360,7 @@ func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config
 		"format":  feedConfig.Format,
 		"quality": feedConfig.Quality,
 	})
-	logger.Infof("-> updating %s", feedConfig.URL)
+	logger.Infof("-> updating %s", redact.Text(feedConfig.URL))
 
 	unlock := u.lockFeed(feedConfig.ID)
 	defer unlock()
@@ -467,7 +467,7 @@ func (u *Manager) recordFeedRunFailure(ctx context.Context, feedID string, runEr
 	}
 	feedModel.LastFailureAt = time.Now().UTC()
 	if runErr != nil {
-		feedModel.LastFailure = runErr.Error()
+		feedModel.LastFailure = redact.Text(runErr.Error())
 	}
 	metricFeedRunFailures.Add(1)
 	if err := u.db.AddFeed(ctx, feedID, feedModel); err != nil {
@@ -863,7 +863,7 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 		// We download the episode to a temp directory first to avoid downloading this file by clients
 		// while still being processed by youtube-dl (e.g. a file is being downloaded from YT or encoding in progress)
 
-		logger.Infof("Downloading Video Name: %q from %s", episode.Title, episode.VideoURL)
+		logger.Infof("Downloading Video Name: %q from %s", episode.Title, redact.Text(episode.VideoURL))
 		if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
 			existing.Status = model.EpisodeDownloading
 			return u.recordEpisodeDecision(ctx, feedID, existing, "downloading", "episode selected for download", model.DecisionSourceAutomatic, nil)
@@ -1363,13 +1363,13 @@ func setEpisodeDecision(episode *model.Episode, reasonCode, reason, source strin
 }
 
 func itemLogFields(feedConfig *feed.Config, episode *model.Episode, reasonCode, reason, source string) log.Fields {
-	fields := log.Fields{"feed_id": feedConfig.ID, "source_url": feedConfig.URL, "reason": reasonCode, "reason_message": reason, "decision_source": source}
+	fields := log.Fields{"feed_id": feedConfig.ID, "source_url": redact.Text(feedConfig.URL), "reason": reasonCode, "reason_message": redact.Text(reason), "decision_source": source}
 	if episode != nil {
 		fields["guid"] = episode.ID
 		fields["title"] = episode.Title
 		fields["published_at"] = episode.PubDate
 		if episode.VideoURL != "" {
-			fields["media_url"] = episode.VideoURL
+			fields["media_url"] = redact.Text(episode.VideoURL)
 		}
 	}
 	return fields

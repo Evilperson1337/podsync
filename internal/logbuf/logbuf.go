@@ -12,6 +12,8 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+
+	"github.com/mxpv/podsync/pkg/redact"
 )
 
 const (
@@ -62,9 +64,10 @@ func (b *Buffer) Fire(entry *log.Entry) error {
 	return nil
 }
 
-// Add stores one event. Values of fields that look like secrets are replaced, and long text is cut.
+// Add stores one event. Messages and field values have URL queries, credentials and secret-like
+// pairs redacted, fields whose names look like secrets are replaced, and long text is cut.
 func (b *Buffer) Add(at time.Time, level, message string, data map[string]interface{}) {
-	e := Entry{Time: at, Level: level, Message: truncate(message, maxMessage)}
+	e := Entry{Time: at, Level: level, Message: truncate(redact.Text(message), maxMessage)}
 	if len(data) > 0 {
 		e.Fields = make(map[string]string, len(data))
 		for key, value := range data {
@@ -72,7 +75,7 @@ func (b *Buffer) Add(at time.Time, level, message string, data map[string]interf
 				e.Fields[key] = "***"
 				continue
 			}
-			e.Fields[key] = truncate(fmt.Sprint(value), maxFieldValue)
+			e.Fields[key] = truncate(redact.Text(fmt.Sprint(value)), maxFieldValue)
 		}
 	}
 	b.mu.Lock()
