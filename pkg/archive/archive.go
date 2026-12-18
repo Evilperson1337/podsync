@@ -17,6 +17,13 @@ type Object struct {
 	SHA256 string `json:"sha256"`
 }
 
+// Report is a completed inventory together with its classification findings.
+type Report struct {
+	Objects       []Object       `json:"objects"`
+	Findings      []Finding      `json:"findings"`
+	FindingCounts map[string]int `json:"finding_counts"`
+}
+
 // Checkpoints records migration ownership before a write and verification after a full read-back.
 type Checkpoints interface {
 	MigrationObjects(context.Context, string) (map[string]string, error)

@@ -223,6 +223,27 @@ func (r *Registry) List(p authz.Principal) []Operation {
 	return out
 }
 
+// Unfinished returns every queued or running operation, newest first. It is for internal checks
+// such as refusing a permanent deletion while a job for the feed is active.
+func (r *Registry) Unfinished() []Operation {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pruneLocked()
+	out := []Operation{}
+	for _, e := range r.ops {
+		if !e.State.Terminal() {
+			out = append(out, e.snapshot())
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Created.Equal(out[j].Created) {
+			return out[i].Created.After(out[j].Created)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
 // Running marks an operation as started.
 func (r *Registry) Running(id string) error {
 	return r.move(id, Running, func(*entry) {})
