@@ -170,6 +170,7 @@ func TestChangeOwnPasswordEndsOtherSessionsAndKeepsThisBrowserSignedIn(t *testin
 	srv, store := newSessionServer(t)
 	here := passwordSession(t, srv)
 	elsewhere := passwordSession(t, srv)
+	require.NoError(t, store.CreateUser(context.Background(), "off-duty", hashOf(t, "off-duty-pw"), "administrator"))
 	other := startSession(t, srv, "off-duty", authz.MethodPassword)
 
 	// The body cannot name another account: the account is the session's.

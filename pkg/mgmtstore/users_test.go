@@ -222,3 +222,67 @@ func TestListUsersAndSetPasswordHash(t *testing.T) {
 	assert.True(t, errors.Is(s.SetPasswordHash(ctx, "nobody", "$2a$10$x"), ErrUserNotFound))
 	assert.Error(t, s.SetPasswordHash(ctx, "lin", ""))
 }
+
+func blockSessionDeletes(t *testing.T, s *Store, create bool) {
+	t.Helper()
+	if create {
+		_, err := s.db().Exec(`CREATE TRIGGER block_sessions_delete BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'session delete blocked'); END`)
+		require.NoError(t, err)
+		return
+	}
+	_, err := s.db().Exec(`DROP TRIGGER block_sessions_delete`)
+	require.NoError(t, err)
+}
+
+func TestDisableAndEndSessionsIsAtomic(t *testing.T) {
+	ctx := context.Background()
+	s, err := openTest(filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	require.NoError(t, s.CreateUser(ctx, "bob", "$2a$10$old", "administrator"))
+	addSession(t, s, "t1", "bob")
+
+	blockSessionDeletes(t, s, true)
+	require.Error(t, s.SetUserDisabledAndEndSessions(ctx, "bob", true), "the session delete fails")
+	user, err := s.UserByName(ctx, "bob")
+	require.NoError(t, err)
+	assert.False(t, user.Disabled, "the account update rolls back with the failed session delete")
+	assert.Equal(t, 1, sessionCount(t, s, "bob"))
+	blockSessionDeletes(t, s, false)
+
+	require.NoError(t, s.SetUserDisabledAndEndSessions(ctx, "bob", true))
+	user, err = s.UserByName(ctx, "bob")
+	require.NoError(t, err)
+	assert.True(t, user.Disabled)
+	assert.Zero(t, sessionCount(t, s, "bob"))
+
+	addSession(t, s, "t2", "bob")
+	require.NoError(t, s.SetUserDisabledAndEndSessions(ctx, "bob", false))
+	assert.Equal(t, 1, sessionCount(t, s, "bob"), "re-enabling keeps sessions")
+	assert.True(t, errors.Is(s.SetUserDisabledAndEndSessions(ctx, "nobody", true), ErrUserNotFound))
+}
+
+func TestPasswordResetAndEndSessionsIsAtomic(t *testing.T) {
+	ctx := context.Background()
+	s, err := openTest(filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	require.NoError(t, s.CreateUser(ctx, "bob", "$2a$10$old", "administrator"))
+	addSession(t, s, "t1", "bob")
+
+	blockSessionDeletes(t, s, true)
+	require.Error(t, s.SetPasswordHashAndEndSessions(ctx, "bob", "$2a$10$new"), "the session delete fails")
+	user, err := s.UserByName(ctx, "bob")
+	require.NoError(t, err)
+	assert.Equal(t, "$2a$10$old", user.PasswordHash, "the password update rolls back with the failed session delete")
+	assert.Equal(t, 1, sessionCount(t, s, "bob"))
+	blockSessionDeletes(t, s, false)
+
+	require.NoError(t, s.SetPasswordHashAndEndSessions(ctx, "bob", "$2a$10$new"))
+	user, err = s.UserByName(ctx, "bob")
+	require.NoError(t, err)
+	assert.Equal(t, "$2a$10$new", user.PasswordHash)
+	assert.Zero(t, sessionCount(t, s, "bob"))
+	assert.True(t, errors.Is(s.SetPasswordHashAndEndSessions(ctx, "nobody", "$2a$10$x"), ErrUserNotFound))
+	assert.Error(t, s.SetPasswordHashAndEndSessions(ctx, "bob", ""))
+}

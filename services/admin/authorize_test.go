@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -74,8 +75,16 @@ func fullServerWith(t *testing.T, signatures SignatureJobs, edit func(*Options, 
 	srv, err := New(opts)
 	require.NoError(t, err)
 	signIn := func(role authz.Role) *http.Cookie {
+		username := "someone-" + string(role)
+		localRole := "administrator"
+		if role == authz.RoleListener {
+			localRole = "listener"
+		}
+		if err := store.CreateUser(ctx, username, "hash", localRole); err != nil && !errors.Is(err, mgmtstore.ErrUserExists) {
+			require.NoError(t, err)
+		}
 		rec := httptest.NewRecorder()
-		require.NoError(t, sessions.Start(ctx, rec, "someone-"+string(role), role, authz.MethodPassword))
+		require.NoError(t, sessions.Start(ctx, rec, username, role, authz.MethodPassword))
 		return rec.Result().Cookies()[0]
 	}
 	return srv, signIn

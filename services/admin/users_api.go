@@ -133,15 +133,9 @@ func (s *Server) handleSetDisabled(disabled bool) http.HandlerFunc {
 			apierror.Write(w, r, apierror.Invalid("the recovery administrator cannot be disabled; it is the way in when the identity provider is down", nil))
 			return
 		}
-		if err := s.opts.Users.SetDisabled(r.Context(), user.Username, disabled); err != nil {
+		if err := s.opts.Users.SetDisabledAndEndSessions(r.Context(), user.Username, disabled); err != nil {
 			apierror.Write(w, r, err)
 			return
-		}
-		if disabled {
-			if err := s.opts.Users.EndSessions(r.Context(), user.Username); err != nil {
-				apierror.Write(w, r, err)
-				return
-			}
 		}
 		log.WithFields(log.Fields{"user": user.Username, "disabled": disabled, "by": UserFromContext(r.Context())}).Info("local account updated")
 		user.Disabled = disabled
@@ -167,11 +161,7 @@ func (s *Server) handleSetPassword(w http.ResponseWriter, r *http.Request) {
 		apierror.Write(w, r, apierror.Invalid("the password is not valid", map[string]string{"password": err.Error()}))
 		return
 	}
-	if err := s.opts.Users.SetPasswordHash(r.Context(), user.Username, hash); err != nil {
-		apierror.Write(w, r, err)
-		return
-	}
-	if err := s.opts.Users.EndSessions(r.Context(), user.Username); err != nil {
+	if err := s.opts.Users.SetPasswordHashAndEndSessions(r.Context(), user.Username, hash); err != nil {
 		apierror.Write(w, r, err)
 		return
 	}

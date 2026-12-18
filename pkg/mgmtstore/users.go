@@ -152,6 +152,65 @@ func (s *Store) SetUserDisabled(ctx context.Context, username string, disabled b
 	return nil
 }
 
+// SetUserDisabledAndEndSessions disables or re-enables a local account. Disabling updates the
+// account and deletes every session of that user in one transaction, so a failure cannot leave a
+// disabled account signed in. Re-enabling changes only the account.
+func (s *Store) SetUserDisabledAndEndSessions(ctx context.Context, username string, disabled bool) error {
+	value := 0
+	if disabled {
+		value = 1
+	}
+	tx, err := s.db().BeginTx(ctx, nil)
+	if err != nil {
+		return errors.Wrapf(err, "begin update user %s", username)
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, `UPDATE users SET disabled = ?, updated_at = ? WHERE username = ?`, value, s.timestamp(), username)
+	if err != nil {
+		return errors.Wrapf(err, "update user %s", username)
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return ErrUserNotFound
+	}
+	if disabled {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE username = ?`, username); err != nil {
+			return errors.Wrapf(err, "end sessions of %s", username)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return errors.Wrapf(err, "update user %s", username)
+	}
+	return nil
+}
+
+// SetPasswordHashAndEndSessions replaces a local account's password and deletes every session of
+// that user in one transaction, so a password reset cannot leave an old session usable. On the
+// recovery administrator it also ends following admin.password_hash, as SetPasswordHash does.
+func (s *Store) SetPasswordHashAndEndSessions(ctx context.Context, username, passwordHash string) error {
+	if passwordHash == "" {
+		return errors.New("a password hash is required")
+	}
+	tx, err := s.db().BeginTx(ctx, nil)
+	if err != nil {
+		return errors.Wrapf(err, "begin password update of %s", username)
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, password_from_config = 0, updated_at = ? WHERE username = ?`, passwordHash, s.timestamp(), username)
+	if err != nil {
+		return errors.Wrapf(err, "update password of %s", username)
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return ErrUserNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE username = ?`, username); err != nil {
+		return errors.Wrapf(err, "end sessions of %s", username)
+	}
+	if err := tx.Commit(); err != nil {
+		return errors.Wrapf(err, "update password of %s", username)
+	}
+	return nil
+}
+
 // HasRecoveryAdmin reports whether a recovery administrator exists.
 func (s *Store) HasRecoveryAdmin(ctx context.Context) (bool, error) {
 	var count int

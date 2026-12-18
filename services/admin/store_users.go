@@ -60,9 +60,20 @@ func (u StoreUsers) SetDisabled(ctx context.Context, username string, disabled b
 	return storeError(u.Store.SetUserDisabled(ctx, username, disabled))
 }
 
+// SetDisabledAndEndSessions atomically disables or re-enables an account and, when disabling,
+// ends its sessions.
+func (u StoreUsers) SetDisabledAndEndSessions(ctx context.Context, username string, disabled bool) error {
+	return storeError(u.Store.SetUserDisabledAndEndSessions(ctx, username, disabled))
+}
+
 // SetPasswordHash replaces an account's password.
 func (u StoreUsers) SetPasswordHash(ctx context.Context, username, passwordHash string) error {
 	return storeError(u.Store.SetPasswordHash(ctx, username, passwordHash))
+}
+
+// SetPasswordHashAndEndSessions atomically replaces an account's password and ends its sessions.
+func (u StoreUsers) SetPasswordHashAndEndSessions(ctx context.Context, username, passwordHash string) error {
+	return storeError(u.Store.SetPasswordHashAndEndSessions(ctx, username, passwordHash))
 }
 
 // EndSessions signs the user out everywhere.

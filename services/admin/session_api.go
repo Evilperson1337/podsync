@@ -37,8 +37,12 @@ type UserDirectory interface {
 	CreateUser(ctx context.Context, username, passwordHash string, role authz.Role) error
 	// SetDisabled disables or re-enables an account; ErrNoSuchUser when there is none.
 	SetDisabled(ctx context.Context, username string, disabled bool) error
+	// SetDisabledAndEndSessions atomically updates the account and, when disabling, ends its sessions.
+	SetDisabledAndEndSessions(ctx context.Context, username string, disabled bool) error
 	// SetPasswordHash replaces an account's password; ErrNoSuchUser when there is none.
 	SetPasswordHash(ctx context.Context, username, passwordHash string) error
+	// SetPasswordHashAndEndSessions atomically replaces the password and ends the user's sessions.
+	SetPasswordHashAndEndSessions(ctx context.Context, username, passwordHash string) error
 	// EndSessions signs the user out everywhere.
 	EndSessions(ctx context.Context, username string) error
 }
@@ -246,11 +250,7 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 	}
 	s.auth.limiter.RecordSuccess(p.User)
 
-	if err := s.opts.Users.SetPasswordHash(r.Context(), user.Username, hash); err != nil {
-		apierror.Write(w, r, err)
-		return
-	}
-	if err := s.opts.Users.EndSessions(r.Context(), user.Username); err != nil {
+	if err := s.opts.Users.SetPasswordHashAndEndSessions(r.Context(), user.Username, hash); err != nil {
 		apierror.Write(w, r, err)
 		return
 	}

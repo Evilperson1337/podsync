@@ -116,6 +116,16 @@ func TestDisableEndsSessionsAndBlocksSignIn(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code, "re-enabled, bob can sign in again")
 }
 
+func TestDisabledAccountSessionRowBypassingEndSessionsIsRefused(t *testing.T) {
+	srv, _, adminCookie := usersServer(t)
+	// "off" is disabled in newSessionServer; start a session directly so no EndSessions runs.
+	offCookie := startSession(t, srv, "off", authz.MethodPassword)
+	require.NotNil(t, offCookie)
+	assert.Equal(t, http.StatusUnauthorized, adminCall(srv, offCookie, http.MethodGet, "/api/me", "").Code,
+		"session validation refuses a disabled account even when its session row survives")
+	assert.Equal(t, http.StatusOK, adminCall(srv, adminCookie, http.MethodGet, "/api/me", "").Code)
+}
+
 func TestRecoveryAdministratorCannotBeDisabled(t *testing.T) {
 	srv, _, cookie := usersServer(t)
 	rec := adminCall(srv, cookie, http.MethodPost, "/api/v1/users/root/disable", "")
