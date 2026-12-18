@@ -4,7 +4,7 @@
 //
 // Data comes from feeds.js (GET /api/v1/library, for the feed's title and artwork) and
 // GET /api/v1/feeds/{id}/episodes/{episode}. Administrators also load the Decision Trace
-// (GET .../episodes/{episode}/trace) and, for a failed episode, can preview a recovery
+// (GET .../episodes/{episode}/trace) and, for a failed or cleaned episode, can preview a recovery
 // (GET .../episodes/{episode}/recovery-preview) and start it (POST /api/feeds/{id}/signature-jobs,
 // kind "recover"). Outcomes go through fromOutcome to the shared renderer (docs/ui/states.md); this
 // module draws no state itself. The page reloads when an operation this browser follows ends and
@@ -253,7 +253,7 @@ export function mountEpisode(ctx) {
   );
   const neighbours = h("nav", { class: "ps-episode-neighbours", "aria-label": "Other episodes" });
 
-  // Administrators only: the Decision Trace, and recovery for an episode whose download failed.
+  // Administrators only: the Decision Trace, and recovery for a failed or cleaned episode.
   const traceId = uid("ps-episode-trace");
   const traceHost = h("div", { class: "ps-episode-trace-host" });
   const traceList = h("ol", { class: "ps-episode-trace-list" });
@@ -274,7 +274,7 @@ export function mountEpisode(ctx) {
     "section",
     { class: "ps-episode-recovery", "aria-labelledby": recoveryId, hidden: true },
     h("h2", { id: recoveryId }, "Recover this episode"),
-    h("p", {}, "Download this episode again now, as the next update would, without changing any other episode. Nothing changes until you confirm the preview."),
+    h("p", {}, "Download this episode again from its source with the feed's current settings, without changing any other episode. Nothing changes until you confirm the preview."),
     recoverButton,
     recoveryHost,
   );
@@ -403,7 +403,7 @@ export function mountEpisode(ctx) {
     drawPlay();
     diagnosticsHost.replaceChildren(...(admin && episode.diagnostics ? [diagnostics(episode)] : []));
     if (admin) {
-      recovery.hidden = episode.status !== "error";
+      recovery.hidden = episode.status !== "error" && episode.status !== "cleaned";
       if (recovery.hidden) recoveryHost.replaceChildren();
       loadTrace();
     }

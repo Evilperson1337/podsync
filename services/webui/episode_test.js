@@ -54,6 +54,14 @@ const FAILED = {
     details: { request: "https://api.example.com/x?…" },
   },
 };
+const CLEANED = {
+  ...EP,
+  status: "cleaned",
+  downloaded: false,
+  media_available: false,
+  reason_code: "cleaned",
+  diagnostics: { file: "ep 1.mp3", retry_count: 1, failure_category: "provider" },
+};
 
 const ok = (body) => ({ status: 200, ok: true, method: "GET", body });
 const library = (feeds = [NEWS, OTHER]) => ok({ feeds });
@@ -485,6 +493,13 @@ const PLAN = {
   warning: "No other episode changes.",
   token: "token-1",
 };
+const CLEANED_PLAN = {
+  ...PLAN,
+  current: { status: "cleaned", retry_count: 1 },
+  recovered: { status: "published", reason_code: "downloaded", reason: "episode media downloaded successfully", retry_count: 1 },
+  warning: "Recovery downloads this cleaned episode again from its source with the feed's current settings. If the download fails, the episode stays cleaned and the attempt is added to its history. No other episode changes.",
+  token: "token-cleaned",
+};
 const traceSection = (page) => page.querySelector(".ps-episode-trace");
 const recoverySection = (page) => page.querySelector(".ps-episode-recovery");
 
@@ -554,7 +569,7 @@ test("a listener sees no trace and no recovery, and asks for neither", async () 
   assert.ok(!calls.includes(TRACE_PATH));
 });
 
-test("recovery is offered only for an episode whose download failed", async () => {
+test("recovery is offered for a failed or cleaned episode, not a downloaded one", async () => {
   const done = setup({ answers: { [TRACE_PATH]: [ok(TRACE)] } });
   await settle();
   assert.equal(recoverySection(done.page).hidden, true);
@@ -562,6 +577,50 @@ test("recovery is offered only for an episode whose download failed", async () =
   const failed = setup({ answers: { [EPISODE_PATH]: [ok(FAILED)], [TRACE_PATH]: [ok(TRACE)] } });
   await settle();
   assert.equal(recoverySection(failed.page).hidden, false);
+  reset();
+  const cleaned = setup({ answers: { [EPISODE_PATH]: [ok(CLEANED)], [TRACE_PATH]: [ok(TRACE)] } });
+  await settle();
+  assert.equal(recoverySection(cleaned.page).hidden, false);
+});
+
+test("an administrator previews and recovers a cleaned episode, which can play afterwards", async () => {
+  const { page, posts, tracked, finish, audio } = setup({
+    answers: {
+      [EPISODE_PATH]: [ok(CLEANED), ok(EP)],
+      [TRACE_PATH]: [ok(TRACE)],
+      [RECOVERY_PATH]: [ok(CLEANED_PLAN)],
+      [JOBS_KEY]: [{ status: 202, ok: true, method: "POST", body: { id: "job-10", operation_id: "op-10" } }],
+    },
+  });
+  await settle();
+  const play = playButton(page);
+  assert.equal(play.disabled, true, "cleaned episode media is absent");
+  assert.match(page.querySelector(`#${play.getAttribute("aria-describedby")}`).textContent, /Removed from storage/);
+  const section = recoverySection(page);
+  assert.equal(section.hidden, false);
+
+  button(section, "Preview recovery").click();
+  await settle();
+  assert.equal(posts.length, 0, "the preview changes nothing");
+  const stateRows = section.querySelectorAll("tbody tr")[0].querySelectorAll("ps-status-label");
+  assert.equal(stateRows[0].status, "cleaned");
+  assert.equal(stateRows[1].status, "published");
+  assert.match(section.textContent, /cleaned episode again from its source with the feed's current settings/);
+  assert.match(section.textContent, /stays cleaned/);
+
+  button(section, "Recover episode").click();
+  await settle();
+  assert.deepEqual(posts, [{ key: JOBS_KEY, body: { kind: "recover", episode_id: "ep 1", preview_token: "token-cleaned" } }]);
+  assert.deepEqual(tracked, [{ id: "op-10", label: "Recover The weekly roundup" }]);
+
+  for (const fn of finish) fn();
+  await settle();
+  assert.equal(playButton(page).disabled, false, "the recovered media can be played");
+  assert.equal(playButton(page).textContent, "Play");
+  assert.match(fact(release(page), "Media").textContent, /Stored on this server/);
+  playButton(page).click();
+  await settle();
+  assert.equal(audio.src, "/api/feeds/news.daily/episodes/ep%201/media");
 });
 
 test("the recovery preview shows now and after, and the files, before anything is posted", async () => {
@@ -631,4 +690,15 @@ test("a refused recovery preview shows the server's reason in the section", asyn
   button(section, "Preview recovery").click();
   await settle();
   assert.match(section.textContent, /the feed's filters now exclude this episode/);
+});
+
+test("a cleaned episode without a media address shows the server's refusal in the section", async () => {
+  const refused = { status: 422, ok: false, method: "GET", body: { error: { kind: "invalid", message: "this episode has no media address to download from" }, correlation_id: "c" } };
+  const { page } = setup({ answers: { [EPISODE_PATH]: [ok(CLEANED)], [TRACE_PATH]: [ok(TRACE)], [RECOVERY_PATH]: [refused] } });
+  await settle();
+  const section = recoverySection(page);
+  assert.equal(section.hidden, false);
+  button(section, "Preview recovery").click();
+  await settle();
+  assert.match(section.textContent, /this episode has no media address to download from/);
 });

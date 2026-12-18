@@ -26,6 +26,17 @@ func (f *fakeRecoveryJobs) PreviewRecovery(_ context.Context, feedID, episodeID 
 			Artifacts: []update.RecoveryArtifact{{Kind: update.RecoveryArtifactMedia, Path: feedID + "/broken.mp3", Change: update.RecoveryWrite}},
 			Token:     "recovery-1",
 		}, nil
+	case "cleaned":
+		return update.RecoveryPreview{
+			FeedID: feedID, EpisodeID: episodeID, Title: "Weekly roundup",
+			Current:   update.EpisodeState{Status: "cleaned"},
+			Recovered: update.EpisodeState{Status: "published", ReasonCode: "downloaded"},
+			Artifacts: []update.RecoveryArtifact{{Kind: update.RecoveryArtifactMedia, Path: feedID + "/cleaned.mp3", Change: update.RecoveryWrite}},
+			Warning:   "Recovery downloads this cleaned episode again from its source with the feed's current settings.",
+			Token:     "recovery-cleaned",
+		}, nil
+	case "no-url":
+		return update.RecoveryPreview{}, &update.AudioRequestError{Message: "this episode has no media address to download from"}
 	case "missing":
 		return update.RecoveryPreview{}, model.ErrNotFound
 	default:
@@ -70,4 +81,23 @@ func TestRecoveryPreviewEndpointAndStaleToken(t *testing.T) {
 	conflict := serve(rebuilt, editorRequest(http.MethodPost, "/api/feeds/show/signature-jobs", request, true))
 	assert.Equal(t, http.StatusConflict, conflict.Code)
 	assert.Contains(t, conflict.Body.String(), "Review it again")
+
+	jobs.startErr = nil
+	cleanedPreview := serve(rebuilt, editorRequest(http.MethodGet, "/api/v1/feeds/show/episodes/cleaned/recovery-preview", "", false))
+	require.Equal(t, http.StatusOK, cleanedPreview.Code, cleanedPreview.Body.String())
+	var cleaned update.RecoveryPreview
+	require.NoError(t, json.Unmarshal(cleanedPreview.Body.Bytes(), &cleaned))
+	assert.Equal(t, "cleaned", cleaned.Current.Status)
+	assert.Equal(t, "published", cleaned.Recovered.Status)
+	assert.Contains(t, cleaned.Warning, "cleaned episode")
+	assert.Equal(t, "recovery-cleaned", cleaned.Token)
+	cleanedStart := serve(rebuilt, editorRequest(http.MethodPost, "/api/feeds/show/signature-jobs", `{"kind":"recover","episode_id":"cleaned","preview_token":"recovery-cleaned"}`, true))
+	require.Equal(t, http.StatusAccepted, cleanedStart.Code, cleanedStart.Body.String())
+	require.Len(t, jobs.started, 2)
+	assert.Equal(t, "cleaned", jobs.started[1].EpisodeID)
+	assert.Equal(t, "recovery-cleaned", jobs.started[1].PreviewToken)
+
+	noURL := serve(rebuilt, editorRequest(http.MethodGet, "/api/v1/feeds/show/episodes/no-url/recovery-preview", "", false))
+	assert.Equal(t, http.StatusUnprocessableEntity, noURL.Code)
+	assert.Contains(t, noURL.Body.String(), "no media address")
 }

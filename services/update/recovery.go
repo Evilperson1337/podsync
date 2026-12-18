@@ -61,8 +61,9 @@ type RecoveryPreview struct {
 	Token     string             `json:"token"`
 }
 
-// PreviewRecovery describes the recovery of one episode whose download failed. Any other episode
-// is refused with an *AudioRequestError that says what to do instead.
+// PreviewRecovery describes the recovery of one episode whose download failed or whose media was
+// removed by cleanup. Any other episode is refused with an *AudioRequestError that says what to do
+// instead.
 func (u *Manager) PreviewRecovery(ctx context.Context, feedID, episodeID string) (RecoveryPreview, error) {
 	config := u.currentFeeds()[feedID]
 	if config == nil {
@@ -86,6 +87,10 @@ func (u *Manager) PreviewRecovery(ctx context.Context, feedID, episodeID string)
 	} else if !os.IsNotExist(err) {
 		return RecoveryPreview{}, errors.Wrap(err, "check recovery media")
 	}
+	warning := "Recovery downloads this episode again from its source with the feed's current settings. If the download fails, the episode stays failed and the attempt is added to its history. No other episode changes."
+	if episode.Status == model.EpisodeCleaned {
+		warning = "Recovery downloads this cleaned episode again from its source with the feed's current settings. Its original metadata and history are kept. If the download fails, the episode stays cleaned and the attempt is added to its history. No other episode changes."
+	}
 	preview := RecoveryPreview{
 		FeedID:    feedID,
 		EpisodeID: episode.ID,
@@ -100,7 +105,7 @@ func (u *Manager) PreviewRecovery(ctx context.Context, feedID, episodeID string)
 		},
 		Recovered: recovered,
 		Artifacts: []RecoveryArtifact{media, {Kind: RecoveryArtifactFeedXML, Path: feedID + ".xml", Change: RecoveryRebuild}},
-		Warning:   "Recovery downloads this episode again from its source with the feed's current settings. If the download fails, the episode stays failed and the attempt is added to its history. No other episode changes.",
+		Warning:   warning,
 	}
 	if u.audiobookshelfEnabled(config) {
 		preview.Artifacts = append(preview.Artifacts, RecoveryArtifact{Kind: RecoveryArtifactAudiobookshelf, Path: config.Audiobookshelf.Directory, Change: RecoveryLink})
@@ -114,16 +119,14 @@ func (u *Manager) PreviewRecovery(ctx context.Context, feedID, episodeID string)
 	return preview, nil
 }
 
-// recoverable refuses every episode except one whose download failed, the one state a feed run
-// leaves an episode in that an administrator may want to resolve now.
+// recoverable refuses every episode except one whose download failed or whose media cleanup
+// removed, the states an administrator may want to resolve now.
 func recoverable(config *feed.Config, episode *model.Episode) error {
 	switch {
 	case model.IsEpisodePublishable(episode.Status):
 		return &AudioRequestError{Message: "this episode is downloaded; reprocess it to replace its media"}
-	case episode.Status == model.EpisodeCleaned:
-		return &AudioRequestError{Message: "cleanup removed this episode's media; restoring a cleaned episode is not available yet"}
-	case episode.Status != model.EpisodeError:
-		return &AudioRequestError{Message: "only an episode whose download failed can be recovered; the next update downloads this one"}
+	case episode.Status != model.EpisodeError && episode.Status != model.EpisodeCleaned:
+		return &AudioRequestError{Message: "only an episode whose download failed or was cleaned can be recovered; the next update downloads this one"}
 	case episode.VideoURL == "":
 		return &AudioRequestError{Message: "this episode has no media address to download from"}
 	}
@@ -201,15 +204,22 @@ func (u *Manager) recoverEpisodeLocked(ctx context.Context, feedConfig *feed.Con
 		}()
 	}
 
-	summary, err := u.downloadEpisodes(ctx, feedConfig, []*model.Episode{episode})
-	if err != nil {
-		return result, err
+	originalStatus := episode.Status
+	summary, downloadErr := u.downloadEpisodes(ctx, feedConfig, []*model.Episode{episode})
+	if downloadErr != nil {
+		if restoreErr := u.restoreCleanedStatus(feedConfig.ID, episodeID, originalStatus); restoreErr != nil {
+			return result, errors.Wrapf(downloadErr, "recovery failed and the cleaned state could not be restored: %v", restoreErr)
+		}
+		return result, downloadErr
 	}
 	stored, err := u.db.GetEpisode(ctx, feedConfig.ID, episodeID)
 	if err != nil {
 		return result, err
 	}
 	if summary.Failed > 0 {
+		if restoreErr := u.restoreCleanedStatus(feedConfig.ID, episodeID, originalStatus); restoreErr != nil {
+			return result, errors.Wrap(restoreErr, "restore cleaned state after failed recovery")
+		}
 		return result, errors.Errorf("recovery failed: %s", stored.LastError)
 	}
 	result.Applied, result.SizeBytes = true, stored.Size
@@ -217,4 +227,18 @@ func (u *Manager) recoverEpisodeLocked(ctx context.Context, feedConfig *feed.Con
 		result.Warnings = append(result.Warnings, "the feed XML could not be rebuilt; it updates on the next run: "+err.Error())
 	}
 	return result, nil
+}
+
+// restoreCleanedStatus keeps an episode cleaned when its recovery download fails without restoring
+// its media. Failure details and the history attempt stay recorded.
+func (u *Manager) restoreCleanedStatus(feedID, episodeID string, originalStatus model.EpisodeStatus) error {
+	if originalStatus != model.EpisodeCleaned {
+		return nil
+	}
+	return u.db.UpdateEpisode(feedID, episodeID, func(episode *model.Episode) error {
+		if !model.IsEpisodePublishable(episode.Status) {
+			episode.Status = model.EpisodeCleaned
+		}
+		return nil
+	})
 }
