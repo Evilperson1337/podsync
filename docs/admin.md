@@ -289,6 +289,8 @@ A sponsor source that could not be used (SponsorBlock unreachable, a missing sig
 
 **Log** shows the raw log events with a level filter, a feed filter, and search that highlights matches in messages and fields. **Follow** appends new entries as they arrive (the view stays pinned to the bottom unless you scroll up), **Load older** pages back, **Wrap** toggles long lines, **Download** saves the matching entries as a text file, and clicking a line shows all of its fields. Values of fields that look like secrets (tokens, passwords, cookies, API keys) are replaced with `***`.
 
+Messages and all field values, including URLs and errors, have URL queries, credentials, bearer/basic tokens and secret-like key/value pairs redacted before they enter the log buffer, so `/api/logs` and `/api/logs/download` return redacted data too. `/api/status` redacts `last_failure` and source URLs with the same rule as `/api/v1/library`; `/api/status` and `/health` never return a raw provider error.
+
 The log view holds the most recent 10,000 entries in memory, so it starts empty after a restart; the log file or terminal keeps the full history. Debug entries appear only when Podsync runs with `--debug` or `[log] debug = true`.
 
 ## Managing feeds
@@ -364,6 +366,8 @@ The **Configuration** tab shows every option from the configuration schema, grou
 
 Common destinations: add a feed under `[feeds]`; configure provider API keys under `[tokens]`; set global retention under `[cleanup]`; configure Rumble Premium cookies under `[providers.rumble]`; set the public podcast address under `[server]`; choose local or S3 storage under `[storage]`; and configure signature audio processing under `[signatures]` and each feed's `signature_rules`.
 
+Feed IDs are safe single path components. Letters, digits, spaces and `.`, `_` or `-` inside the name are accepted (for example `news.daily` or `my show`); an empty ID, `.`, `..`, a leading or trailing dot or space, a path separator, a control character or a Windows-unsafe path character are refused. `custom_format.extension` must be letters and digits only (for example `m4a`). Startup, import and admin saves report these problems at `feeds.<id>` and `feeds.<id>.custom_format.extension`.
+
 - **Check** validates the edited configuration exactly as startup would (unknown keys, value types, cron schedules, signature files, `ffmpeg` availability) and shows a preview of the configuration that will be applied. Nothing is saved. A change to a deployment setting is reported as an error. Each problem is listed with the option it concerns; the option is highlighted in the form, and clicking the problem jumps to it.
 - **Save** validates again, saves feeds and global settings to the management database and secrets to the configuration file, and applies them immediately: feeds, tokens and other [reloadable settings](../README.md#reloading-the-configuration) take effect right away, and the result lists added, updated and removed feeds. An invalid configuration is never saved.
 - **Settings that need a restart** (`[server]`, `[storage]`, `[database]`, `[downloader]`, `[log]`, `[signatures]`, `[audiobookshelf]`, `[admin]`) are saved but show a banner until Podsync is restarted.
@@ -372,7 +376,7 @@ Saving a secret rewrites the configuration file in a standard format, so hand-wr
 
 ### Export and import
 
-**Export** downloads the configuration file with every secret (API tokens, the admin password hash) replaced by a placeholder, so it is safe to archive or share. **Export** includes the feeds and global settings from the management database. **Import** reads a file in the same format as your configuration file and loads it into the editor as unsaved changes; nothing is written until you use **Check** and **Save**. An import adds and updates feeds, global settings and secrets. Feeds the file does not have are kept, and deployment settings keep their current values. Secrets in an imported file are loaded too. Redacted values (from an export) keep the current secret, and any with nothing to keep must be entered in the editor.
+**Export** downloads the configuration file with every secret (API tokens, the admin password hash and the OIDC client secret) replaced by a placeholder, so it is safe to archive or share. **Export** includes the feeds and global settings from the management database. **Import** reads a file in the same format as your configuration file, validates it, and loads it into the editor as unsaved changes; nothing is written until you use **Check** and **Save**. An import adds and updates feeds and global settings. Feeds the file does not have are kept, and deployment settings keep their current values. Secret values in an imported file are never returned to the browser either: the import response contains only the unchanged placeholder where a current secret exists, or drops the secret and counts it in `secrets_ignored`; enter any new secret in the editor. Redacted values (from an export) keep the current secret, and any with nothing to keep must be entered in the editor.
 
 ### Files and folders
 
@@ -393,7 +397,9 @@ The editor remembers which version of the configuration it loaded: the file and 
 
 ### Secrets
 
-API tokens and the admin password hash are **write-only**. They are never sent to the browser: the editor shows "Set (hidden)", and you can replace or remove a value but not read it. Unchanged secrets are kept from the file on save. For token providers, add a provider key (for example `youtube` or `vimeo`) and enter one or more keys; multiple keys are rotated.
+API tokens, the admin password hash and the OIDC client secret are **write-only**. They are never sent to the browser: the editor shows "Set (hidden)", and you can replace or remove a value but not read it. For token providers, add a provider key (for example `youtube` or `vimeo`) and enter one or more keys; multiple keys are rotated.
+
+The configuration API keeps the write-only guarantee in every response. `GET /api/config` masks every secret-marked schema field with `__podsync_secret_unchanged__`. `POST /api/config/validate` and `PUT /api/config` (successful saves and `422` validation errors) render `validation.preview` from a masked document, so API tokens (including list entries), `admin.password_hash` and `oidc.client_secret` appear only as the placeholder; the server restores the real values internally for validation and saving, and validation or error messages never echo secret values. `POST /api/config/import` masks current and imported secret values the same way. Sending the placeholder back keeps the current secret; replacing a secret requires entering a new value.
 
 The admin password is set with **Set password** under `[admin]`: the password is hashed on the server with bcrypt, and only the hash is written. It takes effect after a restart.
 
@@ -425,7 +431,7 @@ Backups are encrypted with [age](https://age-encryption.org) to an operator key 
    identity_file = "/secure/podsync-recovery.txt"
    ```
 
-`directory` is created with mode `0700` and must be outside media storage; the management database must not be inside it. `identity_file` must be outside both. Snapshot, restore and `.pre-restore-*` database copies are owner-only (`0600`). These are deployment settings, so a change needs a restart.
+`directory` is created with mode `0700` and must be outside media storage; the management database must not be inside it. `identity_file` must be outside both. Snapshot, restore and `.pre-restore-*` database copies are owner-only (`0600`), and the management database and migration backups are also owner-only. These are deployment settings, so a change needs a restart. Media storage means the effective local media root: `storage.local.data_dir`, or the deprecated `server.data_dir` when that is the only setting. S3 storage has no local media root for this check.
 
 The **Recovery Vault** workspace (`/app/recovery-vault`, administrators only) lists the backups and their passing rehearsals, and creates, rehearses and restores them. It needs the admin interface.
 
@@ -582,7 +588,7 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/me` | The signed-in user, their role, the auth mode and the Podsync version. `auth_method` says how this request signed in: `password` or `oidc` (a session), `basic` or `proxy`, or empty for a session started before Podsync recorded it. |
-| `GET /api/status` | Every configured feed with schedule, next run, last success/failure, episode counts by state, Audiobookshelf link count and skipped Premium episodes, plus the Rumble session status. |
+| `GET /api/status` | Every configured feed with schedule, next run, last success/failure (URL queries and secret-like values redacted), episode counts by state, Audiobookshelf link count and skipped Premium episodes, plus the Rumble session status. |
 | `GET /api/v1/library` | Every configured feed as the Library shows it: `id`, `title` (the configured title, else the source's, else the ID), `author`, `category`, `url`, `provider` (`youtube`, `vimeo`, `soundcloud`, `twitch` or `rumble`; absent when the URL is not recognised), `format`, `schedule`, `next_run`, `last_success_at`, `last_failure_at`, `last_failure` (URLs in it lose their query, which can hold an API key), `episodes` (counts by state), `artwork_url` when the feed has artwork, `rss_url`, the feed's public RSS address under `server.hostname`, `audiobookshelf` (`directory` and `linked`, the episodes hardlinked there) when the feed exports to Audiobookshelf, and `premium_skipped`, the episodes waiting on an entitled Rumble session. |
 | `GET /api/v1/feeds/{id}/ledger` | Administrator episode inventory with lifecycle, reason code, `protected`, `unpublished` and policy `revision`. All known episodes are returned; the browser renders 50 at a time. |
 | `GET /api/v1/media-archive` | Latest completed process-local inventory (`objects`, `bytes`, `findings`, `finding_counts`, `scanned_at`). Each object has its relative name, size, modification time and SHA-256; findings classify missing, shared, protected, staged and unknown objects separately from lifecycle. No timestamp means no completed scan. |
@@ -630,8 +636,8 @@ The dashboard is backed by a small JSON API on the admin port (all endpoints req
 | `GET /api/v1/feeds/{id}/artwork` | The feed's artwork: the configured `cover_art`, else the image the source reported at the last update. The admin server fetches it (JPEG, PNG, GIF or WebP, at most 5 MB, read from the bytes, never SVG) and keeps a copy in memory for a day, because the interface loads images only from its own origin. It never connects to link-local, multicast or unspecified addresses. `404` when the feed has no artwork, `503` when the source could not be fetched (asked again after 10 minutes). |
 | `GET /api/schema` | JSON Schema of the configuration, generated from Podsync's configuration types. Secret values are marked `x-secret`. |
 | `GET /api/config` | The configuration as a document (the file's deployment settings and secrets, with feeds and global settings from the management database), with secrets masked, its `version`, environment overrides, sections waiting for a restart, and `tiers`: the owner of each path (`management`, `secret` or `deployment`; the longest listed prefix wins). |
-| `POST /api/config/validate` | Validate `{"document": ...}` without writing; returns errors, restart-only sections and a preview. |
-| `PUT /api/config` | Save `{"document": ..., "version": ...}`. Management settings go to the management database and secrets to the file. `409` if the configuration changed since `version`, `422` if invalid or if a deployment setting changed. |
+| `POST /api/config/validate` | Validate `{"document": ...}` without writing; returns errors, restart-only sections and a masked preview. Secret values are never included in `preview` or errors. |
+| `PUT /api/config` | Save `{"document": ..., "version": ...}`. Management settings go to the management database and secrets to the file. `409` if the configuration changed since `version`, `422` if invalid or if a deployment setting changed; validation previews and errors are masked like validate. |
 | `GET /api/config/backups` | Saved versions, newest first. |
 | `POST /api/config/backups/{name}/restore` | Refused with `422`; copy a backup over the file by hand instead. |
 | `POST /api/password-hash` | Hash `{"password": ...}` (12+ characters) for `admin.password_hash`. |

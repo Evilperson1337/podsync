@@ -90,3 +90,7 @@ Not done:
 
 - The administrator Decision trace now renders `download` and `hook` evidence entries from `GET /api/v1/feeds/{id}/episodes/{episode}/trace` alongside runs, decisions, reviews and jobs. It shows each entry's execution ID (`Execution <id>`), the downloader binary/version and support tools, the arguments, the effective settings snapshot, and for hooks the list, name, mode, timeout and sanitized error. Decision entries show `failure_category` when present.
 - Tests: `episode_test.js` adds `download and hook evidence read as words with their settings and outcome` and `the decision trace shows evidence, hook failures and the execution ID as text`. `go test ./services/admin` covers the API payload redaction.
+
+## Security review follow-up (P8-5)
+
+- SEC-06: credentials diagnostic redaction, log capture and the legacy status payload now share the same policy: URL queries, URL credentials, header and bearer tokens and secret-like key/value pairs are stripped from log messages and field values before capture, `/api/logs` and `/api/logs/download` return redacted entries, and `/api/status` redacts `last_failure` and source URLs. Episode diagnostics continue to redact `last_error`, `reason` and diagnostic details.

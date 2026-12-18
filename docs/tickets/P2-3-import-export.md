@@ -54,3 +54,8 @@ Not done, and why:
 2. **Only feeds are imported.** The other management settings (`cleanup`, `downloader.self_update`, `downloader.timeout`) are not, and P4-7 needs them before it can switch ownership.
 3. **Removing a feed on re-import deletes it.** The preview lists removals, but there is no typed confirmation yet. That safeguard comes with P6-7, and P4-7 should not expose re-import before it.
 4. **Verbatim export means unchanged since the last import.** After a re-import, the new raw table is the one exported verbatim.
+
+## Security review follow-up (P8-5)
+
+- SEC-01: export keeps masking every secret; admin import now validates the merged document and never returns current or imported secret values in its response document. Secrets become the unchanged placeholder when a current value exists, or are dropped and counted in `secrets_ignored`, and must be re-entered in the editor.
+- SEC-04: CLI and admin imports validate feed IDs and `custom_format.extension` through the normal configuration loader before anything is previewed or applied; unsafe values return validation errors at `feeds.<id>` or `feeds.<id>.custom_format.extension`.

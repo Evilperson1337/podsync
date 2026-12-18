@@ -59,4 +59,5 @@ Make downloader changes reversible and hooks restricted, as decided in `0017` an
 ## Security review follow-up (P8-5)
 
 - SEC-05: `shell = "none"` is preserved as an explicit force-direct value instead of normalizing to unset. `Mode()` reports `direct`, `buildCommand` executes directly (so a single-string shell-like command fails without invoking `sh`/`cmd`), multi-argument direct commands stay valid, and `ValidateHookCommand`, `checkHookShell` and configuration validation accept `none`.
+- SEC-04 and SEC-06: the shared admin configuration validation path still enforces the hook allow-list and now also rejects unsafe feed IDs and `custom_format.extension` values; provider errors and URLs logged during updates are redacted before they reach the log buffer or status payloads.
 - Tests: `TestHookShellNoneNeverRunsAShell`, `TestHookModeAndCommandPolicy` (none cases), `TestLoadConfigAcceptsHookShellNone` and `TestValidateAllowedHooks` (`none` entries). `docs/admin.md` states `none` forces direct execution without a shell.

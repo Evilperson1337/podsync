@@ -42,3 +42,8 @@ Not done, and why:
 4. **Feeds cannot select hooks by name yet.** Feeds still use inline hooks. Enforcement is P6-6.
 
 Confirmed by the user: the reference syntax `env:NAME` and `file:PATH`, and the `[[hooks.allow]]` layout with `name`, `command`, `shell`, and `timeout`.
+
+## Security review follow-up (P8-5)
+
+- SEC-01: configuration API responses never return secret-tier values. Validate and save previews are rendered from a masked document, error messages do not echo secret values, and import masks both current and imported secrets (including token lists, `admin.password_hash` and `oidc.client_secret`). The server still restores the real values internally for validation and persistence.
+- SEC-04: feed keys and `custom_format.extension` are validated as safe single path components during configuration loading, so startup, import and admin saves report `feeds.<id>` and `feeds.<id>.custom_format.extension` errors while existing IDs such as `news.daily` and `my show` remain valid.

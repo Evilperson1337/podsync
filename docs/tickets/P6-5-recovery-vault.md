@@ -45,4 +45,5 @@ The free-space check works on Linux, macOS, FreeBSD, DragonFly and Windows. On o
 ## Security review follow-up (P8-5)
 
 - SEC-07: snapshot, restore and preserved-database copies stay owner-only: `Snapshot` chmods its `VACUUM INTO` target to `0600`, restore stages its copy with `0600` and tightens moved-aside `.pre-restore-*` files, and reopening the restored database tightens it again through the management store.
+- SEC-08: `Config.validate` now resolves the deprecated `server.data_dir` fallback into the local storage root before calling `Recovery.Validate`, so a legacy configuration that sets only `server.data_dir` still refuses a vault or identity file inside media storage. Explicit `storage.local.data_dir` keeps the same refusal, and S3 storage has no local media root for this check.
 - Tests: `TestSnapshotsArePrivate`, plus mode assertions in `TestRestoreAppliesOnlyAfterAPassingRehearsal` and `TestRapidRestoresPreserveEveryPreviousDatabase` (skip on Windows).

@@ -92,3 +92,7 @@ Not done:
 - The setup password does not reach the sign-in page. The recovery administrator keeps the temporary password until it is changed on the Account page. The old view behaves the same. Tracked as P4-9.
 - A listener's `403` on the Account route was not checked in a browser, because the admin server refuses listener sign-in. The route coverage test checks it.
 - The browser run played the tone through the shell's player directly (a signature clip served from `/api/feeds/demo/signatures/tone.wav/audio`), not through an episode's Play button, because a first-run install has no downloaded episodes. Sign out goes through `playback.stop()` either way.
+
+## Security review follow-up (P8-5)
+
+- SEC-01 and SEC-06: setup's password-hash, cookie and configuration save path now receives masked configuration API responses; validate, save and import previews never contain tokens, `admin.password_hash` or `oidc.client_secret`, and validation errors do not echo them. Logs and status printed or returned during setup are redacted centrally.
