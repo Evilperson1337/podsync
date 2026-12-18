@@ -664,11 +664,20 @@ func validateHooks(feedID string, hooks []*feed.ExecHook, field string, allowed 
 		if hook.Timeout < 0 {
 			return at(errors.Errorf("%s[%d] for %q timeout must be non-negative", field, idx, feedID), "timeout")
 		}
-		if err := checkHookShell(hook.Shell); err != nil {
+		if err := checkHookCommand(hook.Command, hook.Shell); err != nil {
 			return at(errors.Errorf("%s[%d] for %q %s", field, idx, feedID, err.Error()), "shell")
 		}
 	}
 	return nil
+}
+
+// checkHookCommand checks a hook's shell and direct/shell policy. It returns a short reason when
+// the command cannot run as configured.
+func checkHookCommand(command []string, shell string) error {
+	if err := checkHookShell(shell); err != nil {
+		return err
+	}
+	return feed.ValidateHookCommand(command, shell)
 }
 
 // checkHookShell accepts the shells a hook may name. It returns a short reason when one is not allowed.

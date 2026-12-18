@@ -28,11 +28,12 @@ func TestValidateAllowedHooks(t *testing.T) {
 			{Name: "notify", Command: []string{"a"}},
 			{Name: "notify", Command: []string{"b"}},
 		}},
-		"name with spaces":  {Allowed: []AllowedHook{{Name: "Bad Name", Command: []string{"a"}}}},
-		"empty name":        {Allowed: []AllowedHook{{Name: "", Command: []string{"a"}}}},
-		"missing command":   {Allowed: []AllowedHook{{Name: "notify"}}},
-		"negative timeout":  {Allowed: []AllowedHook{{Name: "notify", Command: []string{"a"}, Timeout: -1}}},
-		"unsupported shell": {Allowed: []AllowedHook{{Name: "notify", Command: []string{"a"}, Shell: "zsh"}}},
+		"name with spaces":   {Allowed: []AllowedHook{{Name: "Bad Name", Command: []string{"a"}}}},
+		"empty name":         {Allowed: []AllowedHook{{Name: "", Command: []string{"a"}}}},
+		"missing command":    {Allowed: []AllowedHook{{Name: "notify"}}},
+		"negative timeout":   {Allowed: []AllowedHook{{Name: "notify", Command: []string{"a"}, Timeout: -1}}},
+		"unsupported shell":  {Allowed: []AllowedHook{{Name: "notify", Command: []string{"a"}, Shell: "zsh"}}},
+		"shell on multi-arg": {Allowed: []AllowedHook{{Name: "notify", Command: []string{"echo", "a"}, Shell: "sh"}}},
 	}
 	for name, hooks := range cases {
 		assert.Error(t, validateAllowedHooks(hooks), name)
@@ -55,6 +56,20 @@ timeout = 15
 	assert.Equal(t, "notify", cfg.Hooks.Allowed[0].Name)
 	assert.Equal(t, []string{"echo", "done"}, cfg.Hooks.Allowed[0].Command)
 	assert.Equal(t, 15, cfg.Hooks.Allowed[0].Timeout)
+}
+
+func TestLoadConfigRejectsMultiArgumentHookWithShell(t *testing.T) {
+	data := []byte(`
+[feeds.news]
+url = "https://www.youtube.com/channel/SYNTHETIC"
+
+[[feeds.news.post_episode_download]]
+command = ["echo", "hello"]
+shell = "sh"
+`)
+	_, err := loadConfigData(filepath.Join(t.TempDir(), "config.toml"), data)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "multi-argument direct command")
 }
 
 func TestLoadConfigRejectsInvalidHookAllowList(t *testing.T) {

@@ -52,7 +52,7 @@ func validateAllowedHooks(hooks HooksConfig) error {
 		if hook.Timeout < 0 {
 			result = multierror.Append(result, at(errors.Errorf("hooks.allow[%d] %q timeout must be non-negative", idx, hook.Name), "timeout"))
 		}
-		if err := checkHookShell(hook.Shell); err != nil {
+		if err := checkHookCommand(hook.Command, hook.Shell); err != nil {
 			result = multierror.Append(result, at(errors.Errorf("hooks.allow[%d] %q %s", idx, hook.Name, err.Error()), "shell"))
 		}
 	}
