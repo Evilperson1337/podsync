@@ -34,3 +34,7 @@ The API returns the full inventory; paging limits browser rendering only. This t
 ## Follow-up for P8-1 EP-02
 
 Cleanup now preserves a cleaned episode's title, description, discovery metadata and stable ID/GUID instead of clearing title and description, so the ledger keeps the episode's identity and single-episode recovery can restore it. The episode history stays keyed by the stable ID, and `docs/release/traceability.md` is updated by the release session after merge.
+
+## Follow-up for P8-1 RET-01
+
+Feed-level lifecycle flags in migration 0024 (paused, archived, unpublished, retired) are separate from episode protection and unpublish choices. Unpublishing a feed hides its RSS, enclosures and OPML entry without changing episode policies or deleting media or history; archive freezes automatic retention cleanup so ledger-protected and unpublished media remain retained even when cleanup would otherwise run. Existing episode unpublish/undo behavior is unchanged.
