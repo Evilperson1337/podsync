@@ -22,6 +22,10 @@ export const TITLE_TTL_MS = 60_000;
  * @property {string} [last_failure]
  * @property {Record<string, number>} episodes
  * @property {string} [artwork_url]
+ * @property {boolean} [retired]
+ * @property {boolean} [paused]
+ * @property {boolean} [archived]
+ * @property {boolean} [unpublished]
  */
 
 /**

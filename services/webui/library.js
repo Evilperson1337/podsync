@@ -113,6 +113,16 @@ export function lastResult(feed) {
 /** needsAttention is the feeds whose last update failed. */
 export const needsAttention = (feeds) => feeds.filter((feed) => lastResult(feed) === "failed").sort(byTitle);
 
+/** lifecycleWords lists the independent lifecycle flags a feed currently has. */
+export function lifecycleWords(feed) {
+  const words = [];
+  if (feed.paused) words.push("Paused");
+  if (feed.archived) words.push("Archived");
+  if (feed.unpublished) words.push("Unpublished");
+  if (feed.retired) words.push("Retired");
+  return words;
+}
+
 const ACTIVE = new Set(["queued", "running"]);
 
 /**
@@ -360,6 +370,7 @@ export function mountLibrary(ctx) {
       ),
       h("p", { class: "ps-muted" }, facts),
       h("p", { class: "ps-library-state" }, h("ps-status-label", { status: updating ?? result }), " ", plural(total, "episode") + (failed ? ` · ${failed} failed` : "")),
+      lifecycleWords(feed).length ? h("p", { class: "ps-library-lifecycle" }, lifecycleWords(feed).join(" · ")) : null,
       h("p", { class: "ps-muted" }, updated(feed, result)),
     );
   }

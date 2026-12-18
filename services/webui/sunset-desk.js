@@ -1,5 +1,5 @@
-// Sunset Desk retires updates without deleting the published feed, and permanently deletes a
-// retired feed behind its dry-run plan and the typed feed ID.
+// Sunset Desk changes a feed's durable lifecycle without deleting its identity, history or media,
+// and permanently deletes a retired feed behind its dry-run plan and the typed feed ID.
 import { h } from "./components/base.js";
 import "./components/confirm.js";
 import { formatDate } from "./components/format.js";
@@ -9,6 +9,26 @@ import { typedConfirmation } from "./typed-confirm.js";
 
 const PATH = "/api/v1/retirement";
 const feedPath = (id) => `/api/v1/feeds/${encodeURIComponent(id)}`;
+
+const ACTION_LABELS = {
+  pause: "Pause",
+  resume: "Resume",
+  archive: "Archive",
+  unpublish: "Unpublish",
+  republish: "Republish",
+  retire: "Retire",
+  restore: "Restore",
+};
+
+const ACTION_NOTICES = {
+  pause: "Feed paused. Publication access stays as it was.",
+  resume: "Feed resumed. Its next scheduled update will run normally.",
+  archive: "Feed archived. Automatic retention cleanup is frozen while updates are stopped.",
+  unpublish: "Feed unpublished. Public RSS and enclosures are disabled, media is kept, and OPML excludes it.",
+  republish: "Feed republished. Its existing addresses and saved OPML preference are restored.",
+  retire: "Feed retired. Its published address still works.",
+  restore: "Feed restored paused and unpublished. Resume and republish it explicitly when ready.",
+};
 
 export function mountSunsetDesk({ api, states, search = "", replace }) {
   let mounted = true;
@@ -20,7 +40,7 @@ export function mountSunsetDesk({ api, states, search = "", replace }) {
   const planHost = h("section", { "aria-label": "Deletion plan" });
   const confirm = h("ps-confirm");
   const page = h("div", { class: "ps-page" }, heading,
-    h("p", {}, "Retiring stops updates while the last published RSS and media keep their addresses. Restore resumes the schedule without an immediate catch-up run. A retired feed can be deleted permanently, after a Recovery Vault backup."),
+    h("p", {}, "Pause and resume synchronization, archive it to freeze automatic retention cleanup, unpublish or republish public RSS independently, or retire the configuration without deleting media or history. Restoring a retired feed returns it paused and unpublished until you resume and republish it. A retired feed can be deleted permanently after a Recovery Vault backup."),
     status, notice, feedsHost, planHost, confirm);
 
   // refused shows a refusal or failure in the server's words, falling back to the shared states.
@@ -32,24 +52,36 @@ export function mountSunsetDesk({ api, states, search = "", replace }) {
     states.render(state, { host });
   }
 
-  async function change(plan) {
-    const action = plan.action;
+  function actionsOf(plan) {
+    if (Array.isArray(plan.actions) && plan.actions.length > 0) return plan.actions;
+    if (!plan.action) return [];
+    return [{
+      action: plan.action,
+      label: ACTION_LABELS[plan.action] ?? plan.action,
+      effects: plan.effects ?? [],
+      token: plan.token,
+    }];
+  }
+
+  async function change(plan, actionPlan) {
+    const action = actionPlan.action;
+    const label = actionPlan.label ?? ACTION_LABELS[action] ?? action;
     const accepted = await confirm.open({
-      title: `${action === "retire" ? "Retire" : "Restore"} ${plan.feed.id}?`,
-      message: plan.effects.join(" "),
-      confirmLabel: action === "retire" ? "Retire feed" : "Restore feed",
+      title: `${label} ${plan.feed.id}?`,
+      message: (actionPlan.effects ?? []).join(" "),
+      confirmLabel: `${label} feed`,
       cancelLabel: "Cancel",
     });
     if (!accepted || !mounted) return;
     const outcome = await api.request(`${feedPath(plan.feed.id)}/${action}`, {
-      method: "POST", body: { token: plan.token, confirmed: true },
+      method: "POST", body: { token: actionPlan.token, confirmed: true },
     });
     if (!mounted) return;
     if (!outcome.ok) {
       states.render(fromOutcome(outcome) ?? stateOf("failure", { message: "The feed could not be changed." }), { host: status, onAction: load });
       return;
     }
-    notice.textContent = outcome.body?.runtime_warning || (action === "retire" ? "Feed retired. Its published address still works." : "Feed restored. Its next scheduled update will run normally.");
+    notice.textContent = outcome.body?.runtime_warning || ACTION_NOTICES[action] || "Feed lifecycle updated.";
     states.announce(notice.textContent);
     await load();
   }
@@ -118,16 +150,30 @@ export function mountSunsetDesk({ api, states, search = "", replace }) {
     await load();
   }
 
+  function lifecycleStates(feed) {
+    const words = [];
+    if (feed.paused_at) words.push("Paused");
+    if (feed.archived_at) words.push("Archived");
+    if (feed.unpublished_at) words.push("Unpublished");
+    if (feed.retired_at) words.push("Retired");
+    return words;
+  }
+
   function row(plan) {
     const id = plan.feed.id;
     if (plan.feed.deleting_at) {
       return h("li", {}, h("strong", {}, id), h("span", {}, " · Deletion stopped partway "),
         h("button", { type: "button", onclick: () => choose(id) }, `Finish deleting ${id}`));
     }
+    const statesText = lifecycleStates(plan.feed);
+    const actions = actionsOf(plan);
     return h("li", {},
       h("strong", {}, id),
-      h("span", {}, plan.feed.retired_at ? " · Retired " : " · Updating "),
-      h("button", { type: "button", onclick: () => change(plan) }, plan.action === "retire" ? `Retire ${id}` : `Restore ${id}`),
+      h("span", { class: "ps-sunset-states" }, " · ", statesText.length ? statesText.join(" · ") : "Updating"),
+      h("div", { class: "ps-sunset-actions" }, ...actions.map((actionPlan) => {
+        const label = actionPlan.label ?? ACTION_LABELS[actionPlan.action] ?? actionPlan.action;
+        return h("button", { type: "button", onclick: () => change(plan, actionPlan) }, `${label} ${id}`);
+      })),
       plan.feed.retired_at ? h("button", { type: "button", onclick: () => choose(id) }, `Plan deletion of ${id}`) : null);
   }
 

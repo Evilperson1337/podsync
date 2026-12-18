@@ -3,7 +3,7 @@ import "./components/app-shell.js";
 import { createStateView } from "./state-view.js";
 import { createFeeds } from "./feeds.js";
 import { ADMINISTRATOR, LISTENER } from "./routes.js";
-import { inProduction, lastResult, mountLibrary, needsAttention, readFilters, selectFeeds, writeFilters } from "./library.js";
+import { inProduction, lastResult, lifecycleWords, mountLibrary, needsAttention, readFilters, selectFeeds, writeFilters } from "./library.js";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
@@ -171,6 +171,16 @@ test("loading shows a skeleton, then every feed as a card linking to its page", 
 
   assert.equal(page.querySelector(".ps-library-summary").textContent, "3 feeds in the collection · 1 update running.");
   assert.equal(page.querySelector(".ps-library-count").textContent, "3 of 3 feeds");
+});
+
+test("independent lifecycle flags are shown on a feed card", async () => {
+  const paused = { ...NEWS, paused: true, archived: true, unpublished: true, retired: false };
+  assert.deepEqual(lifecycleWords(paused), ["Paused", "Archived", "Unpublished"]);
+  assert.deepEqual(lifecycleWords(NEWS), []);
+  const { page } = setup({ answers: { "/api/v1/library": [library([paused, NIGHT, TALK])] } });
+  await settle();
+  const card = page.querySelector('[data-feed-id="news.daily"]');
+  assert.match(card.querySelector(".ps-library-lifecycle").textContent, /Paused · Archived · Unpublished/);
 });
 
 test("needs attention and in production come from the data", async () => {

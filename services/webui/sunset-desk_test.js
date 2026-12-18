@@ -76,6 +76,47 @@ test("a saved state with a schedule warning is reported honestly", async () => {
   view.unmount();
 });
 
+test("independent lifecycle states and available actions are shown and confirmed", async () => {
+  const sent = [];
+  let feed = { id: "one", revision: 4, paused_at: "2026-01-01T00:00:00Z", archived_at: "", unpublished_at: "2026-01-03T00:00:00Z", retired_at: "" };
+  const planFor = (state) => ({
+    feed: state,
+    action: "retire",
+    effects: ["legacy"],
+    token: "legacy",
+    actions: [
+      { action: "pause", label: "Pause", effects: ["Queued updates stop."], token: "pause-token" },
+      { action: "unpublish", label: "Unpublish", effects: ["RSS and enclosures are disabled."], token: "unpublish-token" },
+    ],
+  });
+  const api = { request: async (path, options = {}) => {
+    if (options.method === "POST") {
+      sent.push({ path, body: options.body });
+      if (path.endsWith("/unpublish")) feed = { ...feed, revision: 5 };
+      if (path.endsWith("/pause")) feed = { ...feed, revision: 5 };
+      return { ok: true, body: { feed } };
+    }
+    return { ok: true, body: { feeds: [planFor(feed)] } };
+  } };
+  const shell = mount("ps-app-shell");
+  const states = createStateView({ shell, location: { pathname: "/app/sunset", search: "" } });
+  const view = mountSunsetDesk({ api, states });
+  shell.stage.append(view.page);
+  await settle();
+  assert.match(view.page.textContent, /Paused · Unpublished/);
+  assert.ok([...view.page.querySelectorAll("button")].find((node) => node.textContent === "Pause one"));
+  assert.ok([...view.page.querySelectorAll("button")].find((node) => node.textContent === "Unpublish one"));
+  let message = "";
+  const confirm = view.page.querySelector("ps-confirm");
+  confirm.open = async (options) => { message = options.message; return true; };
+  [...view.page.querySelectorAll("button")].find((node) => node.textContent === "Unpublish one").click();
+  await settle();
+  assert.match(message, /RSS and enclosures are disabled/);
+  assert.deepEqual(sent[0], { path: "/api/v1/feeds/one/unpublish", body: { token: "unpublish-token", confirmed: true } });
+  assert.match(view.page.textContent, /Feed unpublished/);
+  view.unmount();
+});
+
 function deletionPlan(overrides = {}) {
   return {
     feed: { id: "old", revision: 2, retired_at: "2026-12-01T00:00:00Z" },
