@@ -7,7 +7,8 @@ and evidence redaction).
 
 Reviewed worktree: `/home/josh/Projects/github.com/podsync-p8-5`, branch
 `p8-5-security-review`. Initial review at commit `53a6f84` (based on `admin-ui` at `53a6f84`);
-fixes re-tested at commit `a1e9961` on 2026-12-18. This review did not change product code or tests, made no provider calls, used no
+fixes re-tested at commit `a1e9961`, and the R-01 `web_ui` fix re-tested at commit `7dc7c3e`
+on 2026-12-18. This review did not change product code or tests, made no provider calls, used no
 developer configuration or data, and used only synthetic fixtures in temporary directories under
 `/tmp/opencode`.
 
@@ -311,7 +312,7 @@ and only synthetic temporary fixtures under `/tmp/opencode` were used.
 |---|---|---|
 | SEC-01 | resolved | Built-binary temp fixture with token arrays, `admin.password_hash` and `oidc.client_secret`: `GET /api/config` returned placeholders only; validate, valid save, invalid save, import (omitted and literal-secret), malformed import and export responses contained no secret values; saving a new `vimeo` secret wrote it to the config file while placeholders kept the token array and password hash; a temp admin server returning secret preview/error/reload_error from a fake store returned masked preview/errors/reload_error for the current secret. |
 | SEC-02 | resolved | Temp `pkg/fs` PoC: 11/11 traversal, backslash, encoded-like, absolute, drive, control, dot-segment and repeated-slash names rejected by `Open` and `BeginPublish`; directories rejected; symlink escape failed with `path escapes from parent`; valid nested names with spaces worked. Public HTTP temp server returned 404 with no outside content for encoded backslash/traversal paths. Windows cross-compilation of `pkg/fs`, `services/web` and `pkg/feed` succeeded (`go test -c`); no Windows runtime was available. |
-| SEC-03 | fixed for security behavior; regression R-01 open | Temp binary with an unpublished `news` feed returned 404 with no leak markers for `/`, `/news`, `/news/`, `/news.xml`, `/news/e1.mp3`, `/other/`, all `.tmp-*`/`.part` staged paths and encoded traversal; published `/other.xml` and `/other/o1.mp3` returned 200; S3 redirect and OPML filtering tests passed. R-01 records the public `web_ui` page regression. |
+| SEC-03 | resolved | Temp binary with an unpublished `news` feed returned 404 with no leak markers for `/`, `/news`, `/news/`, `/news.xml`, `/news/e1.mp3`, `/other/`, all `.tmp-*`/`.part` staged paths and encoded traversal; published `/other.xml` and `/other/o1.mp3` returned 200; S3 redirect and OPML filtering tests passed. Re-tested again with `web_ui = true` after `7dc7c3e`; see R-01 resolution below. |
 | SEC-04 | resolved | Built binary `--check-config` rejected `[feeds."../escape"]` and `extension = "../m4a"` (exit 1, field messages); admin `PUT /api/config` rejected both with `422` at `feeds.<id>` / `feeds.show.custom_format.extension`; admin import rejected the unsafe feed ID with `422`; config file/stored feeds unchanged; valid `my show`, `news.daily` and `m4a` saved with `200`. |
 | SEC-05 | resolved | Temp Go PoC: `Shell: "none"` reported `Mode() == direct`, `Invoke` failed without creating the shell marker, and a multi-argument direct command succeeded. Package tests also pass. |
 | SEC-06 | resolved | Temp `logbuf` and admin-server module: messages and `source_url`/`media_url`/`error` fields redacted to `https://...?...`, `Authorization: ***`; `/api/logs`, `/api/logs/download` and `/api/status` had zero synthetic secret hits while preserving hosts/paths/status. Temp `ytdl` fake-binary PoC had no URL/output/bearer secret in log output. Existing updater/log/status tests pass. |
@@ -319,9 +320,9 @@ and only synthetic temporary fixtures under `/tmp/opencode` were used.
 | SEC-08 | resolved | Built binary `--check-config` with legacy `server.data_dir`: vault and identity inside media failed with `recovery directory and identity must be outside media storage...` (exit 1); identity-only inside legacy media also failed (exit 1); explicit local storage failed (exit 1); valid legacy paths outside media passed (exit 0). Existing recovery config test passes. |
 | SEC-09 | resolved | Temp Go PoC: a disabled local account's surviving session row was refused by `Session` and removed; an OIDC-only identity session stayed valid; `SetUserDisabledAndEndSessions` cleared the account session atomically. Existing atomic disable/reset tests, session validation test and admin user/session tests pass. |
 
-Re-test commands: `go test ./pkg/fs ./services/web ./pkg/feed ./services/admin ./cmd/podsync ./pkg/mgmtstore ./pkg/recovery ./internal/logbuf ./services/update ./pkg/ytdl -count=1`; targeted `go test -v -run ...` for the security tests; `go test ./...`; `go test -race ./pkg/fs ./services/web ./pkg/feed ./services/admin ./cmd/podsync ./pkg/mgmtstore ./pkg/recovery ./internal/logbuf`; `node --test services/webui/` (527 passed); `node --test services/admin/ui/` (7 passed); `gofmt -l .` (clean); `golangci-lint run` (0 issues); `go build -o /tmp/opencode/podsync-p8-5-retest ./cmd/podsync`; Windows cross-compilation with `GOOS=windows GOARCH=amd64 go test -c` for `pkg/fs`, `services/web` and `pkg/feed`; plus the synthetic temp PoCs described in the table. Playwright was not rerun by this reviewer; the main session reports it passed on the merged tree.
+Re-test commands: `go test ./pkg/fs ./services/web ./pkg/feed ./services/admin ./cmd/podsync ./pkg/mgmtstore ./pkg/recovery ./internal/logbuf ./services/update ./pkg/ytdl -count=1`; targeted `go test -v -run ...` for the security tests; `go test ./...`; `go test -race ./pkg/fs ./services/web ./pkg/feed ./services/admin ./cmd/podsync ./pkg/mgmtstore ./pkg/recovery ./internal/logbuf`; `node --test services/webui/` (527 passed); `node --test services/admin/ui/` (7 passed); `gofmt -l .` (clean); `golangci-lint run` (0 issues); `go build -o /tmp/opencode/podsync-p8-5-retest ./cmd/podsync`; Windows cross-compilation with `GOOS=windows GOARCH=amd64 go test -c` for `pkg/fs`, `services/web` and `pkg/feed`; plus the synthetic temp PoCs described in the table. For R-01, the tree at `7dc7c3e` was rebuilt to `/tmp/opencode/podsync-p8-5-retest2` and run against a synthetic `/tmp/opencode/p8-5-r01-fixture`; `go test ./...`, targeted `go test -race` and the Node suites were rerun on that tree. Playwright was not rerun by this reviewer; the main session reports it passed on the merged tree.
 
-### Regression R-01 — public `web_ui` page returns 404 (open)
+### Regression R-01 — public `web_ui` page returns 404 (resolved in `7dc7c3e`)
 
 **Affected:** `pkg/fs/local.go` (`Local.Open` special `/index.html` handling),
 `services/web/server.go` (`publicFileSystem`, `serveFile`/root directory handling).
@@ -339,7 +340,28 @@ Re-test commands: `go test ./pkg/fs ./services/web ./pkg/feed ./services/admin .
 page from an explicit route or teach `Local`/`publicFileSystem` to allow the single index page
 while rejecting all directory URLs), and add a regression test with `web_ui = true`.
 
-**Status:** open; regression introduced by the SEC-02/SEC-03 storage confinement fix.
+**Status:** resolved in `7dc7c3e`; re-tested 2026-12-18.
+
+**Resolution and re-test:** `7dc7c3e` registers explicit `GET /` and `GET /index.html` handlers
+when `server.web_ui` is enabled, serving the embedded `html/index.html` page without re-enabling
+directory listings or storage-root index files. A built binary at `7dc7c3e` was run from the
+repository root with `server.web_ui = true` and a synthetic local-storage fixture. `/` and
+`/index.html` both returned `200`, `30,061` bytes, byte-identical to `html/index.html`
+(`cmp` clean, `<title>Podsync</title>`), and did not serve the fixture's storage-root
+`index.html` marker. With `server.web_ui = false`, `/` returned `404` and `/index.html` did not
+serve the storage-root index after redirects.
+
+With `web_ui = true` and feed `news` unpublished through the admin API (feed `other` published),
+`/news`, `/news/`, `/news.xml`, `/news/e1.mp3`, `/other/`, `/news.xml.tmp-123`,
+`/news/e1.mp3.tmp-123`, `/other/o1.mp3.part`, `/podsync.opml.tmp-123`, `/..%5Csecret.txt`,
+`/news%5C..%5C..%5Csecret.txt` and `/../secret.txt` all returned `404` with no synthetic leak
+markers. Published `/other.xml` and `/other/o1.mp3` returned `200`; `/podsync.opml` returned the
+filtered OPML without the unpublished feed. `TestPublicWebUIStillServesEmbeddedPage`,
+`TestPublicLocalStorageRefusesUnpublishedDirectoriesStagedAndTraversal` and
+`TestPublicLocalStorageNeverServesDirectoryListings` pass, along with full Go tests, targeted
+race tests, linting and both Node suites. SEC-02/SEC-03 behavior is unchanged; SEC-01 and SEC-04
+through SEC-09 were unchanged by `7dc7c3e` (only `services/web/server.go` and
+`services/web/security_test.go` changed) and their tests remain passing.
 
 ## Controls verified
 
