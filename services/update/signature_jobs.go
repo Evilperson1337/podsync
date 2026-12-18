@@ -21,6 +21,7 @@ import (
 	"github.com/mxpv/podsync/pkg/fs"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/pkg/redact"
 )
 
 // Signature job kinds.
@@ -525,7 +526,7 @@ func (u *Manager) checkSignature(ctx context.Context, feedConfig *feed.Config, e
 	result := EpisodeSignatureResult{EpisodeID: episode.ID, Title: episode.Title, Matches: []SignatureMatch{}}
 	sigPath, err := u.signaturePath(feedConfig, rule)
 	if err != nil {
-		result.Error = err.Error()
+		result.Error = redact.Text(err.Error())
 		return result
 	}
 	local, ok := u.fs.(*fs.Local)
@@ -535,20 +536,20 @@ func (u *Manager) checkSignature(ctx context.Context, feedConfig *feed.Config, e
 	}
 	mediaPath := filepath.Join(local.RootDir(), feedConfig.ID, feed.EpisodeName(feedConfig, episode))
 	if _, err := os.Stat(mediaPath); err != nil {
-		result.Error = fmt.Sprintf("downloaded media is not available: %v", err)
+		result.Error = redact.Text(fmt.Sprintf("downloaded media is not available: %v", err))
 		return result
 	}
 
 	analysis, err := audiosig.AnalyzeInput(ctx, mediaPath, signatureDetectionConfig())
 	if err != nil {
-		result.Error = fmt.Sprintf("could not decode the episode: %v", err)
+		result.Error = redact.Text(fmt.Sprintf("could not decode the episode: %v", err))
 		return result
 	}
 	inputDur := analysis.Duration()
 	result.Duration = inputDur.Seconds()
 	found, err := detectRule(ctx, analysis.WithThresholds(float64(rule.MinScore), float64(rule.MinPeakRatio)), sigPath, rule.MaxMatchCount())
 	if err != nil {
-		result.Error = fmt.Sprintf("detection failed: %v", err)
+		result.Error = redact.Text(fmt.Sprintf("detection failed: %v", err))
 		return result
 	}
 	matched := make([]matchedRule, 0, len(found))
@@ -575,16 +576,19 @@ func (u *Manager) checkSignature(ctx context.Context, feedConfig *feed.Config, e
 // the feed's signature rules plus rule, replacing the published media. On failure the existing
 // media is left as it was. It holds the feed lock so it never overlaps an update of the same feed.
 func (u *Manager) applySignatureLocked(ctx context.Context, feedConfig *feed.Config, episodeID string, rule SignatureRule, logger log.FieldLogger) (EpisodeSignatureResult, error) {
+	if executionIDFromContext(ctx) == "" {
+		ctx, _ = withExecutionID(ctx, feedConfig.ID)
+	}
 	result := EpisodeSignatureResult{EpisodeID: episodeID, Matches: []SignatureMatch{}}
 
 	episode, err := u.db.GetEpisode(ctx, feedConfig.ID, episodeID)
 	if err != nil {
-		result.Error = err.Error()
+		result.Error = redact.Text(err.Error())
 		return result, err
 	}
 	result.Title = episode.Title
 	fail := func(err error) (EpisodeSignatureResult, error) {
-		result.Error = err.Error()
+		result.Error = redact.Text(err.Error())
 		return result, err
 	}
 
@@ -596,10 +600,13 @@ func (u *Manager) applySignatureLocked(ctx context.Context, feedConfig *feed.Con
 	}
 	logger = logger.WithField("episode_id", episode.ID)
 	logger.Info("re-downloading episode to apply a signature rule")
+	downloadEvidence := u.downloadEvidence(processing, episode)
 	tempFile, err := u.downloader.Download(ctx, processing, episode)
 	if err != nil {
+		u.recordEvidence(ctx, feedConfig.ID, episode.ID, downloadFailureEvidence(downloadEvidence, err, model.ReasonDownloadFailed, classifyFailure(err)))
 		return fail(errors.Wrap(err, "re-download failed"))
 	}
+	u.recordEvidence(ctx, feedConfig.ID, episode.ID, downloadSuccessEvidence(downloadEvidence))
 	defer tempFile.Close()
 	if named, ok := tempFile.(interface{ Name() string }); ok {
 		result.Duration = resultDurationOrZero(ctx, named.Name(), logger).Seconds()
@@ -637,7 +644,11 @@ func (u *Manager) applySignatureLocked(ctx context.Context, feedConfig *feed.Con
 	}
 
 	u.exportToAudiobookshelf(ctx, feedConfig, episode, episodeName)
-	runPostDownloadHooks(feedConfig, episode, episodeName, logger)
+	u.runHooks(ctx, feedConfig, episode, "post_episode_download", feedConfig.PostEpisodeDownload, []string{
+		"EPISODE_FILE=" + mediaPath,
+		"FEED_NAME=" + feedConfig.ID,
+		"EPISODE_TITLE=" + episode.Title,
+	}, logger)
 	if err := u.db.UpdateEpisode(feedConfig.ID, episode.ID, func(existing *model.Episode) error {
 		existing.Size = published.Size
 		existing.Trim = trimRecord

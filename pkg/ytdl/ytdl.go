@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -91,11 +92,16 @@ type YoutubeDl struct {
 	// finishes with the binary it read, and calls never wait for each other.
 	path    atomic.Pointer[string]
 	timeout time.Duration
+
+	versionMu sync.Mutex
+	versions  map[string]string
+	depsMu    sync.Mutex
+	deps      []string
 }
 
 // newYoutubeDl returns a YoutubeDl that runs path.
 func newYoutubeDl(path string, timeout time.Duration) *YoutubeDl {
-	dl := &YoutubeDl{timeout: timeout}
+	dl := &YoutubeDl{timeout: timeout, versions: map[string]string{}}
 	dl.UseBinary(path)
 	return dl
 }
@@ -148,6 +154,7 @@ func New(ctx context.Context, cfg Config) (*YoutubeDl, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "could not find youtube-dl")
 	}
+	ytdl.rememberVersion(path, strings.TrimSpace(version))
 
 	log.WithField("path", path).Infof("using %s %s", filepath.Base(path), strings.TrimSpace(version))
 
@@ -156,6 +163,79 @@ func New(ctx context.Context, cfg Config) (*YoutubeDl, error) {
 	}
 
 	return ytdl, nil
+}
+
+// rememberVersion caches the --version output for one binary path.
+func (dl *YoutubeDl) rememberVersion(path, version string) {
+	dl.versionMu.Lock()
+	defer dl.versionMu.Unlock()
+	if dl.versions == nil {
+		dl.versions = map[string]string{}
+	}
+	dl.versions[path] = version
+}
+
+// version returns the cached version of path, asking --version once if it is not known yet.
+func (dl *YoutubeDl) version(path string) string {
+	dl.versionMu.Lock()
+	if version, ok := dl.versions[path]; ok {
+		dl.versionMu.Unlock()
+		return version
+	}
+	dl.versionMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, path, "--version").CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	version := strings.TrimSpace(string(out))
+	dl.rememberVersion(path, version)
+	return version
+}
+
+// Info describes the downloader dependency that runs: its binary, version and support tools.
+func (dl *YoutubeDl) Info() model.DownloaderEvidence {
+	binary := dl.Binary()
+	dl.depsMu.Lock()
+	deps := append([]string(nil), dl.deps...)
+	dl.depsMu.Unlock()
+	return model.DownloaderEvidence{
+		Binary:         binary,
+		Version:        dl.version(binary),
+		Dependencies:   deps,
+		TimeoutSeconds: int(dl.timeout / time.Second),
+	}
+}
+
+// DownloadEvidence returns the dependency and actual argument list for one download without
+// running it. The temporary output directory is shown as a placeholder, not a real path.
+func (dl *YoutubeDl) DownloadEvidence(feedConfig *feed.Config, episode *model.Episode) model.DownloadEvidence {
+	output := filepath.Join("<temporary>", fmt.Sprintf("%s.%s", episode.ID, downloadExtension(feedConfig)))
+	return model.DownloadEvidence{
+		Downloader: dl.Info(),
+		Args:       buildArgs(feedConfig, episode, output),
+	}
+}
+
+func downloadExtension(feedConfig *feed.Config) string {
+	ext := "mp4"
+	if feedConfig.Format == model.FormatAudio {
+		ext = "mp3"
+	}
+	if feedConfig.Format == model.FormatCustom {
+		ext = feedConfig.CustomFormat.Extension
+	}
+	return ext
+}
+
+func (dl *YoutubeDl) addDependency(dependency string) {
+	if dependency == "" {
+		return
+	}
+	dl.depsMu.Lock()
+	dl.deps = append(dl.deps, dependency)
+	dl.depsMu.Unlock()
 }
 
 func (dl *YoutubeDl) ensureDependencies(ctx context.Context) error {
@@ -168,6 +248,7 @@ func (dl *YoutubeDl) ensureDependencies(ctx context.Context) error {
 		if err != nil {
 			return errors.Wrap(err, "could not get ffmpeg version")
 		}
+		dl.addDependency(toolDependency("ffmpeg", output))
 
 		log.Infof("found ffmpeg: %s", output)
 	}
@@ -179,6 +260,7 @@ func (dl *YoutubeDl) ensureDependencies(ctx context.Context) error {
 		if err != nil {
 			return errors.Wrap(err, "could not get avconv version")
 		}
+		dl.addDependency(toolDependency("avconv", output))
 
 		log.Infof("found avconv: %s", output)
 	}
@@ -188,6 +270,15 @@ func (dl *YoutubeDl) ensureDependencies(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// toolDependency names one support tool with the first line of its version output.
+func toolDependency(name string, output []byte) string {
+	line := strings.TrimSpace(strings.SplitN(string(output), "\n", 2)[0])
+	if line == "" {
+		return name
+	}
+	return name + " " + line
 }
 
 // PlaylistMetadata fetches a YouTube playlist's metadata by running youtube-dl with
@@ -261,16 +352,8 @@ func (dl *YoutubeDl) Download(ctx context.Context, feedConfig *feed.Config, epis
 		return nil, errors.New(output)
 	}
 
-	ext := "mp4"
-	if feedConfig.Format == model.FormatAudio {
-		ext = "mp3"
-	}
-	if feedConfig.Format == model.FormatCustom {
-		ext = feedConfig.CustomFormat.Extension
-	}
-
 	// filePath now with the final extension
-	filePath = filepath.Join(tmpDir, fmt.Sprintf("%s.%s", episode.ID, ext))
+	filePath = filepath.Join(tmpDir, fmt.Sprintf("%s.%s", episode.ID, downloadExtension(feedConfig)))
 	f, err := os.Open(filePath)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to open downloaded file")

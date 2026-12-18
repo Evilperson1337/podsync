@@ -42,7 +42,7 @@ import { providerLabel } from "./library.js";
  *
  * @typedef {object} TraceEntry one point of the Decision Trace (docs/admin.md)
  * @property {string} at
- * @property {"run" | "decision" | "review" | "job"} kind
+ * @property {"run" | "decision" | "review" | "job" | "download" | "hook"} kind
  * @property {string} event
  * @property {string} [reason]
  * @property {string} [detail]
@@ -51,6 +51,8 @@ import { providerLabel } from "./library.js";
  * @property {string} [field]
  * @property {string} [actor]
  * @property {string} [job_kind]
+ * @property {string} [failure_category]
+ * @property {object} [evidence]
  */
 
 // --- The model: pure functions of one loaded episode. ---
@@ -162,7 +164,10 @@ export function traceText(entry) {
     case "run":
       return { title: RUN_EVENTS[entry.event] ?? `Run ${entry.event}`, detail: entry.detail ?? "" };
     case "decision":
-      return { title: entry.reason ? capitalized(entry.reason) : entry.event, detail: [entry.event, entry.source && `decided by ${entry.source}`].filter(Boolean).join(" · ") };
+      return {
+        title: entry.reason ? capitalized(entry.reason) : entry.event,
+        detail: [entry.event, entry.source && `decided by ${entry.source}`, entry.failure_category && `category ${entry.failure_category}`].filter(Boolean).join(" · "),
+      };
     case "review": {
       const field = entry.field ?? "value";
       if (entry.event === "proposed") return { title: `New ${field} proposed for review`, detail: entry.detail ?? "" };
@@ -170,6 +175,46 @@ export function traceText(entry) {
     }
     case "job":
       return { title: `${JOB_KINDS[entry.job_kind] ?? "Job"} ${JOB_STATES[entry.event] ?? entry.event}`, detail: entry.detail ?? "" };
+    case "download": {
+      const evidence = entry.evidence ?? {};
+      const download = evidence.download ?? {};
+      const settings = download.settings ?? {};
+      const parts = [];
+      const downloader = download.downloader ?? {};
+      if (downloader.binary || downloader.version) parts.push(`Downloader: ${[downloader.binary, downloader.version].filter(Boolean).join(" ")}`);
+      if (downloader.dependencies?.length) parts.push(`Dependencies: ${downloader.dependencies.join(", ")}`);
+      if (download.args?.length) parts.push(`Args: ${download.args.join(" ")}`);
+      const config = [
+        settings.source_url && `source ${settings.source_url}`,
+        settings.provider && `provider ${settings.provider}`,
+        settings.format && `format ${settings.format}`,
+        settings.quality && `quality ${settings.quality}`,
+        settings.max_height && `max height ${settings.max_height}`,
+        settings.custom_format && `custom format ${settings.custom_format.youtube_dl_format} (${settings.custom_format.extension})`,
+        settings.youtube_dl_args?.length && `youtube_dl_args ${settings.youtube_dl_args.join(" ")}`,
+        settings.page_size && `page size ${settings.page_size}`,
+        settings.playlist_sort && `playlist sort ${settings.playlist_sort}`,
+        ...Object.entries(settings.filters ?? {}).filter(([, value]) => value).map(([key, value]) => `filter ${key} ${value}`),
+      ].filter(Boolean);
+      if (config.length) parts.push(`Settings: ${config.join(" · ")}`);
+      if (evidence.error) parts.push(`Error: ${evidence.error}`);
+      return { title: (evidence.outcome ?? entry.event) === "failed" ? "Download failed" : "Download succeeded", detail: parts.join(" · ") };
+    }
+    case "hook": {
+      const evidence = entry.evidence ?? {};
+      const hook = evidence.hook ?? {};
+      const index = typeof hook.index === "number" ? hook.index + 1 : "?";
+      const name = hook.name ? ` "${hook.name}"` : "";
+      const status = (hook.outcome ?? entry.event) === "failed" ? "failed" : "succeeded";
+      const detail = [
+        hook.list,
+        hook.mode && `${hook.mode} mode`,
+        hook.shell && `shell ${hook.shell}`,
+        typeof hook.timeout_seconds === "number" && `timeout ${hook.timeout_seconds}s`,
+        evidence.error,
+      ].filter(Boolean).join(" · ");
+      return { title: `Hook ${index}${name} ${status}`, detail };
+    }
     default:
       return { title: entry.event, detail: entry.detail ?? "" };
   }
@@ -433,8 +478,13 @@ export function mountEpisode(ctx) {
           "li",
           { class: `ps-episode-trace-${entry.kind}` },
           time(entry.at),
-          h("span", { class: "ps-episode-trace-title" }, title),
-          detail ? h("span", { class: "ps-episode-trace-detail" }, detail) : null,
+          h(
+            "div",
+            { class: "ps-episode-trace-body" },
+            h("span", { class: "ps-episode-trace-title" }, title),
+            entry.execution_id ? h("span", { class: "ps-episode-trace-execution" }, `Execution ${entry.execution_id}`) : null,
+            detail ? h("span", { class: "ps-episode-trace-detail" }, detail) : null,
+          ),
         );
       }),
     );

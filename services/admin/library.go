@@ -4,7 +4,6 @@ import (
 	"hash/fnv"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/mxpv/podsync/pkg/builder"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/pkg/redact"
 )
 
 // Library is the payload of GET /api/v1/library: every configured feed as the Library shows it.
@@ -123,9 +123,7 @@ func firstNonEmpty(values ...string) string {
 }
 
 // A failed update's error can quote a request URL with an API key in its query, so the Library
-// shows URLs without their queries.
-var urlQuery = regexp.MustCompile(`(https?://[^\s"'?]+)\?[^\s"']*`)
-
+// shows text with URL queries and secret-like values redacted.
 func redactURLQueries(text string) string {
-	return urlQuery.ReplaceAllString(text, "$1?…")
+	return redact.Text(text)
 }

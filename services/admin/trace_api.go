@@ -12,6 +12,7 @@ import (
 	"github.com/mxpv/podsync/pkg/apierror"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/pkg/redact"
 	"github.com/mxpv/podsync/services/update"
 )
 
@@ -19,6 +20,7 @@ import (
 type EpisodeHistory interface {
 	EpisodeDecisions(ctx context.Context, feedID, episodeID string) ([]mgmtstore.EpisodeDecision, error)
 	EpisodeExecutionEvents(ctx context.Context, feedID, episodeID string) ([]mgmtstore.ExecutionEvent, error)
+	EpisodeEvidence(ctx context.Context, feedID, episodeID string) ([]mgmtstore.ExecutionEvidence, error)
 	FinishedSignatureJobs(ctx context.Context, feedID string) ([]mgmtstore.FinishedSignatureJob, error)
 }
 
@@ -28,6 +30,8 @@ const (
 	TraceDecision = "decision"
 	TraceReview   = "review"
 	TraceJob      = "job"
+	TraceDownload = "download"
+	TraceHook     = "hook"
 )
 
 // maxTraceEntries keeps the newest entries. An excluded episode gets a decision on every run, so
@@ -38,16 +42,18 @@ const maxTraceEntries = 200
 // started, succeeded or failed; a decision's reason code; a review's proposed, approved, rejected
 // or pending; a job's final state.
 type TraceEntry struct {
-	At          time.Time `json:"at"`
-	Kind        string    `json:"kind"`
-	Event       string    `json:"event"`
-	Reason      string    `json:"reason,omitempty"`
-	Detail      string    `json:"detail,omitempty"`
-	Source      string    `json:"source,omitempty"`
-	ExecutionID string    `json:"execution_id,omitempty"`
-	Field       string    `json:"field,omitempty"`
-	Actor       string    `json:"actor,omitempty"`
-	JobKind     string    `json:"job_kind,omitempty"`
+	At              time.Time       `json:"at"`
+	Kind            string          `json:"kind"`
+	Event           string          `json:"event"`
+	Reason          string          `json:"reason,omitempty"`
+	Detail          string          `json:"detail,omitempty"`
+	Source          string          `json:"source,omitempty"`
+	ExecutionID     string          `json:"execution_id,omitempty"`
+	Field           string          `json:"field,omitempty"`
+	Actor           string          `json:"actor,omitempty"`
+	JobKind         string          `json:"job_kind,omitempty"`
+	FailureCategory string          `json:"failure_category,omitempty"`
+	Evidence        *model.Evidence `json:"evidence,omitempty"`
 }
 
 // EpisodeTrace is the response of GET /api/v1/feeds/{id}/episodes/{episode}/trace.
@@ -83,6 +89,11 @@ func (s *Server) handleEpisodeTrace(w http.ResponseWriter, r *http.Request) {
 		apierror.Write(w, r, err)
 		return
 	}
+	evidence, err := s.opts.History.EpisodeEvidence(ctx, feedID, episodeID)
+	if err != nil {
+		apierror.Write(w, r, err)
+		return
+	}
 	archived, err := s.opts.History.FinishedSignatureJobs(ctx, feedID)
 	if err != nil {
 		apierror.Write(w, r, err)
@@ -103,12 +114,12 @@ func (s *Server) handleEpisodeTrace(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, episodeTrace(episodeID, events, decisions, reviews, jobs))
+	writeJSON(w, episodeTrace(episodeID, events, decisions, evidence, reviews, jobs))
 }
 
 // episodeTrace merges the records into one timeline, oldest first. At the same instant a run's
 // start comes first and its outcome last. Only the newest maxTraceEntries are kept.
-func episodeTrace(episodeID string, events []mgmtstore.ExecutionEvent, decisions []mgmtstore.EpisodeDecision, reviews []mgmtstore.Review, jobs []update.SignatureJob) EpisodeTrace {
+func episodeTrace(episodeID string, events []mgmtstore.ExecutionEvent, decisions []mgmtstore.EpisodeDecision, evidence []mgmtstore.ExecutionEvidence, reviews []mgmtstore.Review, jobs []update.SignatureJob) EpisodeTrace {
 	type ranked struct {
 		entry TraceEntry
 		rank  int
@@ -124,7 +135,29 @@ func episodeTrace(episodeID string, events []mgmtstore.ExecutionEvent, decisions
 	// EpisodeDecisions is newest first; walking it backwards keeps append order for equal times.
 	for i := len(decisions) - 1; i >= 0; i-- {
 		d := decisions[i]
-		all = append(all, ranked{TraceEntry{At: d.RecordedAt, Kind: TraceDecision, Event: d.ReasonCode, Reason: redactURLQueries(d.Reason), Source: d.Source, ExecutionID: d.ExecutionID}, 1})
+		all = append(all, ranked{TraceEntry{At: d.RecordedAt, Kind: TraceDecision, Event: d.ReasonCode, Reason: redact.Text(d.Reason), Source: d.Source, ExecutionID: d.ExecutionID, FailureCategory: d.FailureCategory}, 1})
+	}
+	for _, record := range evidence {
+		var payload model.Evidence
+		if json.Unmarshal(record.Payload, &payload) != nil {
+			continue
+		}
+		payload = model.SanitizeEvidence(payload)
+		if payload.Kind == "" {
+			payload.Kind = record.Kind
+		}
+		if payload.Outcome == "" {
+			payload.Outcome = record.Outcome
+		}
+		all = append(all, ranked{TraceEntry{
+			At:              record.RecordedAt,
+			Kind:            payload.Kind,
+			Event:           payload.Outcome,
+			Detail:          payload.Error,
+			ExecutionID:     record.ExecutionID,
+			FailureCategory: payload.FailureCategory,
+			Evidence:        &payload,
+		}, 1})
 	}
 	for _, review := range reviews {
 		if review.EpisodeID != episodeID {
@@ -145,7 +178,7 @@ func episodeTrace(episodeID string, events []mgmtstore.ExecutionEvent, decisions
 				detail = result.Error
 			}
 		}
-		all = append(all, ranked{TraceEntry{At: *job.FinishedAt, Kind: TraceJob, Event: job.State, JobKind: job.Kind, Detail: redactURLQueries(detail)}, 1})
+		all = append(all, ranked{TraceEntry{At: *job.FinishedAt, Kind: TraceJob, Event: job.State, JobKind: job.Kind, Detail: redact.Text(detail)}, 1})
 	}
 	sort.SliceStable(all, func(i, j int) bool {
 		if !all[i].entry.At.Equal(all[j].entry.At) {

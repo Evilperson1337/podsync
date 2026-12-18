@@ -225,6 +225,7 @@ const (
 	ReasonEntitlementRequired     = "entitlement_required"
 	ReasonAccessLevelUnknown      = "access_level_unknown"
 	ReasonPageSizeLimit           = "page_size_limit"
+	ReasonHookFailed              = "hook_failed"
 )
 
 // Decision sources record what made a per-episode decision (Episode.DecisionSource): an explicit

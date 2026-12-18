@@ -24,6 +24,7 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/pkg/overlay"
 	"github.com/mxpv/podsync/pkg/override"
+	"github.com/mxpv/podsync/pkg/redact"
 	"github.com/mxpv/podsync/pkg/ytdl"
 )
 
@@ -785,6 +786,9 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 		summary       downloadSummary
 		feedID        = feedConfig.ID
 	)
+	if executionIDFromContext(ctx) == "" {
+		ctx, _ = withExecutionID(ctx, feedID)
+	}
 
 	if downloadCount > 0 {
 		loggerWithExecution(ctx, log.Fields{"feed_id": feedID, "download_count": downloadCount}).Infof("Podsync selected %d episode(s) from feed %q for download", downloadCount, feedID)
@@ -839,49 +843,47 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 		}); err != nil {
 			return summary, err
 		}
+		downloadEvidence := u.downloadEvidence(feedConfig, episode)
 		tempFile, err := u.downloader.Download(ctx, feedConfig, episode)
 		if err != nil {
+			errText := redact.Text(err.Error())
 			// YouTube might block host with HTTP Error 429: Too Many Requests
 			// We still need to generate XML, so just stop sending download requests and
 			// retry next time
 			if errors.Is(err, ytdl.ErrTooManyRequests) {
+				u.recordEvidence(ctx, feedID, episode.ID, downloadFailureEvidence(downloadEvidence, err, model.ReasonDownloadFailed, classifyFailure(err)))
 				logger.WithFields(itemLogFields(feedConfig, episode, model.ReasonDownloadFailed, "provider rate limit returned too many requests", model.DecisionSourceError)).Warn("Failed item")
 				_ = u.db.UpdateEpisode(feedID, episode.ID, func(episode *model.Episode) error {
 					episode.Status = model.EpisodeError
-					episode.LastError = err.Error()
+					episode.LastError = errText
 					episode.LastErrorAt = time.Now().UTC()
 					episode.RetryCount++
 					episode.FailureCategory = classifyFailure(err)
-					return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonDownloadFailed, "provider rate limit returned too many requests", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
+					return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonDownloadFailed, "provider rate limit returned too many requests", model.DecisionSourceError, map[string]string{"last_error": errText})
 				})
 				summary.Failed++
 				break
 			}
+
+			u.recordEvidence(ctx, feedID, episode.ID, downloadFailureEvidence(downloadEvidence, err, model.ReasonDownloadFailed, classifyFailure(err)))
 
 			// Execute episode download error hooks
 			if len(feedConfig.OnEpisodeDownloadError) > 0 {
 				env := []string{
 					"FEED_NAME=" + feedID,
 					"EPISODE_TITLE=" + episode.Title,
-					"ERROR_MESSAGE=" + err.Error(),
+					"ERROR_MESSAGE=" + errText,
 				}
-
-				for i, hook := range feedConfig.OnEpisodeDownloadError {
-					if hookErr := hook.Invoke(env); hookErr != nil {
-						logger.Errorf("failed to execute episode download error hook %d: %v", i+1, hookErr)
-					} else {
-						logger.Infof("episode download error hook %d executed successfully", i+1)
-					}
-				}
+				u.runHooks(ctx, feedConfig, episode, "on_episode_download_error", feedConfig.OnEpisodeDownloadError, env, logger)
 			}
 
 			if err := u.db.UpdateEpisode(feedID, episode.ID, func(episode *model.Episode) error {
 				episode.Status = model.EpisodeError
-				episode.LastError = err.Error()
+				episode.LastError = errText
 				episode.LastErrorAt = time.Now().UTC()
 				episode.RetryCount++
 				episode.FailureCategory = classifyFailure(err)
-				return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonDownloadFailed, "episode download failed", model.DecisionSourceError, map[string]string{"last_error": err.Error(), "attempts": fmt.Sprint(episode.RetryCount)})
+				return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonDownloadFailed, "episode download failed", model.DecisionSourceError, map[string]string{"last_error": errText, "attempts": fmt.Sprint(episode.RetryCount)})
 			}); err != nil {
 				return summary, err
 			}
@@ -890,6 +892,8 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 
 			continue
 		}
+
+		u.recordEvidence(ctx, feedID, episode.ID, downloadSuccessEvidence(downloadEvidence))
 
 		logger.Debug("copying file")
 		if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
@@ -905,11 +909,11 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 			logger.WithError(err).Error("signature trim failed")
 			if err := u.db.UpdateEpisode(feedID, episode.ID, func(episode *model.Episode) error {
 				episode.Status = model.EpisodeError
-				episode.LastError = err.Error()
+				episode.LastError = redact.Text(err.Error())
 				episode.LastErrorAt = time.Now().UTC()
 				episode.RetryCount++
 				episode.FailureCategory = model.FailureCategoryProcessing
-				return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonMediaProbeFailed, "signature trim or media processing failed", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
+				return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonMediaProbeFailed, "signature trim or media processing failed", model.DecisionSourceError, map[string]string{"last_error": redact.Text(err.Error())})
 			}); err != nil {
 				return summary, err
 			}
@@ -934,11 +938,11 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 			logger.WithError(err).Error("failed to copy file")
 			_ = u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
 				existing.Status = model.EpisodeError
-				existing.LastError = err.Error()
+				existing.LastError = redact.Text(err.Error())
 				existing.LastErrorAt = time.Now().UTC()
 				existing.RetryCount++
 				existing.FailureCategory = model.FailureCategoryStorage
-				return u.recordEpisodeDecision(ctx, feedID, existing, model.ReasonStorageWriteFailed, "failed to write media to storage", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
+				return u.recordEpisodeDecision(ctx, feedID, existing, model.ReasonStorageWriteFailed, "failed to write media to storage", model.DecisionSourceError, map[string]string{"last_error": redact.Text(err.Error())})
 			})
 			return summary, err
 		}
@@ -949,7 +953,11 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 		// Media is final at this point; export failures are logged but never fail the episode.
 		u.exportToAudiobookshelf(ctx, feedConfig, episode, episodeName)
 
-		runPostDownloadHooks(feedConfig, episode, episodeName, logger)
+		u.runHooks(ctx, feedConfig, episode, "post_episode_download", feedConfig.PostEpisodeDownload, []string{
+			"EPISODE_FILE=" + fmt.Sprintf("%s/%s", feedID, episodeName),
+			"FEED_NAME=" + feedID,
+			"EPISODE_TITLE=" + episode.Title,
+		}, logger)
 
 		// Update file status in database
 
@@ -983,26 +991,6 @@ func (u *Manager) lockFeed(feedID string) func() {
 	mu := value.(*sync.Mutex)
 	mu.Lock()
 	return mu.Unlock
-}
-
-// runPostDownloadHooks runs the feed's post_episode_download hooks for newly written media. Hook
-// failures are logged and never fail the episode.
-func runPostDownloadHooks(feedConfig *feed.Config, episode *model.Episode, episodeName string, logger log.FieldLogger) {
-	if len(feedConfig.PostEpisodeDownload) == 0 {
-		return
-	}
-	env := []string{
-		"EPISODE_FILE=" + fmt.Sprintf("%s/%s", feedConfig.ID, episodeName),
-		"FEED_NAME=" + feedConfig.ID,
-		"EPISODE_TITLE=" + episode.Title,
-	}
-	for i, hook := range feedConfig.PostEpisodeDownload {
-		if err := hook.Invoke(env); err != nil {
-			logger.Errorf("failed to execute post episode download hook %d: %v", i+1, err)
-		} else {
-			logger.Infof("post episode download hook %d executed successfully", i+1)
-		}
-	}
 }
 
 func (u *Manager) buildXML(ctx context.Context, feedConfig *feed.Config) error {

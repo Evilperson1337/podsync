@@ -13,6 +13,7 @@ import (
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/pkg/redact"
 )
 
 // ErrRecoveryPreviewStale means the episode or its feed's settings changed after the recovery preview.
@@ -179,7 +180,7 @@ func (u *Manager) recoverEpisodeLocked(ctx context.Context, feedConfig *feed.Con
 	result = EpisodeSignatureResult{EpisodeID: episodeID, Matches: []SignatureMatch{}}
 	defer func() {
 		if err != nil {
-			result.Error = err.Error()
+			result.Error = redact.Text(err.Error())
 		}
 	}()
 	episode, err := u.db.GetEpisode(ctx, feedConfig.ID, episodeID)

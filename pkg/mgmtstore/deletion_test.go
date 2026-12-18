@@ -55,6 +55,7 @@ func seedFeedRows(t *testing.T, store *Store, id string) {
 		`INSERT INTO publication_snapshots (feed_id, kind, content, sha256, created_at) VALUES (?, 'rss', '<rss/>', 'x', 1)`,
 		`INSERT INTO execution_history (execution_id, feed_id, event, recorded_at) VALUES ('x', ?, 'started', 1)`,
 		`INSERT INTO episode_decision_history (execution_id, feed_id, episode_id, reason_code, reason, source, recorded_at) VALUES ('x', ?, 'e1', 'r', 'r', 's', 1)`,
+		`INSERT INTO execution_evidence (execution_id, feed_id, episode_id, kind, outcome, payload, recorded_at) VALUES ('x', ?, 'e1', 'download', 'failed', '{}', 1)`,
 		`INSERT INTO finished_signature_jobs (id, feed_id, finished_at, payload) VALUES ('job-' || ?1, ?1, 1, '{}')`,
 		`INSERT INTO signal_rules (name, types, feed_id, min_severity, enabled) VALUES ('rule for ' || ?1, '["feed_deleted"]', ?1, 'info', 1)`,
 	}

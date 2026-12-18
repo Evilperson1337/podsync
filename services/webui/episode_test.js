@@ -513,6 +513,111 @@ test("trace entries read as words, with the record's own text as detail", () => 
   assert.equal(artifactText(PLAN.artifacts[1]), "Feed XML news.daily.xml: rebuilt; only this episode's entry changes");
 });
 
+const EVIDENCE_TRACE = {
+  truncated: false,
+  entries: [
+    { at: "2026-11-27T10:00:00Z", kind: "run", event: "started", execution_id: "run-evidence-1" },
+    {
+      at: "2026-11-27T10:00:01Z",
+      kind: "download",
+      event: "failed",
+      execution_id: "run-evidence-1",
+      failure_category: "provider",
+      evidence: {
+        kind: "download",
+        outcome: "failed",
+        error: "GET https://api.example/v?… failed",
+        failure_category: "provider",
+        reason_code: "download_failed",
+        download: {
+          downloader: { binary: "/opt/yt-dlp", version: "2026.12.12", dependencies: ["ffmpeg 6.1"], timeout_seconds: 600 },
+          args: ["--format", "bestaudio", "--password", "***", "https://video.example/watch?…"],
+          settings: {
+            feed_id: "news.daily",
+            provider: "youtube",
+            source_url: "https://youtube.com/channel/news?…",
+            format: "audio",
+            quality: "high",
+            max_height: 720,
+            youtube_dl_args: ["--embed-subs", "Authorization: ***"],
+            filters: { title: "news" },
+            page_size: 10,
+            playlist_sort: "desc",
+          },
+        },
+      },
+    },
+    {
+      at: "2026-11-27T10:00:02Z",
+      kind: "hook",
+      event: "failed",
+      execution_id: "run-evidence-1",
+      failure_category: "hook",
+      evidence: {
+        kind: "hook",
+        outcome: "failed",
+        error: "hook failed https://hook.example/notify?…",
+        failure_category: "hook",
+        reason_code: "hook_failed",
+        hook: {
+          list: "post_episode_download",
+          index: 0,
+          name: "notify",
+          mode: "direct",
+          timeout_seconds: 30,
+          outcome: "failed",
+          error: "hook failed https://hook.example/notify?…",
+          failure_category: "hook",
+          reason_code: "hook_failed",
+        },
+      },
+    },
+    {
+      at: "2026-11-27T10:00:03Z",
+      kind: "decision",
+      event: "hook_failed",
+      reason: "Post-download hook 1 failed",
+      source: "error",
+      failure_category: "hook",
+      execution_id: "run-evidence-1",
+    },
+  ],
+};
+
+test("download and hook evidence read as words with their settings and outcome", () => {
+  const download = traceText(EVIDENCE_TRACE.entries[1]);
+  assert.equal(download.title, "Download failed");
+  assert.match(download.detail, /Downloader: \/opt\/yt-dlp 2026\.12\.12/);
+  assert.match(download.detail, /Dependencies: ffmpeg 6\.1/);
+  assert.match(download.detail, /Args: --format bestaudio --password \*\*\*/);
+  assert.match(download.detail, /Settings: source https:\/\/youtube\.com\/channel\/news\?… · provider youtube · format audio · quality high/);
+  assert.match(download.detail, /filter title news/);
+  assert.match(download.detail, /Error: GET https:\/\/api\.example\/v\?… failed/);
+  const hook = traceText(EVIDENCE_TRACE.entries[2]);
+  assert.equal(hook.title, 'Hook 1 "notify" failed');
+  assert.equal(hook.detail, "post_episode_download · direct mode · timeout 30s · hook failed https://hook.example/notify?…");
+  assert.equal(traceText(EVIDENCE_TRACE.entries[3]).detail, "hook_failed · decided by error · category hook");
+});
+
+test("the decision trace shows evidence, hook failures and the execution ID as text", async () => {
+  const { page } = setup({ answers: { [TRACE_PATH]: [ok(EVIDENCE_TRACE)] } });
+  await settle();
+  await settle();
+  const section = traceSection(page);
+  const text = section.textContent;
+  assert.match(text, /Download failed/);
+  assert.match(text, /\/opt\/yt-dlp 2026\.12\.12/);
+  assert.match(text, /ffmpeg 6\.1/);
+  assert.match(text, /--format bestaudio/);
+  assert.match(text, /format audio · quality high/);
+  assert.match(text, /Hook 1 "notify" failed/);
+  assert.match(text, /post_episode_download · direct mode · timeout 30s/);
+  const executions = [...section.querySelectorAll(".ps-episode-trace-execution")].map((node) => node.textContent);
+  assert.deepEqual(executions, ["Execution run-evidence-1", "Execution run-evidence-1", "Execution run-evidence-1", "Execution run-evidence-1"]);
+  assert.ok(!text.includes("SYNTHETIC"));
+  assert.equal(section.querySelector("img"), null);
+});
+
 test("an administrator sees the decision trace oldest first, drawn as text", async () => {
   const hostile = { at: "2026-11-27T13:00:00Z", kind: "review", event: "proposed", field: "title", detail: "<img src=x onerror=alert(1)>" };
   const { page, calls } = setup({ answers: { [TRACE_PATH]: [ok({ ...TRACE, entries: [...TRACE.entries, hostile] })] } });

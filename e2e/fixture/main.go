@@ -358,6 +358,38 @@ func seedStore(ctx context.Context, store *mgmtstore.Store, dir string, now time
 	if err := store.AppendExecutionEvent(ctx, mgmtstore.ExecutionEvent{ExecutionID: "exec-fixture-1", FeedID: "news.daily", Event: "succeeded", Detail: "fixture update finished"}); err != nil {
 		return err
 	}
+	downloadEvidence, err := json.Marshal(model.Evidence{
+		Kind: "download", Outcome: "succeeded", ReasonCode: "downloaded",
+		Download: &model.DownloadEvidence{
+			Downloader: model.DownloaderEvidence{Binary: "/usr/bin/yt-dlp", Version: "2026.12.12", Dependencies: []string{"ffmpeg 6.1"}, TimeoutSeconds: 600},
+			Args:       []string{"--extract-audio", "--audio-format", "mp3", "--format", "bestaudio", "--output", "<temporary>/ep 1.mp3", "https://example.com/ep1"},
+			Settings: model.DownloadSettings{
+				FeedID: "news.daily", Provider: "youtube", SourceURL: "https://example.com/news", MediaURL: "https://example.com/ep1",
+				Format: "audio", Quality: "high", PageSize: 50, PlaylistSort: "asc", Filters: model.FilterSnapshot{MaxDuration: 3600},
+			},
+		},
+	})
+	if err != nil {
+		return err
+	}
+	if err := store.AppendExecutionEvidence(ctx, mgmtstore.ExecutionEvidence{ExecutionID: "exec-fixture-1", FeedID: "news.daily", EpisodeID: "ep 1", Kind: "download", Outcome: "succeeded", Payload: downloadEvidence}); err != nil {
+		return err
+	}
+	hookEvidence, err := json.Marshal(model.Evidence{
+		Kind: "hook", Outcome: "failed", Error: "hook failed https://hook.example/notify?…",
+		FailureCategory: model.FailureCategoryHook, ReasonCode: model.ReasonHookFailed,
+		Hook: &model.HookEvidence{List: "post_episode_download", Index: 0, Name: "notify", Mode: "direct", TimeoutSeconds: 30, Outcome: "failed",
+			Error: "hook failed https://hook.example/notify?…", FailureCategory: model.FailureCategoryHook, ReasonCode: model.ReasonHookFailed},
+	})
+	if err != nil {
+		return err
+	}
+	if err := store.AppendExecutionEvidence(ctx, mgmtstore.ExecutionEvidence{ExecutionID: "exec-fixture-1", FeedID: "news.daily", EpisodeID: "ep 1", Kind: "hook", Outcome: "failed", Payload: hookEvidence}); err != nil {
+		return err
+	}
+	if err := store.AppendEpisodeDecision(ctx, mgmtstore.EpisodeDecision{ExecutionID: "exec-fixture-1", FeedID: "news.daily", EpisodeID: "ep 1", ReasonCode: model.ReasonHookFailed, Reason: "post_episode_download hook 1 failed", Source: model.DecisionSourceError, FailureCategory: model.FailureCategoryHook}); err != nil {
+		return err
+	}
 	finished := now.Add(-2 * time.Hour)
 	jobPayload, err := json.Marshal(update.SignatureJob{
 		ID: "job-fixture-1", Kind: update.SignatureJobCheck, FeedID: "news.daily", EpisodeID: "ep 1",

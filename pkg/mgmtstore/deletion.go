@@ -27,6 +27,7 @@ var feedRecordTables = []struct{ table, kind string }{
 	{"publication_snapshots", "published RSS revisions"},
 	{"execution_history", "update history"},
 	{"episode_decision_history", "episode decision history"},
+	{"execution_evidence", "execution evidence"},
 	{"finished_signature_jobs", "finished signature jobs"},
 	{"signal_rules", "signal rules"},
 }

@@ -96,3 +96,50 @@ func TestEpisodeExecutionEventsListsOnlyRunsThatTouchedTheEpisode(t *testing.T) 
 	require.Equal(t, "failed", events[1].Event)
 	require.Equal(t, "feed update failed", events[1].Detail)
 }
+
+func TestExecutionEvidenceSurvivesRestartAndPrunesAtBoundary(t *testing.T) {
+	ctx := context.Background()
+	base := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	clock := base.Add(-90 * 24 * time.Hour)
+	path := filepath.Join(t.TempDir(), "management.db")
+	store, _, err := openWith(ctx, path, func() time.Time { return clock })
+	require.NoError(t, err)
+	evidence := func(payload string) ExecutionEvidence {
+		return ExecutionEvidence{ExecutionID: "run-1", FeedID: "feed", EpisodeID: "ep", Kind: "download", Outcome: "failed", Payload: []byte(payload)}
+	}
+	require.NoError(t, store.AppendExecutionEvidence(ctx, evidence(`{"at":"boundary"}`)))
+	clock = clock.Add(time.Nanosecond)
+	require.NoError(t, store.AppendExecutionEvidence(ctx, evidence(`{"at":"newer"}`)))
+	require.NoError(t, store.Close())
+
+	clock = base
+	store, _, err = openWith(ctx, path, func() time.Time { return clock })
+	require.NoError(t, err)
+	defer store.Close()
+	items, err := store.EpisodeEvidence(ctx, "feed", "ep")
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	require.Equal(t, `{"at":"boundary"}`, string(items[0].Payload))
+	byExecution, err := store.ExecutionEvidence(ctx, "run-1")
+	require.NoError(t, err)
+	require.Len(t, byExecution, 2)
+
+	require.NoError(t, store.PruneHistory(ctx))
+	items, err = store.EpisodeEvidence(ctx, "feed", "ep")
+	require.NoError(t, err)
+	require.Len(t, items, 2, "the exact boundary is retained")
+
+	clock = base.Add(time.Nanosecond)
+	require.NoError(t, store.PruneHistory(ctx))
+	items, err = store.EpisodeEvidence(ctx, "feed", "ep")
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, `{"at":"newer"}`, string(items[0].Payload))
+
+	require.NoError(t, store.SetHistoryRetentionDays(ctx, 1))
+	clock = base.Add(48 * time.Hour)
+	require.NoError(t, store.PruneHistory(ctx))
+	items, err = store.EpisodeEvidence(ctx, "feed", "ep")
+	require.NoError(t, err)
+	require.Empty(t, items)
+}

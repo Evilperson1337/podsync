@@ -145,7 +145,9 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-episode-trace-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .ps-episode-trace-list li { display: grid; grid-template-columns: 11rem minmax(0, 1fr); column-gap: var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
 .ps-episode-trace-list time { grid-row: span 2; color: var(--muted); font-size: 14px; }
+.ps-episode-trace-body { display: grid; gap: var(--space-1); min-width: 0; }
 .ps-episode-trace-title { overflow-wrap: anywhere; }
+.ps-episode-trace-execution { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .ps-episode-trace-detail { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .ps-episode-trace-run .ps-episode-trace-title { font-weight: 600; }
 .ps-episode-side { display: grid; gap: var(--space-3); padding: var(--space-4); border-left: 1px solid var(--line); background: var(--panel); min-width: 0; }

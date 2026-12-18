@@ -1,13 +1,18 @@
 package ytdl
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/model"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBuildArgs(t *testing.T) {
@@ -185,4 +190,24 @@ func TestFindBinary(t *testing.T) {
 
 	_, err = findBinary(lookup())
 	assert.ErrorContains(t, err, "install yt-dlp or set downloader.custom_binary")
+}
+
+func TestDownloadEvidenceIncludesBinaryVersionAndArguments(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell script as the fake binary")
+	}
+	dir := t.TempDir()
+	script := filepath.Join(dir, "yt-dlp")
+	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 2026.12.12; fi\n"), 0755))
+	dl := newYoutubeDl(script, 5*time.Second)
+	evidence := dl.DownloadEvidence(&feed.Config{
+		Format: model.FormatAudio, Quality: model.QualityLow, YouTubeDLArgs: []string{"--embed-subs"},
+	}, &model.Episode{ID: "ep-1", VideoURL: "https://video.example/watch?v=1"})
+	assert.Equal(t, script, evidence.Downloader.Binary)
+	assert.Equal(t, "2026.12.12", evidence.Downloader.Version)
+	assert.Equal(t, 5, evidence.Downloader.TimeoutSeconds)
+	assert.Equal(t, []string{
+		"--extract-audio", "--audio-format", "mp3", "--format", "worstaudio", "--embed-subs",
+		"--output", filepath.Join("<temporary>", "ep-1.mp3"), "https://video.example/watch?v=1",
+	}, evidence.Args)
 }
