@@ -1,6 +1,7 @@
 /* Page layout for the shell page, index.html. Components style themselves in components.css. */
 
 body { margin: 0; background: var(--bg); color: var(--ink); }
+a { color: var(--accent); }
 
 .ps-page { display: grid; gap: var(--space-4); max-width: 72rem; padding: var(--space-6); }
 .ps-page h1 { margin: 0; font: 32px var(--font-display); overflow-wrap: anywhere; }

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T03:17:12.261Z",
+  "generatedAt": "2026-12-18T14:23:24.358Z",
   "fixture": "e2e/global-setup.mjs",
   "widths": [
     1440,
@@ -71,7 +71,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/",
+          "reloadUrl": "http://127.0.0.1:45241/app/",
           "reloadH1": "On the air.",
           "axeViolations": []
         },
@@ -137,7 +137,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/",
+          "reloadUrl": "http://127.0.0.1:45241/app/",
           "reloadH1": "On the air.",
           "axeViolations": []
         }
@@ -209,7 +209,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/feeds/news%2Edaily",
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/news%2Edaily",
           "reloadH1": "Morning News",
           "axeViolations": []
         },
@@ -275,7 +275,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/feeds/news%2Edaily",
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/news%2Edaily",
           "reloadH1": "Morning News",
           "axeViolations": []
         }
@@ -324,7 +324,7 @@
             "visiblePageHeaders": 1,
             "visibleHeaders": [
               "PodsyncadminSigned in as AdministratorSign out",
-              "MMorning NewsMorning News / EpisodeThe morning briefingDec 17, 2026 · 30 min · P"
+              "MMorning NewsMorning News / EpisodeThe morning briefingDec 18, 2026 · 30 min · P"
             ],
             "title": "Episode details · Podsync",
             "currentNav": "Library",
@@ -347,7 +347,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/feeds/news%2Edaily/episodes/ep%201",
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/news%2Edaily/episodes/ep%201",
           "reloadH1": "The morning briefing",
           "axeViolations": []
         },
@@ -390,7 +390,7 @@
             "visiblePageHeaders": 1,
             "visibleHeaders": [
               "PodsyncadminSigned in as AdministratorSign out",
-              "MMorning NewsMorning News / EpisodeThe morning briefingDec 17, 2026 · 30 min · P"
+              "MMorning NewsMorning News / EpisodeThe morning briefingDec 18, 2026 · 30 min · P"
             ],
             "title": "Episode details · Podsync",
             "currentNav": "Library",
@@ -413,7 +413,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/feeds/news%2Edaily/episodes/ep%201",
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/news%2Edaily/episodes/ep%201",
           "reloadH1": "The morning briefing",
           "axeViolations": []
         }
@@ -483,7 +483,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/feeds/new",
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/new",
           "reloadH1": "Create a podcast",
           "axeViolations": []
         },
@@ -549,7 +549,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/feeds/new",
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/new",
           "reloadH1": "Create a podcast",
           "axeViolations": []
         }
@@ -620,7 +620,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/feeds/news%2Edaily/settings",
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/news%2Edaily/settings",
           "reloadH1": "Morning News",
           "axeViolations": []
         },
@@ -686,7 +686,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/feeds/news%2Edaily/settings",
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/news%2Edaily/settings",
           "reloadH1": "Morning News",
           "axeViolations": []
         }
@@ -756,7 +756,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/setup",
+          "reloadUrl": "http://127.0.0.1:45241/app/setup",
           "reloadH1": "Set up your studio.",
           "axeViolations": []
         },
@@ -821,7 +821,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/setup",
+          "reloadUrl": "http://127.0.0.1:45241/app/setup",
           "reloadH1": "Set up your studio.",
           "axeViolations": []
         }
@@ -884,32 +884,15 @@
           "linkColors": {
             "counts": {
               "rgb(24, 22, 20)": 1,
-              "rgb(158, 158, 255)": 4
+              "rgb(232, 170, 115)": 4
             },
-            "offPalette": [
-              {
-                "text": "Morning News",
-                "color": "rgb(158, 158, 255)"
-              },
-              {
-                "text": "Quiet Channel",
-                "color": "rgb(158, 158, 255)"
-              },
-              {
-                "text": "Retired Show",
-                "color": "rgb(158, 158, 255)"
-              },
-              {
-                "text": "Talk Daily",
-                "color": "rgb(158, 158, 255)"
-              }
-            ]
+            "offPalette": []
           },
           "pageErrors": [],
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/publishing",
+          "reloadUrl": "http://127.0.0.1:45241/app/publishing",
           "reloadH1": "Publishing Studio",
           "axeViolations": []
         },
@@ -967,33 +950,15 @@
             "counts": {
               "rgb(24, 22, 20)": 1,
               "rgb(244, 233, 218)": 11,
-              "rgb(232, 170, 115)": 1,
-              "rgb(158, 158, 255)": 4
+              "rgb(232, 170, 115)": 5
             },
-            "offPalette": [
-              {
-                "text": "Morning News",
-                "color": "rgb(158, 158, 255)"
-              },
-              {
-                "text": "Quiet Channel",
-                "color": "rgb(158, 158, 255)"
-              },
-              {
-                "text": "Retired Show",
-                "color": "rgb(158, 158, 255)"
-              },
-              {
-                "text": "Talk Daily",
-                "color": "rgb(158, 158, 255)"
-              }
-            ]
+            "offPalette": []
           },
           "pageErrors": [],
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/publishing",
+          "reloadUrl": "http://127.0.0.1:45241/app/publishing",
           "reloadH1": "Publishing Studio",
           "axeViolations": []
         }
@@ -1056,22 +1021,16 @@
           "linkColors": {
             "counts": {
               "rgb(24, 22, 20)": 1,
-              "rgb(232, 170, 115)": 4,
-              "rgb(244, 233, 218)": 6,
-              "rgb(158, 158, 255)": 1
+              "rgb(232, 170, 115)": 5,
+              "rgb(244, 233, 218)": 6
             },
-            "offPalette": [
-              {
-                "text": "All 5 episodes →",
-                "color": "rgb(158, 158, 255)"
-              }
-            ]
+            "offPalette": []
           },
           "pageErrors": [],
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/publishing/news%2Edaily",
+          "reloadUrl": "http://127.0.0.1:45241/app/publishing/news%2Edaily",
           "reloadH1": "Morning News",
           "axeViolations": []
         },
@@ -1129,21 +1088,15 @@
             "counts": {
               "rgb(24, 22, 20)": 1,
               "rgb(244, 233, 218)": 17,
-              "rgb(232, 170, 115)": 5,
-              "rgb(158, 158, 255)": 1
+              "rgb(232, 170, 115)": 6
             },
-            "offPalette": [
-              {
-                "text": "All 5 episodes →",
-                "color": "rgb(158, 158, 255)"
-              }
-            ]
+            "offPalette": []
           },
           "pageErrors": [],
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/publishing/news%2Edaily",
+          "reloadUrl": "http://127.0.0.1:45241/app/publishing/news%2Edaily",
           "reloadH1": "Morning News",
           "axeViolations": []
         }
@@ -1214,7 +1167,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/metadata-review",
+          "reloadUrl": "http://127.0.0.1:45241/app/metadata-review",
           "reloadH1": "Metadata Review Studio",
           "axeViolations": []
         },
@@ -1280,7 +1233,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/metadata-review",
+          "reloadUrl": "http://127.0.0.1:45241/app/metadata-review",
           "reloadH1": "Metadata Review Studio",
           "axeViolations": []
         }
@@ -1339,36 +1292,19 @@
             "tokenInk": "#f4e9da",
             "shellDisplay": "flex"
           },
-          "visibleSkeletons": 1,
+          "visibleSkeletons": 0,
           "linkColors": {
             "counts": {
               "rgb(24, 22, 20)": 1,
-              "rgb(158, 158, 255)": 4
+              "rgb(232, 170, 115)": 4
             },
-            "offPalette": [
-              {
-                "text": "Morning News",
-                "color": "rgb(158, 158, 255)"
-              },
-              {
-                "text": "Quiet Channel",
-                "color": "rgb(158, 158, 255)"
-              },
-              {
-                "text": "Retired Show",
-                "color": "rgb(158, 158, 255)"
-              },
-              {
-                "text": "Talk Daily",
-                "color": "rgb(158, 158, 255)"
-              }
-            ]
+            "offPalette": []
           },
           "pageErrors": [],
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/ledger",
+          "reloadUrl": "http://127.0.0.1:45241/app/ledger",
           "reloadH1": "Episode Ledger",
           "axeViolations": []
         },
@@ -1421,38 +1357,20 @@
             "tokenInk": "#f4e9da",
             "shellDisplay": "flex"
           },
-          "visibleSkeletons": 1,
+          "visibleSkeletons": 0,
           "linkColors": {
             "counts": {
               "rgb(24, 22, 20)": 1,
               "rgb(244, 233, 218)": 11,
-              "rgb(232, 170, 115)": 1,
-              "rgb(158, 158, 255)": 4
+              "rgb(232, 170, 115)": 5
             },
-            "offPalette": [
-              {
-                "text": "Morning News",
-                "color": "rgb(158, 158, 255)"
-              },
-              {
-                "text": "Quiet Channel",
-                "color": "rgb(158, 158, 255)"
-              },
-              {
-                "text": "Retired Show",
-                "color": "rgb(158, 158, 255)"
-              },
-              {
-                "text": "Talk Daily",
-                "color": "rgb(158, 158, 255)"
-              }
-            ]
+            "offPalette": []
           },
           "pageErrors": [],
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/ledger",
+          "reloadUrl": "http://127.0.0.1:45241/app/ledger",
           "reloadH1": "Episode Ledger",
           "axeViolations": []
         }
@@ -1521,7 +1439,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/media-archive",
+          "reloadUrl": "http://127.0.0.1:45241/app/media-archive",
           "reloadH1": "Media Archive",
           "axeViolations": []
         },
@@ -1586,7 +1504,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/media-archive",
+          "reloadUrl": "http://127.0.0.1:45241/app/media-archive",
           "reloadH1": "Media Archive",
           "axeViolations": []
         }
@@ -1656,7 +1574,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/publication-inspector",
+          "reloadUrl": "http://127.0.0.1:45241/app/publication-inspector",
           "reloadH1": "Publication Inspector",
           "axeViolations": []
         },
@@ -1721,7 +1639,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/publication-inspector",
+          "reloadUrl": "http://127.0.0.1:45241/app/publication-inspector",
           "reloadH1": "Publication Inspector",
           "axeViolations": []
         }
@@ -1790,7 +1708,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/signals",
+          "reloadUrl": "http://127.0.0.1:45241/app/signals",
           "reloadH1": "Signal Desk",
           "axeViolations": []
         },
@@ -1855,7 +1773,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/signals",
+          "reloadUrl": "http://127.0.0.1:45241/app/signals",
           "reloadH1": "Signal Desk",
           "axeViolations": []
         }
@@ -1924,7 +1842,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/sunset",
+          "reloadUrl": "http://127.0.0.1:45241/app/sunset",
           "reloadH1": "Sunset Desk",
           "axeViolations": []
         },
@@ -1989,7 +1907,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/sunset",
+          "reloadUrl": "http://127.0.0.1:45241/app/sunset",
           "reloadH1": "Sunset Desk",
           "axeViolations": []
         }
@@ -2058,7 +1976,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/engine-room",
+          "reloadUrl": "http://127.0.0.1:45241/app/engine-room",
           "reloadH1": "Engine Room",
           "axeViolations": []
         },
@@ -2123,7 +2041,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/engine-room",
+          "reloadUrl": "http://127.0.0.1:45241/app/engine-room",
           "reloadH1": "Engine Room",
           "axeViolations": []
         }
@@ -2192,7 +2110,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/recovery-vault",
+          "reloadUrl": "http://127.0.0.1:45241/app/recovery-vault",
           "reloadH1": "Recovery Vault",
           "axeViolations": []
         },
@@ -2257,7 +2175,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/recovery-vault",
+          "reloadUrl": "http://127.0.0.1:45241/app/recovery-vault",
           "reloadH1": "Recovery Vault",
           "axeViolations": []
         }
@@ -2326,7 +2244,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/publication-inspector/news%2Edaily?before=2&after=3",
+          "reloadUrl": "http://127.0.0.1:45241/app/publication-inspector/news%2Edaily?before=2&after=3",
           "reloadH1": "Publication Inspector · Morning News",
           "axeViolations": []
         },
@@ -2391,7 +2309,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/publication-inspector/news%2Edaily?before=2&after=3",
+          "reloadUrl": "http://127.0.0.1:45241/app/publication-inspector/news%2Edaily?before=2&after=3",
           "reloadH1": "Publication Inspector · Morning News",
           "axeViolations": []
         }
@@ -2460,7 +2378,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/publication-inspector/opml?before=4&after=5",
+          "reloadUrl": "http://127.0.0.1:45241/app/publication-inspector/opml?before=4&after=5",
           "reloadH1": "Publication Inspector · OPML",
           "axeViolations": []
         },
@@ -2525,7 +2443,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/publication-inspector/opml?before=4&after=5",
+          "reloadUrl": "http://127.0.0.1:45241/app/publication-inspector/opml?before=4&after=5",
           "reloadH1": "Publication Inspector · OPML",
           "axeViolations": []
         }
@@ -2596,7 +2514,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/ledger/news%2Edaily",
+          "reloadUrl": "http://127.0.0.1:45241/app/ledger/news%2Edaily",
           "reloadH1": "Episode Ledger · Morning News",
           "axeViolations": []
         },
@@ -2662,7 +2580,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/ledger/news%2Edaily",
+          "reloadUrl": "http://127.0.0.1:45241/app/ledger/news%2Edaily",
           "reloadH1": "Episode Ledger · Morning News",
           "axeViolations": []
         }
@@ -2733,7 +2651,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/metadata-review/news%2Edaily",
+          "reloadUrl": "http://127.0.0.1:45241/app/metadata-review/news%2Edaily",
           "reloadH1": "Metadata Review Studio",
           "axeViolations": []
         },
@@ -2799,7 +2717,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/metadata-review/news%2Edaily",
+          "reloadUrl": "http://127.0.0.1:45241/app/metadata-review/news%2Edaily",
           "reloadH1": "Metadata Review Studio",
           "axeViolations": []
         }
@@ -2870,7 +2788,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/metadata-review/news%2Edaily/episodes/ep%201",
+          "reloadUrl": "http://127.0.0.1:45241/app/metadata-review/news%2Edaily/episodes/ep%201",
           "reloadH1": "Metadata Review Studio",
           "axeViolations": []
         },
@@ -2936,7 +2854,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/metadata-review/news%2Edaily/episodes/ep%201",
+          "reloadUrl": "http://127.0.0.1:45241/app/metadata-review/news%2Edaily/episodes/ep%201",
           "reloadH1": "Metadata Review Studio",
           "axeViolations": []
         }
@@ -3006,7 +2924,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/account",
+          "reloadUrl": "http://127.0.0.1:45241/app/account",
           "reloadH1": "Your account.",
           "axeViolations": []
         },
@@ -3072,7 +2990,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/account",
+          "reloadUrl": "http://127.0.0.1:45241/app/account",
           "reloadH1": "Your account.",
           "axeViolations": []
         }
@@ -3141,7 +3059,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/states",
+          "reloadUrl": "http://127.0.0.1:45241/app/states",
           "reloadH1": "Shared states",
           "axeViolations": []
         },
@@ -3205,7 +3123,7 @@
           "consoleErrors": [],
           "cspErrors": [],
           "failedRequests": [],
-          "reloadUrl": "http://127.0.0.1:42349/app/states",
+          "reloadUrl": "http://127.0.0.1:45241/app/states",
           "reloadH1": "Shared states",
           "axeViolations": []
         }
