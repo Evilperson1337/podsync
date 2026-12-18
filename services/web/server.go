@@ -106,6 +106,43 @@ func New(cfg Config, storage http.FileSystem, database db.Storage) *Server {
 	log.Debugf("handle path: /%s", cfg.Path)
 	mux.Handle(fmt.Sprintf("/%s", cfg.Path), fileServer)
 
+	// The legacy public listing page is served from local storage's embedded web UI when
+	// server.web_ui is enabled. It is registered explicitly so the public file server can keep
+	// refusing directories, listings and storage-root index files.
+	if cfg.WebUIEnabled {
+		webUI := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			file, err := storage.Open("/index.html")
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			defer func() { _ = file.Close() }()
+			info, err := file.Stat()
+			if err != nil || info.IsDir() {
+				http.NotFound(w, r)
+				return
+			}
+			data, err := io.ReadAll(file)
+			if err != nil {
+				http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			if r.Method == http.MethodHead {
+				w.Header().Set("Content-Length", fmt.Sprint(len(data)))
+				return
+			}
+			_, _ = w.Write(data)
+		})
+		mux.Handle("GET /{$}", webUI)
+		mux.Handle("GET /index.html", webUI)
+	}
+
 	// Add health check endpoint
 	mux.HandleFunc("/health", srv.healthCheckHandler)
 

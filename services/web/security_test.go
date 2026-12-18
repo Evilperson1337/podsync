@@ -149,3 +149,25 @@ func TestPublicLocalStorageNeverServesDirectoryListings(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "audio", rec.Body.String())
 }
+
+func TestPublicWebUIStillServesEmbeddedPage(t *testing.T) {
+	t.Chdir(filepath.Join("..", ".."))
+	dir := t.TempDir()
+	storage, err := fs.NewLocal(dir, true)
+	require.NoError(t, err)
+	srv := New(Config{Port: 8080, WebUIEnabled: true}, storage, nil)
+
+	for _, path := range []string{"/", "/index.html"} {
+		rec := getPublic(srv, path)
+		require.Equal(t, http.StatusOK, rec.Code, path)
+		assert.Contains(t, rec.Body.String(), "<title>Podsync</title>", path)
+		assert.NotEqual(t, "root-index", rec.Body.String())
+	}
+	// The storage root is still never listed, and a root index.html is not served when the
+	// embedded web UI is disabled.
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte("root-index"), 0o644))
+	plain := New(Config{Port: 8080}, storage, nil)
+	rec := getPublic(plain, "/")
+	assert.Contains(t, []int{http.StatusNotFound, http.StatusForbidden}, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "root-index")
+}
