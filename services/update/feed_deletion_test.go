@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mxpv/podsync/pkg/archive"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/model"
 )
@@ -96,4 +97,29 @@ func TestDeleteFeedDataFinishesAfterAStopPartway(t *testing.T) {
 	data, err := f.manager.FeedData(ctx, "show")
 	require.NoError(t, err)
 	assert.Zero(t, data.Episodes)
+}
+
+func TestDeleteFeedDataRefusesUnknownObjectsBeforeChangingAnything(t *testing.T) {
+	ctx := context.Background()
+	f := newRecoveryFixture(t)
+	_, err := f.storage.Create(ctx, "show/unclassified.bin", strings.NewReader("mystery"))
+	require.NoError(t, err)
+	before := readTree(t, f.storage.RootDir())
+
+	data, err := f.manager.FeedData(ctx, "show")
+	require.NoError(t, err)
+	found := false
+	for _, finding := range data.Findings {
+		if finding.Kind == archive.FindingUnknown && finding.Name == "show/unclassified.bin" {
+			found = true
+		}
+	}
+	assert.True(t, found, "FeedData reports the unknown object as a finding")
+
+	err = f.manager.DeleteFeedData(ctx, "show")
+	require.ErrorIs(t, err, ErrFeedDataBlocked)
+	assert.Equal(t, before, readTree(t, f.storage.RootDir()), "a blocked deletion changes no files")
+	episode, err := f.manager.db.GetEpisode(ctx, "show", "good-1")
+	require.NoError(t, err)
+	assert.Equal(t, model.EpisodePublished, episode.Status, "episode records stay")
 }
