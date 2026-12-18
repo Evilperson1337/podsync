@@ -46,3 +46,12 @@ Make downloader changes reversible and hooks restricted, as decided in `0017` an
 - The legacy editor at `/` still shows a free-text hook command field. Its `name` is a select from the allow-list. The server refuses anything typed into the command field.
 - No manual "check for updates now" action, and no download of a specific older release: rollback uses kept versions only.
 - In the real binary a listener cannot sign in to the admin listener at all, so the listener `403` per route is shown by the Go tests, not by curl.
+
+## Follow-up
+
+### P8-1 HOOK-01: hook execution policy
+
+- `pkg/feed/hooks.go` now builds hook environments from a fixed safe process allow-list (`PATH`, `HOME`/`USERPROFILE`, temp variables, locale variables, `TZ` and Windows essentials) plus the documented hook variables (`EPISODE_FILE`, `FEED_NAME`, `EPISODE_TITLE`, `ERROR_MESSAGE`). `PODSYNC_*` secrets and every other process variable are withheld. The policy is documented in `hooks.go` and `docs/admin.md`.
+- Direct/shell policy is shared through `feed.ValidateHookCommand`: multi-argument direct commands cannot name a shell, unsupported shells are refused, and both the configuration loader and the `[[hooks.allow]]` validator enforce it. The admin API keeps refusing literal commands and unknown allow-list names.
+- A hook timeout now stops the process promptly (including a `WaitDelay` bound for child pipes) and returns `hook timed out after N seconds`. Both post-download and download-error hooks run sequentially in configuration order and record per-hook evidence and failures in the Decision Trace.
+- Tests: `TestExecuteHook_WithholdsProcessSecretsAndKeepsSafePath`, `TestExecuteHook_TimeoutStopsLongHook`, `TestHookModeAndCommandPolicy`, `TestLoadConfigRejectsMultiArgumentHookWithShell`, `TestValidateAllowedHooks` multi-argument case, `TestHooksRunSequentiallyInConfigurationOrder`, and the hook failure/redaction update tests. All pass; see the branch report for gate results.

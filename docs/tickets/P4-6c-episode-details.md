@@ -83,3 +83,10 @@ Not done:
 
 1. **A full page load stops playback.** The player lives in the shell, so reloading or typing an address starts a new shell; in-app navigation keeps it playing. This is P4-5 behaviour.
 2. **Media on S3 storage reads "Media file missing".** The media route serves only local storage, so an episode stored on S3 cannot be played from the admin server, and the reason names the file as missing here rather than stored elsewhere.
+
+## Follow-up
+
+### P8-1 TRACE-01: trace evidence and execution IDs
+
+- The administrator Decision trace now renders `download` and `hook` evidence entries from `GET /api/v1/feeds/{id}/episodes/{episode}/trace` alongside runs, decisions, reviews and jobs. It shows each entry's execution ID (`Execution <id>`), the downloader binary/version and support tools, the arguments, the effective settings snapshot, and for hooks the list, name, mode, timeout and sanitized error. Decision entries show `failure_category` when present.
+- Tests: `episode_test.js` adds `download and hook evidence read as words with their settings and outcome` and `the decision trace shows evidence, hook failures and the execution ID as text`. `go test ./services/admin` covers the API payload redaction.
