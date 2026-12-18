@@ -49,24 +49,6 @@ func loadMigrations() ([]migration, error) {
 		migrations = append(migrations, migration{version: version, name: name, sql: string(data)})
 	}
 	sort.Slice(migrations, func(i, j int) bool { return migrations[i].version < migrations[j].version })
-	// Version 23 is reserved by a sibling branch merged after this one. Keep the sequence
-	// contiguous on this branch with a no-op slot; it disappears once the real file is present.
-	if len(migrations) > 0 && migrations[len(migrations)-1].version == 24 {
-		has23 := false
-		for _, m := range migrations {
-			if m.version == 23 {
-				has23 = true
-				break
-			}
-		}
-		if !has23 {
-			placeholder := migration{version: 23, name: "0023_reserved.sql", sql: ""}
-			at := len(migrations) - 1
-			migrations = append(migrations, migration{})
-			copy(migrations[at+1:], migrations[at:])
-			migrations[at] = placeholder
-		}
-	}
 	if err := checkSequence(migrations); err != nil {
 		return nil, err
 	}
