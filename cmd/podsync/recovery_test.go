@@ -18,6 +18,7 @@ import (
 
 	"github.com/mxpv/podsync/pkg/archive"
 	"github.com/mxpv/podsync/pkg/feed"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/recovery"
 	"github.com/mxpv/podsync/pkg/signal"
 )
@@ -150,7 +151,9 @@ func TestRunningVaultRestoreReconcilesTheSchedulerGate(t *testing.T) {
 	require.NoError(t, err)
 	backupSum := sha256.Sum256(backupData)
 
-	_, err = controller.SetFeedRetired(ctx, cfg.ID, 2, false)
+	restored, err := controller.SetFeedRetired(ctx, cfg.ID, 2, false)
+	require.NoError(t, err)
+	_, err = controller.ApplyFeedAction(ctx, cfg.ID, restored.Revision, mgmtstore.ActionResume)
 	require.NoError(t, err)
 	require.False(t, scheduler.Blocked(cfg.ID))
 	_, scheduled := schedule.Lookup(cfg.ID)

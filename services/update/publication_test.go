@@ -109,6 +109,45 @@ func TestPublicationUsesOverrideWithoutChangingSyncedTitle(t *testing.T) {
 	assert.Contains(t, string(xml), "New synced title")
 }
 
+func TestOPMLExcludesUnpublishedAndRestoresSavedPreference(t *testing.T) {
+	ctx := context.Background()
+	database, err := db.NewBadger(&db.Config{Dir: t.TempDir()})
+	require.NoError(t, err)
+	defer database.Close()
+	management, _, err := mgmtstore.Open(ctx, filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer management.Close()
+	require.NoError(t, management.SaveManagement(ctx, mgmtstore.ManagementChanges{Upsert: []mgmtstore.FeedSettings{{ID: "show", Settings: "url = 'https://example.com/show'"}}}))
+	storage, err := fs.NewLocal(t.TempDir(), false)
+	require.NoError(t, err)
+	config := &feed.Config{ID: "show", Format: model.FormatAudio, OPML: true}
+	service := NewPublicationService(database, storage, map[string]*feed.Config{"show": config}, "https://podsync.test")
+	service.lifecycle = management
+	require.NoError(t, database.AddFeed(ctx, "show", &model.Feed{ID: "show", Title: "Show", Description: "Description", ItemURL: "https://example.com/show"}))
+	readOPML := func() string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(storage.RootDir(), "podsync.opml"))
+		require.NoError(t, err)
+		return string(data)
+	}
+	require.NoError(t, service.PublishOPML(ctx))
+	assert.Contains(t, readOPML(), "https://podsync.test/show.xml")
+
+	state, err := management.FeedLifecycle(ctx, "show")
+	require.NoError(t, err)
+	state, err = management.ApplyFeedActionWithPreference(ctx, "show", state.Revision, mgmtstore.ActionUnpublish, true)
+	require.NoError(t, err)
+	require.NoError(t, service.PublishOPML(ctx))
+	assert.NotContains(t, readOPML(), "https://podsync.test/show.xml", "an unpublished feed is excluded from OPML")
+
+	// Even if the configured preference changes while unpublished, republish restores the saved one.
+	service.SetFeeds(map[string]*feed.Config{"show": {ID: "show", Format: model.FormatAudio, OPML: false}})
+	state, err = management.ApplyFeedActionWithPreference(ctx, "show", state.Revision, mgmtstore.ActionRepublish, true)
+	require.NoError(t, err)
+	require.NoError(t, service.PublishOPML(ctx))
+	assert.Contains(t, readOPML(), "https://podsync.test/show.xml", "republish follows the saved OPML preference")
+}
+
 // META-01: a manual episode title and description survive a later source sync in the RSS and in
 // what listeners read, and the item keeps its GUID.
 func TestEpisodeOverrideSurvivesSyncAndKeepsItsGUID(t *testing.T) {

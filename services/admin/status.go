@@ -17,14 +17,20 @@ import (
 
 // FeedRuntime is a configured feed with its current schedule.
 type FeedRuntime struct {
-	Config   *feed.Config
-	Schedule string
-	Retired  bool
+	Config      *feed.Config
+	Schedule    string
+	Retired     bool
+	Paused      bool
+	Archived    bool
+	Unpublished bool
 	// NextRun is zero when the feed is not scheduled.
 	NextRun time.Time
 	// RSSURL is the public address of the feed's RSS document, or empty when it is not known.
 	RSSURL string
 }
+
+// Stopped reports whether the feed's lifecycle stops scheduled updates.
+func (r FeedRuntime) Stopped() bool { return r.Retired || r.Paused || r.Archived }
 
 // ErrFeedNotFound means a request named a feed that is not configured.
 var ErrFeedNotFound = errors.New("feed not found")
@@ -60,6 +66,9 @@ type Status struct {
 type FeedStatus struct {
 	ID             string                `json:"id"`
 	Retired        bool                  `json:"retired"`
+	Paused         bool                  `json:"paused"`
+	Archived       bool                  `json:"archived"`
+	Unpublished    bool                  `json:"unpublished"`
 	URL            string                `json:"url"`
 	Title          string                `json:"title,omitempty"`
 	Format         string                `json:"format"`
@@ -119,13 +128,16 @@ func readStoredFeed(ctx context.Context, database db.Storage, feedID string) *mo
 func feedStatus(runtimeFeed FeedRuntime, stored *model.Feed) FeedStatus {
 	cfg := runtimeFeed.Config
 	status := FeedStatus{
-		ID:       cfg.ID,
-		Retired:  runtimeFeed.Retired,
-		URL:      cfg.URL,
-		Format:   string(cfg.Format),
-		Schedule: runtimeFeed.Schedule,
-		NextRun:  timePtr(runtimeFeed.NextRun),
-		Episodes: map[string]int{},
+		ID:          cfg.ID,
+		Retired:     runtimeFeed.Retired,
+		Paused:      runtimeFeed.Paused,
+		Archived:    runtimeFeed.Archived,
+		Unpublished: runtimeFeed.Unpublished,
+		URL:         cfg.URL,
+		Format:      string(cfg.Format),
+		Schedule:    runtimeFeed.Schedule,
+		NextRun:     timePtr(runtimeFeed.NextRun),
+		Episodes:    map[string]int{},
 	}
 	if cfg.Audiobookshelf.Enabled {
 		status.Audiobookshelf = &AudiobookshelfStatus{Directory: cfg.Audiobookshelf.Directory}

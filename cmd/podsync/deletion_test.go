@@ -102,7 +102,7 @@ func (f *deletionFixture) start(t *testing.T) {
 	ctx := context.Background()
 	f.updates = &heldRetirementUpdate{started: make(chan struct{}, 1), release: make(chan struct{})}
 	f.scheduler = update.NewScheduler(f.updates, 1, 2)
-	retired, err := f.store.RetiredFeedIDs(ctx)
+	retired, err := f.store.StoppedFeedIDs(ctx)
 	require.NoError(t, err)
 	for id := range retired {
 		f.scheduler.Retire(id, nil)
@@ -351,6 +351,29 @@ func TestFeedDeletionFinishesAfterAStopBeforeTheFinalCommit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, retry.Files)
 	assert.Zero(t, retry.Episodes)
+	_, err = f.deletion.DeleteFeed(ctx, "show", acceptAll)
+	require.NoError(t, err)
+	f.assertDeleted(t, neighbour)
+}
+
+func TestFeedDeletionStillWorksOnRetiredPausedAndUnpublishedFeed(t *testing.T) {
+	ctx := context.Background()
+	f := newDeletionFixture(t)
+	neighbour := f.neighbourFiles(t)
+	state, err := f.controller.ApplyFeedAction(ctx, "show", 1, mgmtstore.ActionPause)
+	require.NoError(t, err)
+	state, err = f.controller.ApplyFeedAction(ctx, "show", state.Revision, mgmtstore.ActionRetire)
+	require.NoError(t, err)
+	state, err = f.controller.ApplyFeedAction(ctx, "show", state.Revision, mgmtstore.ActionUnpublish)
+	require.NoError(t, err)
+	assert.True(t, state.Retired())
+	assert.True(t, state.Paused())
+	assert.True(t, state.Unpublished())
+	_, err = f.vault.Create(ctx)
+	require.NoError(t, err)
+	plan, err := f.deletion.DeletionPlan(ctx, "show")
+	require.NoError(t, err)
+	assert.Empty(t, plan.Blockers)
 	_, err = f.deletion.DeleteFeed(ctx, "show", acceptAll)
 	require.NoError(t, err)
 	f.assertDeleted(t, neighbour)

@@ -21,8 +21,11 @@ type Library struct {
 
 // LibraryFeed is one feed in the Library.
 type LibraryFeed struct {
-	ID      string `json:"id"`
-	Retired bool   `json:"retired"`
+	ID          string `json:"id"`
+	Retired     bool   `json:"retired"`
+	Paused      bool   `json:"paused"`
+	Archived    bool   `json:"archived"`
+	Unpublished bool   `json:"unpublished"`
 	// Title is the configured title, else the one the source reported, else the ID.
 	Title    string `json:"title"`
 	Author   string `json:"author,omitempty"`
@@ -66,6 +69,9 @@ func libraryFeed(runtimeFeed FeedRuntime, stored *model.Feed) LibraryFeed {
 	feed := LibraryFeed{
 		ID:             cfg.ID,
 		Retired:        status.Retired,
+		Paused:         status.Paused,
+		Archived:       status.Archived,
+		Unpublished:    status.Unpublished,
 		Title:          firstNonEmpty(cfg.Custom.Title, status.Title, cfg.ID),
 		Author:         cfg.Custom.Author,
 		Category:       cfg.Custom.Category,

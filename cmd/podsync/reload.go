@@ -17,6 +17,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/mxpv/podsync/pkg/feed"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
 )
 
@@ -78,43 +79,57 @@ func (c feedChanges) empty() bool {
 	return len(c.Added) == 0 && len(c.Updated) == 0 && len(c.Removed) == 0
 }
 
+// lifecycleReader reports the durable lifecycle state of every feed.
+type lifecycleReader interface {
+	FeedLifecycles(context.Context) ([]mgmtstore.FeedLifecycle, error)
+}
+
 // feedSchedule keeps cron entries in sync with the configured feeds, at startup and on reload.
 type feedSchedule struct {
-	mu            sync.Mutex
-	cron          cronScheduler
-	queue         feedEnqueuer
-	noBanner      bool
-	entries       map[string]scheduledFeed
-	retiredReader interface {
-		RetiredFeedIDs(context.Context) (map[string]bool, error)
-	}
-	retired map[string]bool
+	mu       sync.Mutex
+	cron     cronScheduler
+	queue    feedEnqueuer
+	noBanner bool
+	entries  map[string]scheduledFeed
+	reader   lifecycleReader
+	stopped  map[string]bool
+	states   map[string]mgmtstore.FeedLifecycle
 }
 
 func newFeedSchedule(c cronScheduler, queue feedEnqueuer, noBanner bool) *feedSchedule {
-	return &feedSchedule{cron: c, queue: queue, noBanner: noBanner, entries: map[string]scheduledFeed{}, retired: map[string]bool{}}
+	return &feedSchedule{cron: c, queue: queue, noBanner: noBanner, entries: map[string]scheduledFeed{}, stopped: map[string]bool{}, states: map[string]mgmtstore.FeedLifecycle{}}
 }
 
-func (s *feedSchedule) SetRetirementReader(reader interface {
-	RetiredFeedIDs(context.Context) (map[string]bool, error)
-}) {
+func (s *feedSchedule) SetRetirementReader(reader lifecycleReader) {
 	s.mu.Lock()
-	s.retiredReader = reader
+	s.reader = reader
 	s.mu.Unlock()
 }
 
-func (s *feedSchedule) Retired(id string) bool {
+// Stopped reports whether the last schedule apply withheld the feed because its lifecycle
+// stops updates (paused, archived, retired or deleting).
+func (s *feedSchedule) Stopped(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.retired[id]
+	return s.stopped[id]
 }
 
-// RemoveIfRetired runs after an active update finishes. A restore made before
-// that completion keeps the schedule in place.
-func (s *feedSchedule) RemoveIfRetired(id string) {
+// Retired is the original P7-4 name for a feed withheld from the schedule.
+func (s *feedSchedule) Retired(id string) bool { return s.Stopped(id) }
+
+// State returns the lifecycle state read at the last schedule apply.
+func (s *feedSchedule) State(id string) mgmtstore.FeedLifecycle {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.retired[id] {
+	return s.states[id]
+}
+
+// RemoveIfStopped runs after an active update finishes. A resume made before that completion
+// keeps the schedule in place.
+func (s *feedSchedule) RemoveIfStopped(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.stopped[id] {
 		return
 	}
 	if scheduled, ok := s.entries[id]; ok {
@@ -123,23 +138,33 @@ func (s *feedSchedule) RemoveIfRetired(id string) {
 	}
 }
 
+// RemoveIfRetired is the original P7-4 name for RemoveIfStopped.
+func (s *feedSchedule) RemoveIfRetired(id string) { s.RemoveIfStopped(id) }
+
 // Apply schedules feeds that are new, reschedules feeds whose configuration changed, and stops
 // scheduling feeds that were removed. New feeds get an initial update under the same rule as at
 // startup: unless they have an explicit cron_schedule (always in Docker, which runs --no-banner).
 // Downloaded episodes of removed feeds are left in storage.
 func (s *feedSchedule) Apply(feeds map[string]*feed.Config) (feedChanges, error) {
 	s.mu.Lock()
-	previouslyRetired := s.retired
-	retired := map[string]bool{}
-	if s.retiredReader != nil {
-		var err error
-		retired, err = s.retiredReader.RetiredFeedIDs(context.Background())
+	previouslyStopped := s.stopped
+	stopped := map[string]bool{}
+	states := map[string]mgmtstore.FeedLifecycle{}
+	if s.reader != nil {
+		list, err := s.reader.FeedLifecycles(context.Background())
 		if err != nil {
 			s.mu.Unlock()
 			return feedChanges{}, err
 		}
+		for _, state := range list {
+			states[state.ID] = state
+			if state.Stopped() {
+				stopped[state.ID] = true
+			}
+		}
 	}
-	s.retired = retired
+	s.stopped = stopped
+	s.states = states
 
 	var (
 		changes feedChanges
@@ -155,7 +180,7 @@ func (s *feedSchedule) Apply(feeds map[string]*feed.Config) (feedChanges, error)
 		if state, ok := s.queue.(interface{ InFlightFeed(string) bool }); ok {
 			active = state.InFlightFeed(id)
 		}
-		if !configured || (retired[id] && !active) {
+		if !configured || (stopped[id] && !active) {
 			s.cron.Remove(scheduled.entry)
 			delete(s.entries, id)
 			changes.Removed = append(changes.Removed, id)
@@ -168,7 +193,7 @@ func (s *feedSchedule) Apply(feeds map[string]*feed.Config) (feedChanges, error)
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
-		if retired[id] {
+		if stopped[id] {
 			continue
 		}
 		cfg := feeds[id]
@@ -196,7 +221,7 @@ func (s *feedSchedule) Apply(feeds map[string]*feed.Config) (feedChanges, error)
 		}
 		changes.Added = append(changes.Added, id)
 		hasExplicitSchedule := cfg.CronSchedule != ""
-		if !previouslyRetired[id] && (!hasExplicitSchedule || s.noBanner) {
+		if !previouslyStopped[id] && (!hasExplicitSchedule || s.noBanner) {
 			sequence := uint64(0)
 			if queue, ok := s.queue.(lifecycleEnqueuer); ok {
 				sequence = queue.LifecycleSequence(id)

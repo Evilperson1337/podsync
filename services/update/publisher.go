@@ -18,6 +18,11 @@ import (
 	"github.com/mxpv/podsync/pkg/override"
 )
 
+// FeedLifecycleReader reports durable feed lifecycle flags for publication and cleanup gates.
+type FeedLifecycleReader interface {
+	FeedLifecycles(context.Context) ([]mgmtstore.FeedLifecycle, error)
+}
+
 // PublicationService renders and publishes a feed's XML or the combined OPML to storage, and
 // records a best-effort diagnostic summary of the last publications in db. Create one with
 // NewPublicationService.
@@ -31,6 +36,7 @@ type PublicationService struct {
 	overrides override.Reader
 	policies  EpisodePolicies
 	snapshots PublicationSnapshots
+	lifecycle FeedLifecycleReader
 }
 
 // PublicationSnapshots journals rendered bytes and the storage outcome.
@@ -175,7 +181,33 @@ func (p *PublicationService) publishFeedXML(ctx context.Context, feedConfig *fee
 func (p *PublicationService) PublishOPML(ctx context.Context) error {
 	logger := loggerWithExecution(ctx, log.Fields{})
 	logger.Debug("building podcast OPML")
-	opmlText, err := feed.BuildOPML(ctx, p.currentFeeds(), p.readStorage(), p.hostname)
+	feeds := p.currentFeeds()
+	if p.lifecycle != nil {
+		states, err := p.lifecycle.FeedLifecycles(ctx)
+		if err != nil {
+			return errors.Wrap(err, "read feed lifecycle for OPML")
+		}
+		byID := make(map[string]mgmtstore.FeedLifecycle, len(states))
+		for _, state := range states {
+			byID[state.ID] = state
+		}
+		effective := make(map[string]*feed.Config, len(feeds))
+		for id, cfg := range feeds {
+			if state, ok := byID[id]; ok {
+				if state.Unpublished() || state.Deleting() {
+					continue
+				}
+				if state.SavedOPML != nil {
+					copyCfg := *cfg
+					copyCfg.OPML = *state.SavedOPML
+					cfg = &copyCfg
+				}
+			}
+			effective[id] = cfg
+		}
+		feeds = effective
+	}
+	opmlText, err := feed.BuildOPML(ctx, feeds, p.readStorage(), p.hostname)
 	if err != nil {
 		return err
 	}

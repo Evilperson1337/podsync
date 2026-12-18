@@ -1,10 +1,16 @@
 package web
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"path"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -13,18 +19,30 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 )
 
+// FeedLifecycleReader reports which feeds are unpublished or being deleted, so the public server
+// refuses their RSS, OPML entries and enclosures without revealing their stored bytes.
+type FeedLifecycleReader interface {
+	UnpublishedFeedIDs(context.Context) (map[string]bool, error)
+}
+
 // Server is Podsync's public web server: an http.Server pre-configured with handlers for feed/
 // episode file serving and /health. Create one with New. Its reads are public by design.
 type Server struct {
 	http.Server
 	db        db.Storage
 	feedCount func() int
+	lifecycle FeedLifecycleReader
 }
 
 // SetFeedCount reports the number of configured feeds in /health. The function is called on
 // every request, so it reflects configuration reloads.
 func (s *Server) SetFeedCount(count func() int) {
 	s.feedCount = count
+}
+
+// SetLifecycleReader makes the public server enforce feed unpublished state.
+func (s *Server) SetLifecycleReader(reader FeedLifecycleReader) {
+	s.lifecycle = reader
 }
 
 // Config holds the [server] TOML settings that configure New.
@@ -81,7 +99,7 @@ func New(cfg Config, storage http.FileSystem, database db.Storage) *Server {
 	// debug endpoints registered by imported packages (security fix for #799)
 	mux := http.NewServeMux()
 
-	fileServer := serveStorage(storage)
+	fileServer := srv.gateUnpublished(serveStorage(storage), storage, cfg.Path)
 
 	log.Debugf("handle path: /%s", cfg.Path)
 	mux.Handle(fmt.Sprintf("/%s", cfg.Path), fileServer)
@@ -198,6 +216,127 @@ func (s *Server) healthStatus(r *http.Request) (HealthStatus, error) {
 // redirects episodes to short-lived signed bucket URLs, so the bucket can stay private.
 type redirector interface {
 	RedirectURL(name string) (string, bool, error)
+}
+
+// gateUnpublished refuses an unpublished feed's RSS and enclosures with a plain 404 before any
+// redirect, and filters the feed out of a served OPML document. Media stays in storage.
+func (s *Server) gateUnpublished(next http.Handler, storage http.FileSystem, base string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.lifecycle == nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		unpublished, err := s.lifecycle.UnpublishedFeedIDs(r.Context())
+		if err != nil {
+			log.WithError(err).Error("could not read feed unpublished state")
+			http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if len(unpublished) == 0 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		name := publicStorageName(r.URL.Path, base)
+		for id := range unpublished {
+			if name == id+".xml" || strings.HasPrefix(name, id+"/") {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		if name == "podsync.opml" {
+			if s.serveFilteredOPML(w, r, storage, unpublished) {
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// publicStorageName maps a request path under the configured base to its storage object name.
+func publicStorageName(requestPath, base string) string {
+	name := strings.TrimPrefix(requestPath, "/")
+	base = strings.Trim(base, "/")
+	if base != "" {
+		name = strings.TrimPrefix(name, base+"/")
+	}
+	return strings.TrimPrefix(path.Clean("/"+name), "/")
+}
+
+// serveFilteredOPML writes the stored OPML with unpublished outlines removed. It reports false
+// when the OPML cannot be opened so the normal file server handles missing files.
+func (s *Server) serveFilteredOPML(w http.ResponseWriter, r *http.Request, storage http.FileSystem, unpublished map[string]bool) bool {
+	file, err := storage.Open("/podsync.opml")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(file)
+	if err != nil {
+		log.WithError(err).Error("could not read OPML")
+		http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
+		return true
+	}
+	filtered, err := filterOPML(data, func(xmlURL string) bool {
+		parsed, err := url.Parse(xmlURL)
+		if err != nil {
+			return false
+		}
+		path := parsed.Path
+		for id := range unpublished {
+			if path == id+".xml" || strings.HasSuffix(path, "/"+id+".xml") {
+				return true
+			}
+		}
+		return false
+	})
+	if err != nil {
+		log.WithError(err).Error("could not filter OPML")
+		http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
+		return true
+	}
+	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(filtered)
+	}
+	return true
+}
+
+// filterOPML copies the XML token stream, skipping outlined feeds exclude matches by xmlUrl.
+func filterOPML(data []byte, exclude func(xmlURL string) bool) ([]byte, error) {
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	var out bytes.Buffer
+	encoder := xml.NewEncoder(&out)
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if start, ok := token.(xml.StartElement); ok && strings.EqualFold(start.Name.Local, "outline") {
+			xmlURL := ""
+			for _, attr := range start.Attr {
+				if strings.EqualFold(attr.Name.Local, "xmlurl") {
+					xmlURL = attr.Value
+					break
+				}
+			}
+			if xmlURL != "" && exclude(xmlURL) {
+				if err := decoder.Skip(); err != nil {
+					return nil, err
+				}
+				continue
+			}
+		}
+		if err := encoder.EncodeToken(token); err != nil {
+			return nil, err
+		}
+	}
+	if err := encoder.Flush(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
 // serveStorage serves files from storage, redirecting the ones storage says to redirect. Reads are

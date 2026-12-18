@@ -28,9 +28,17 @@ func publicServer(t *testing.T) *Server {
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
 	}
 	write("news.xml", `<rss><channel><title>News</title></channel></rss>`)
+	write("other.xml", `<rss><channel><title>Other</title></channel></rss>`)
 	// A private feed: the block tag asks directories not to index it, and nothing more.
 	write("hidden.xml", `<rss><channel><title>Hidden</title><itunes:block>Yes</itunes:block></channel></rss>`)
-	write("podsync.opml", `<opml><body><outline text="News"/></body></opml>`)
+	write("podsync.opml", `<?xml version="1.0" encoding="UTF-8"?>
+<opml version="1.0">
+	<head><title>Podsync feeds</title></head>
+	<body>
+		<outline text="News" type="rss" xmlUrl="https://pods.example/news.xml" title="News"></outline>
+		<outline text="Other" type="rss" xmlUrl="https://pods.example/other.xml" title="Other"></outline>
+	</body>
+</opml>`)
 	write("news/episode.mp3", "synthetic audio bytes")
 	write("news.jpg", "synthetic image bytes")
 
@@ -78,6 +86,7 @@ func TestRetiredFeedKeepsItsPublishedAddress(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	require.NoError(t, store.Import(ctx, "config.toml", []mgmtstore.ImportedFeed{{ID: "news", Settings: `url = "https://example.com/news"`}}, ""))
 	srv := publicServer(t)
+	srv.SetLifecycleReader(store)
 	read := func(path string) string {
 		rec := httptest.NewRecorder()
 		srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -89,6 +98,90 @@ func TestRetiredFeedKeepsItsPublishedAddress(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, rss, read("/news.xml"))
 	require.Equal(t, media, read("/news/episode.mp3"))
+}
+
+func TestUnpublishedFeedHidesRSSOPMLAndEnclosuresButKeepsMedia(t *testing.T) {
+	ctx := context.Background()
+	store, _, err := mgmtstore.Open(ctx, filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	require.NoError(t, store.Import(ctx, "config.toml", []mgmtstore.ImportedFeed{
+		{ID: "news", Settings: `url = "https://example.com/news"`},
+		{ID: "other", Settings: `url = "https://example.com/other"`},
+	}, ""))
+	srv := publicServer(t)
+	srv.SetLifecycleReader(store)
+	_, err = store.ApplyFeedActionWithPreference(ctx, "news", 1, mgmtstore.ActionUnpublish, true)
+	require.NoError(t, err)
+
+	for who, req := range withCredentials("/news.xml") {
+		rec := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusNotFound, rec.Code, who)
+		assert.NotContains(t, rec.Body.String(), "News", who)
+	}
+	for who, req := range withCredentials("/news/episode.mp3") {
+		rec := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusNotFound, rec.Code, who)
+		assert.NotContains(t, rec.Body.String(), "synthetic audio", who)
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/podsync.opml", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "news.xml", "OPML excludes the unpublished feed")
+	assert.Contains(t, rec.Body.String(), "other.xml", "other feeds stay listed")
+	rec = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/other.xml", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestRepublishedFeedRestoresExistingAddresses(t *testing.T) {
+	ctx := context.Background()
+	store, _, err := mgmtstore.Open(ctx, filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	require.NoError(t, store.Import(ctx, "config.toml", []mgmtstore.ImportedFeed{{ID: "news", Settings: `url = "https://example.com/news"`}}, ""))
+	srv := publicServer(t)
+	srv.SetLifecycleReader(store)
+	state, err := store.ApplyFeedActionWithPreference(ctx, "news", 1, mgmtstore.ActionUnpublish, true)
+	require.NoError(t, err)
+	rec := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/news.xml", nil))
+	require.Equal(t, http.StatusNotFound, rec.Code)
+	state, err = store.ApplyFeedActionWithPreference(ctx, "news", state.Revision, mgmtstore.ActionRepublish, true)
+	require.NoError(t, err)
+	require.NotNil(t, state.SavedOPML)
+	rec = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/news.xml", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "<title>News</title>")
+}
+
+func TestUnpublishedFeedBlocksS3Redirects(t *testing.T) {
+	srv := New(Config{Port: 8080}, redirectingStorage{feeds: map[string]string{
+		"news.xml": "<rss>news</rss>", "other.xml": "<rss>other</rss>",
+		"podsync.opml": `<opml><body><outline text="News" xmlUrl="https://pods.example/news.xml"></outline><outline text="Other" xmlUrl="https://pods.example/other.xml"></outline></body></opml>`,
+	}}, nil)
+	srv.SetLifecycleReader(staticUnpublished{"news": true})
+	rec := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/news/ep1.mp3", nil))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Empty(t, rec.Header().Get("Location"), "an unpublished enclosure must not get a signed redirect")
+	rec = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/news.xml", nil))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	rec = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/podsync.opml", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "news.xml")
+	assert.Contains(t, rec.Body.String(), "other.xml")
+}
+
+type staticUnpublished map[string]bool
+
+func (u staticUnpublished) UnpublishedFeedIDs(context.Context) (map[string]bool, error) {
+	return map[string]bool(u), nil
 }
 
 func TestHealthIsPublic(t *testing.T) {

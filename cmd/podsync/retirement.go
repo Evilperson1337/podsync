@@ -23,21 +23,24 @@ type retirementController struct {
 	scheduler *update.Scheduler
 	schedule  *feedSchedule
 	reloader  *configReloader
+	// afterPublicationChange rebuilds derived publication files (OPML) after publication
+	// lifecycle changes. Nil is valid; the public server still enforces stored state.
+	afterPublicationChange func(context.Context, mgmtstore.FeedAction, mgmtstore.FeedLifecycle) error
 }
 
 // lifecycleCorrection is one feed whose runtime disagreed with its stored state.
 type lifecycleCorrection struct {
 	id       string
-	retired  bool
-	gate     bool // the update gate was open for a retired feed, or closed for an active one
-	schedule bool // a retired feed had a cron entry, or an active feed was withheld as retired
+	stopped  bool
+	gate     bool // the update gate was open for a stopped feed, or closed for an active one
+	schedule bool // a stopped feed had a cron entry, or an active feed was withheld
 }
 
 // Reconcile makes the scheduler gate and the cron schedule agree with the stored
-// lifecycle of every feed: a retired feed is blocked and unscheduled, an active
-// one is open and scheduled. Startup derives both from the store, so a clean start
-// corrects nothing; a second run after a repair corrects nothing either. Each
-// corrected feed gets one feed_state_corrected event.
+// lifecycle of every feed: a paused, archived, retired or deleting feed is blocked
+// and unscheduled; an active one is open and scheduled. Startup derives both from
+// the store, so a clean start corrects nothing; a second run after a repair
+// corrects nothing either. Each corrected feed gets one feed_state_corrected event.
 func (c *retirementController) Reconcile(ctx context.Context) error {
 	c.mu.Lock()
 	states, err := c.store.FeedLifecycles(ctx)
@@ -48,22 +51,26 @@ func (c *retirementController) Reconcile(ctx context.Context) error {
 	feeds := c.reloader.Current().Feeds
 	var corrections []lifecycleCorrection
 	active := len(feeds)
+	allRetired := len(feeds) > 0
 	for _, state := range states {
 		_, configured := feeds[state.ID]
 		_, scheduled := c.schedule.Lookup(state.ID)
 		blocked := c.scheduler.Blocked(state.ID)
-		fix := lifecycleCorrection{id: state.ID, retired: state.Retired()}
-		if state.Retired() {
+		fix := lifecycleCorrection{id: state.ID, stopped: state.Stopped()}
+		if state.Stopped() {
 			if configured {
 				active--
+			}
+			if configured && !state.Retired() {
+				allRetired = false
 			}
 			fix.gate, fix.schedule = !blocked, scheduled
 			if fix.gate {
 				id := state.ID
-				c.scheduler.Retire(id, func() { c.schedule.RemoveIfRetired(id) })
+				c.scheduler.Retire(id, func() { c.schedule.RemoveIfStopped(id) })
 			}
 		} else {
-			fix.gate, fix.schedule = blocked, configured && c.schedule.Retired(state.ID)
+			fix.gate, fix.schedule = blocked, configured && c.schedule.Stopped(state.ID)
 			if fix.gate {
 				c.scheduler.Restore(state.ID)
 			}
@@ -78,14 +85,18 @@ func (c *retirementController) Reconcile(ctx context.Context) error {
 	// is kept. Initial enqueues can wait on a full queue, so they run unlocked.
 	_, applyErr := c.schedule.Apply(feeds)
 	for _, fix := range corrections {
-		log.WithFields(log.Fields{"feed_id": fix.id, "retired": fix.retired, "gate": fix.gate, "schedule": fix.schedule}).
+		log.WithFields(log.Fields{"feed_id": fix.id, "stopped": fix.stopped, "gate": fix.gate, "schedule": fix.schedule}).
 			Warn("feed state corrected to match the management database")
 		if _, err := c.store.EmitSignal(ctx, signal.FeedStateCorrected, fix.id); err != nil {
 			log.WithError(err).WithField("feed_id", fix.id).Error("failed to record a feed state correction")
 		}
 	}
 	if len(feeds) > 0 && active == 0 {
-		log.Warn("Every feed is retired, so no feed will update. Restore one in Sunset Desk in the admin interface.")
+		if allRetired {
+			log.Warn("Every feed is retired, so no feed will update. Restore one in Sunset Desk in the admin interface.")
+		} else {
+			log.Warn("Every feed is paused, archived, retired or deleting, so no feed will update. Resume or restore one in Sunset Desk in the admin interface.")
+		}
 	}
 	return applyErr
 }
@@ -142,15 +153,23 @@ func (c *retirementController) FeedLifecycle(ctx context.Context, id string) (mg
 	return c.store.FeedLifecycle(ctx, id)
 }
 
-func (c *retirementController) SetFeedRetired(ctx context.Context, id string, expected int64, retire bool) (mgmtstore.FeedLifecycle, error) {
+// ApplyFeedAction commits one lifecycle transition and updates the running gate, queue and
+// schedule to match it. Publication-only actions leave scheduling untouched.
+func (c *retirementController) ApplyFeedAction(ctx context.Context, id string, expected int64, action mgmtstore.FeedAction) (mgmtstore.FeedLifecycle, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	feeds := c.reloader.Current().Feeds
+	opmlPreference := false
+	if cfg, ok := feeds[id]; ok && cfg != nil {
+		opmlPreference = cfg.OPML
+	}
 	var state mgmtstore.FeedLifecycle
 	var err error
-	if retire {
+	stoppedTarget := action == mgmtstore.ActionPause || action == mgmtstore.ActionArchive || action == mgmtstore.ActionRetire || action == mgmtstore.ActionRestore
+	switch {
+	case stoppedTarget:
 		_, err = c.scheduler.RetireAfter(id, func() error {
-			state, err = c.store.SetFeedRetired(ctx, id, expected, true)
+			state, err = c.store.ApplyFeedActionWithPreference(ctx, id, expected, action, opmlPreference)
 			if errors.Is(err, mgmtstore.ErrCommitUncertain) {
 				// A failed Commit can still have persisted. Resolve it while the
 				// scheduler lock excludes a new update start.
@@ -160,37 +179,86 @@ func (c *retirementController) SetFeedRetired(ctx context.Context, id string, ex
 				if readErr != nil {
 					return fmt.Errorf("%w: %v; read: %v", update.ErrRetirementUncertain, err, readErr)
 				}
-				if current.Retired() && current.Revision > expected {
+				if current.Revision > expected && actionApplied(current, action) {
 					state = current
 					return nil
 				}
+				return fmt.Errorf("%w: %v", update.ErrRetirementUncertain, err)
 			}
 			return err
-		}, func() { c.schedule.RemoveIfRetired(id) })
-	} else {
-		state, err = c.store.SetFeedRetired(ctx, id, expected, false)
-		if errors.Is(err, mgmtstore.ErrCommitUncertain) {
-			readCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			current, readErr := c.store.FeedLifecycle(readCtx, id)
-			if readErr != nil {
-				return mgmtstore.FeedLifecycle{}, fmt.Errorf("%w: %v; read: %v", update.ErrRetirementUncertain, err, readErr)
-			}
-			if !current.Retired() && current.Revision > expected {
-				state, err = current, nil
-			}
-		}
+		}, func() { c.schedule.RemoveIfStopped(id) })
+	default:
+		state, err = c.applyDirect(ctx, id, expected, action, opmlPreference)
 	}
 	if err != nil {
 		return mgmtstore.FeedLifecycle{}, err
 	}
-	if !retire {
-		// Apply first so a cron tick cannot queue an immediate update during restore.
+	if action == mgmtstore.ActionResume {
+		// Apply first so a cron tick cannot queue an immediate update during resume.
 		defer c.scheduler.Restore(id)
+		_, err = c.schedule.Apply(feeds)
+		if err != nil {
+			return state, fmt.Errorf("%w: %v", admin.ErrRetirementSchedule, err)
+		}
+	} else if stoppedTarget {
+		_, err = c.schedule.Apply(feeds)
+		if err != nil {
+			return state, fmt.Errorf("%w: %v", admin.ErrRetirementSchedule, err)
+		}
 	}
-	_, err = c.schedule.Apply(feeds)
-	if err != nil {
-		return state, fmt.Errorf("%w: %v", admin.ErrRetirementSchedule, err)
+	if action == mgmtstore.ActionUnpublish || action == mgmtstore.ActionRepublish || action == mgmtstore.ActionRestore {
+		if c.afterPublicationChange != nil {
+			if err := c.afterPublicationChange(ctx, action, state); err != nil {
+				log.WithError(err).WithField("feed_id", id).Warn("feed lifecycle saved, but publication refresh failed")
+			}
+		}
 	}
-	return state, err
+	return state, nil
+}
+
+func (c *retirementController) applyDirect(ctx context.Context, id string, expected int64, action mgmtstore.FeedAction, opmlPreference bool) (mgmtstore.FeedLifecycle, error) {
+	state, err := c.store.ApplyFeedActionWithPreference(ctx, id, expected, action, opmlPreference)
+	if !errors.Is(err, mgmtstore.ErrCommitUncertain) {
+		return state, err
+	}
+	readCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	current, readErr := c.store.FeedLifecycle(readCtx, id)
+	if readErr != nil {
+		return mgmtstore.FeedLifecycle{}, fmt.Errorf("%w: %v; read: %v", update.ErrRetirementUncertain, err, readErr)
+	}
+	if current.Revision > expected && actionApplied(current, action) {
+		return current, nil
+	}
+	return mgmtstore.FeedLifecycle{}, fmt.Errorf("%w: %v", update.ErrRetirementUncertain, err)
+}
+
+func actionApplied(state mgmtstore.FeedLifecycle, action mgmtstore.FeedAction) bool {
+	switch action {
+	case mgmtstore.ActionPause:
+		return state.Paused()
+	case mgmtstore.ActionResume:
+		return !state.Stopped()
+	case mgmtstore.ActionArchive:
+		return state.Archived()
+	case mgmtstore.ActionUnpublish:
+		return state.Unpublished()
+	case mgmtstore.ActionRepublish:
+		return !state.Unpublished()
+	case mgmtstore.ActionRetire:
+		return state.Retired()
+	case mgmtstore.ActionRestore:
+		return !state.Retired() && state.Paused() && state.Unpublished()
+	default:
+		return false
+	}
+}
+
+// SetFeedRetired keeps the P7-4 entry point; restore now lands paused and unpublished.
+func (c *retirementController) SetFeedRetired(ctx context.Context, id string, expected int64, retire bool) (mgmtstore.FeedLifecycle, error) {
+	action := mgmtstore.ActionRestore
+	if retire {
+		action = mgmtstore.ActionRetire
+	}
+	return c.ApplyFeedAction(ctx, id, expected, action)
 }

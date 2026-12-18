@@ -10,6 +10,7 @@ import (
 
 	"github.com/mxpv/podsync/pkg/archive"
 	"github.com/mxpv/podsync/pkg/feed"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/pkg/safeguard"
 	"github.com/stretchr/testify/assert"
@@ -122,6 +123,30 @@ func TestArchiveFindingsStaySeparateFromEpisodeLifecycle(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, status, episode.Status, "finding classification must not change episode %s", id)
 	}
+}
+
+func TestArchivedFeedSkipsAutomaticRetentionCleanup(t *testing.T) {
+	f := ledgerFixture(t)
+	ctx := t.Context()
+	f.config.Clean = &feed.Cleanup{KeepLast: 1}
+	f.manager.SetLifecycleReader(f.history)
+	media := filepath.Join(f.storage.RootDir(), "show/good-1.mp3")
+	state, err := f.history.FeedLifecycle(ctx, "show")
+	require.NoError(t, err)
+	archived, err := f.history.ApplyFeedAction(ctx, "show", state.Revision, mgmtstore.ActionArchive)
+	require.NoError(t, err)
+	require.NoError(t, f.manager.cleanup(ctx, f.config))
+	_, err = os.Stat(media)
+	require.NoError(t, err, "automatic cleanup is frozen while the feed is archived")
+	episode, err := f.manager.db.GetEpisode(ctx, "show", "good-1")
+	require.NoError(t, err)
+	assert.Equal(t, model.EpisodePublished, episode.Status)
+
+	_, err = f.history.ApplyFeedAction(ctx, "show", archived.Revision, mgmtstore.ActionResume)
+	require.NoError(t, err)
+	require.NoError(t, f.manager.cleanup(ctx, f.config))
+	_, err = os.Stat(media)
+	assert.True(t, os.IsNotExist(err), "resuming restores automatic cleanup")
 }
 
 func TestCleanupReportsMissingMediaWithoutChangingStatus(t *testing.T) {

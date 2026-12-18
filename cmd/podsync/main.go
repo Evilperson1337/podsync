@@ -26,6 +26,7 @@ import (
 	"github.com/mxpv/podsync/pkg/audiobookshelf"
 	"github.com/mxpv/podsync/pkg/audiosig"
 	"github.com/mxpv/podsync/pkg/configschema"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/netpolicy"
 	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/pkg/override"
@@ -308,7 +309,8 @@ func main() {
 	manager.SetFinishedJobStore(management)
 	manager.SetEpisodePolicies(management)
 	manager.SetPublicationSnapshots(management)
-	retiredFeeds, err := management.RetiredFeedIDs(ctx)
+	manager.SetLifecycleReader(management)
+	stoppedFeeds, err := management.StoppedFeedIDs(ctx)
 	if err != nil {
 		log.WithError(err).Fatal("failed to read retired feeds")
 	}
@@ -339,7 +341,7 @@ func main() {
 		started := time.Now()
 		var summaries []*update.FeedSyncSummary
 		for _, _feed := range cfg.Feeds {
-			if retiredFeeds[_feed.ID] {
+			if stoppedFeeds[_feed.ID] {
 				continue
 			}
 			summary, err := manager.UpdateWithSummary(ctx, _feed)
@@ -393,7 +395,7 @@ func main() {
 
 	scheduler := update.NewScheduler(notifyingUpdater{inner: manager, events: management}, 4, 64)
 	scheduler.SetRestoreGate(restoreGate)
-	for id := range retiredFeeds {
+	for id := range stoppedFeeds {
 		scheduler.Retire(id, nil)
 	}
 	scheduler.Start(ctx)
@@ -418,7 +420,14 @@ func main() {
 			opmlPublisher.Request(ctx)
 		},
 	}
-	retirement := &retirementController{store: management, scheduler: scheduler, schedule: schedule, reloader: reloader}
+	retirement := &retirementController{store: management, scheduler: scheduler, schedule: schedule, reloader: reloader,
+		afterPublicationChange: func(buildCtx context.Context, action mgmtstore.FeedAction, _ mgmtstore.FeedLifecycle) error {
+			if action == mgmtstore.ActionUnpublish || action == mgmtstore.ActionRepublish || action == mgmtstore.ActionRestore {
+				return manager.BuildOPMLNow(buildCtx)
+			}
+			return nil
+		},
+	}
 
 	// Reload the configuration on SIGHUP, and when the file changes unless disabled.
 	hangup := make(chan os.Signal, 1)
@@ -566,6 +575,7 @@ func main() {
 	} else {
 		srv := web.New(cfg.Server, storage, database)
 		srv.SetFeedCount(reloader.FeedCount)
+		srv.SetLifecycleReader(management)
 		webListener, err = net.Listen("tcp", srv.Addr)
 		if err != nil {
 			log.WithError(err).Fatal("failed to start web listener")

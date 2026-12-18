@@ -116,7 +116,7 @@ func (r adminRuntime) UpdateNow(feedID string, watch update.RunWatcher) (bool, e
 	if !ok {
 		return false, errors.Wrapf(admin.ErrFeedNotFound, "%q", feedID)
 	}
-	if r.schedule.Retired(feedID) {
+	if r.schedule.Stopped(feedID) {
 		return false, admin.ErrFeedRetired
 	}
 	if blocked, ok := r.queue.(interface{ Blocked(string) bool }); ok && blocked.Blocked(feedID) {
@@ -131,14 +131,22 @@ func (r adminRuntime) Feeds() []admin.FeedRuntime {
 	cfg := r.reloader.Current()
 	feeds := make([]admin.FeedRuntime, 0, len(cfg.Feeds))
 	for id, feedConfig := range cfg.Feeds {
-		runtime := admin.FeedRuntime{Config: feedConfig, Schedule: feedCronSchedule(feedConfig), Retired: r.schedule.Retired(id)}
-		if runtime.Retired {
+		state := r.schedule.State(id)
+		runtime := admin.FeedRuntime{
+			Config:      feedConfig,
+			Schedule:    feedCronSchedule(feedConfig),
+			Retired:     state.Retired(),
+			Paused:      state.Paused(),
+			Archived:    state.Archived(),
+			Unpublished: state.Unpublished(),
+		}
+		if runtime.Stopped() {
 			runtime.Schedule = ""
 		}
 		if r.hostname != "" {
 			runtime.RSSURL = feed.XMLURL(r.hostname, id)
 		}
-		if scheduled, ok := r.schedule.Lookup(id); ok && !runtime.Retired {
+		if scheduled, ok := r.schedule.Lookup(id); ok && !runtime.Stopped() {
 			runtime.Schedule = scheduled.Spec
 			runtime.NextRun = scheduled.NextRun
 		}

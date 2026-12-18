@@ -325,7 +325,7 @@ func (s *Server) handleUpdateNow(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, ErrFeedRetired) {
-			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindConflict, Message: "This feed is retired. Restore it before updating."})
+			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindConflict, Message: "This feed's updates are stopped or retired. Resume or restore it before updating."})
 			return
 		}
 		if errors.Is(err, ErrRestoreInProgress) {

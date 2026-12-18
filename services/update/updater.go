@@ -82,6 +82,7 @@ type Manager struct {
 	policies         EpisodePolicies
 	abs              *audiobookshelf.Exporter
 	restoreGate      *restoregate.Gate
+	lifecycle        FeedLifecycleReader
 }
 
 // SetRestoreGate installs the gate that pauses downloads, updates and hooks during a restore.
@@ -311,6 +312,15 @@ func (u *Manager) SetOPMLPublisher(publisher *OPMLPublisher) {
 // SetAudiobookshelfExporter enables hardlink export for feeds that opt in via [feeds.ID.audiobookshelf].
 func (u *Manager) SetAudiobookshelfExporter(exporter *audiobookshelf.Exporter) {
 	u.abs = exporter
+}
+
+// SetLifecycleReader enables lifecycle gates for publication (unpublished exclusion and saved
+// OPML preference) and automatic retention cleanup (archived feeds are skipped).
+func (u *Manager) SetLifecycleReader(reader FeedLifecycleReader) {
+	u.lifecycle = reader
+	if u.publication != nil {
+		u.publication.lifecycle = reader
+	}
 }
 
 // Update runs one full update pass for feedConfig: reconcile, discover, download, clean up,
@@ -1021,6 +1031,7 @@ func (u *Manager) buildOPML(ctx context.Context) error {
 func (u *Manager) publicationService() *PublicationService {
 	if u.publication == nil {
 		u.publication = NewPublicationService(u.db, u.fs, u.currentFeeds(), u.hostname)
+		u.publication.lifecycle = u.lifecycle
 	}
 	return u.publication
 }
@@ -1043,6 +1054,18 @@ func (u *Manager) FlushOPML(ctx context.Context) error {
 }
 
 func (u *Manager) cleanup(ctx context.Context, feedConfig *feed.Config) error {
+	if u.lifecycle != nil {
+		states, err := u.lifecycle.FeedLifecycles(ctx)
+		if err != nil {
+			return errors.Wrap(err, "read feed lifecycle for cleanup")
+		}
+		for _, state := range states {
+			if state.ID == feedConfig.ID && state.Archived() {
+				log.WithField("feed_id", feedConfig.ID).Info("skipping automatic retention cleanup because the feed is archived")
+				return nil
+			}
+		}
+	}
 	list, err := u.cleanupCandidates(ctx, feedConfig)
 	if err != nil {
 		return err

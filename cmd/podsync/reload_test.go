@@ -356,14 +356,16 @@ func TestReloadKeepsEditedRetiredFeedUnscheduled(t *testing.T) {
 
 	state, err := store.FeedLifecycle(ctx, "show")
 	require.NoError(t, err)
-	_, err = store.SetFeedRetired(ctx, "show", state.Revision, false)
+	restored, err := store.SetFeedRetired(ctx, "show", state.Revision, false)
+	require.NoError(t, err)
+	_, err = store.ApplyFeedAction(ctx, "show", restored.Revision, mgmtstore.ActionResume)
 	require.NoError(t, err)
 	_, err = reloader.schedule.Apply(reloader.Current().Feeds)
 	require.NoError(t, err)
 	entry, scheduled := reloader.schedule.Lookup("show")
 	require.True(t, scheduled)
 	require.Equal(t, "0 6 * * *", entry.Spec)
-	require.Len(t, queue.enqueued, queuedBefore, "restore does not queue a catch-up update")
+	require.Len(t, queue.enqueued, queuedBefore, "resume does not queue a catch-up update")
 }
 
 func TestConfigReloaderKeepsRunningConfigOnError(t *testing.T) {

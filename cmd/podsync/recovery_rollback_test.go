@@ -124,7 +124,7 @@ func newRestoreRuntimeFixture(t *testing.T) *restoreRuntimeFixture {
 	}
 	// The initial startup schedule registers live without queueing an initial update.
 	schedule.mu.Lock()
-	schedule.retired = map[string]bool{"live": true}
+	schedule.stopped = map[string]bool{"live": true}
 	schedule.mu.Unlock()
 	_, err = reload("startup")
 	require.NoError(t, err)

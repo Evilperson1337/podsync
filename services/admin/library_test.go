@@ -101,6 +101,19 @@ func TestLibraryEndpoint(t *testing.T) {
 	assert.Empty(t, byID["odd"].Provider, "an address Podsync does not recognise has no provider")
 }
 
+func TestFeedStatusShowsIndependentLifecycleFlags(t *testing.T) {
+	status := feedStatus(FeedRuntime{Config: &feed.Config{ID: "one"}, Paused: true, Archived: true, Unpublished: true, Retired: true}, nil)
+	assert.True(t, status.Paused)
+	assert.True(t, status.Archived)
+	assert.True(t, status.Unpublished)
+	assert.True(t, status.Retired)
+	feed := libraryFeed(FeedRuntime{Config: &feed.Config{ID: "one"}, Paused: true, Unpublished: true}, nil)
+	assert.True(t, feed.Paused)
+	assert.False(t, feed.Archived)
+	assert.True(t, feed.Unpublished)
+	assert.False(t, feed.Retired)
+}
+
 func TestLibraryArtworkVersionFollowsCoverArt(t *testing.T) {
 	a := libraryFeed(FeedRuntime{Config: &feed.Config{ID: "x", Custom: feed.Custom{CoverArt: "https://img.example/a.jpg"}}}, nil)
 	b := libraryFeed(FeedRuntime{Config: &feed.Config{ID: "x", Custom: feed.Custom{CoverArt: "https://img.example/b.jpg"}}}, nil)
