@@ -30,3 +30,7 @@ Let an administrator protect episodes and unpublish them safely, as decided in `
 ## Limits
 
 The API returns the full inventory; paging limits browser rendering only. This ticket adds protection and publication choices, not permanent deletion or bulk actions. Cleanup dry runs and typed confirmations remain P6-4 and P6-7.
+
+## Follow-up for P8-1 EP-02
+
+Cleanup now preserves a cleaned episode's title, description, discovery metadata and stable ID/GUID instead of clearing title and description, so the ledger keeps the episode's identity and single-episode recovery can restore it. The episode history stays keyed by the stable ID, and `docs/release/traceability.md` is updated by the release session after merge.
