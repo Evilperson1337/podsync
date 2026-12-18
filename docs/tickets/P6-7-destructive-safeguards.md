@@ -60,3 +60,8 @@ Per action: `TestStorageCleanupRunsOnlyThroughItsPlanAndTheTypedFeedID` and `Tes
 - Restore rechecks the encrypted backup's checksum against the rehearsal in the confirmed plan after decrypting it. A backup replaced after the plan was shown is refused before the database swap.
 - Plain-confirmation tokens are checked just before the change, not under the Engine Room's own lock, so a change landing between check and change is not ruled out.
 - The browser pass covered the Recovery Vault and the restore flow. The Media Archive typed cleanup was checked with Node tests and curl, not in the browser, because the scratch feed had no downloaded episodes.
+
+## Follow-up for P8-1 STORE-01 and RET-02
+
+- Storage cleanup's sealed dry-run plan now includes `findings` and `finding_counts` from the shared archive classification, so a change in findings, shared/staged objects, protection, candidates or bytes makes the previously viewed plan stale (`409`). Cleanup never deletes shared or staged objects; protected media stays retained and missing media is reported as a finding.
+- Permanent deletion uses the same classification: shared, protected, staged and unknown objects under the feed's namespace are blockers, alongside active jobs and Recovery Vault operations. A blocker appearing after the plan makes its token stale (`409`), and a fresh blocked plan is refused without creating a backup or changing files, records or the `feed_deleted` audit event.

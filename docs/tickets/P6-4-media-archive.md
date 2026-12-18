@@ -32,3 +32,11 @@ Keep media storage inspectable and movable without loss, as decided in `0017`.
 ## Limits
 
 Large scans read every object and may incur S3 transfer costs. Migration is offline and requires external writers to remain stopped. It is local-to-S3 only, requires `serve = "podsync"`, and retains all source files. Manual cleanup execution is owned by P6-7 rather than this ticket.
+
+## Follow-up for P8-1 STORE-01
+
+- Added one object/reference classification model in `pkg/archive` (`Finding`, `FindingKind`, `Reference`, `Index`, `IsStaged`). Feed and episode records build the reference index; the same model serves archive reports, cleanup plans and permanent-deletion checks. Findings are never persisted episode lifecycle statuses and do not change any episode `Status`.
+- Findings classify missing expected media, shared objects (more than one reference or ambiguous ownership across feed namespaces), protected objects (protected or unpublished episodes), staged objects (local `<name>.tmp-*`, S3 `<key>.tmp-<nanoseconds>` temporary upload keys, and `.part` staging names), and unknown unclassified objects.
+- `GET /api/v1/media-archive` now includes `findings` and `finding_counts` beside the unchanged checksum `objects`, and a scan uses `Manager.ArchiveReport` to publish both together. Existing checksum inventory shape remains compatible.
+- Cleanup preview adds `findings` and `finding_counts`; the sealed plan covers them, so a change in findings, candidates, protection or staged/shared objects makes an earlier dry run stale (`409`). Manual cleanup recomputes findings and candidates under the feed lock. Shared or staged candidates are never candidates for deletion, protected and unpublished media stay retained, and missing media is reported as a finding without changing lifecycle state. Scheduled retention uses the same shared/shared-staged filtering.
+- Media Archive shows findings in a separate section from the object inventory and shows cleanup findings beside candidates. Unit tests cover the classifier, stale cleanup refusal after protection and staged-object changes, shared-object skipping, missing media, and unchanged episode statuses; Node tests cover the separate findings rendering.

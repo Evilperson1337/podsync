@@ -79,3 +79,10 @@ The plan was checked at 390 and 1440 px with no horizontal overflow, and the con
 - A signatures root outside storage is not cleaned.
 - Badger episode records are deleted in one transaction, so a very large feed could exceed the transaction limit. A retry does not help in that case.
 - The binary check had no episode records, and the backup-first path, Audiobookshelf link removal and S3 storage were not run against real services. The unit tests cover the backup-first path and use a local store.
+
+## Follow-up for P8-1 RET-02
+
+- The deletion plan now lists `findings` from the shared `pkg/archive` classification model and `blockers` with a kind, message and actionable object name or episode ID. Blockers cover `active_update` (scheduler still running an update), `active_operation` (any queued or running operation for the feed), `recovery_operation` (a Recovery Vault backup, rehearsal or restore), `protected` (protected or unpublished episode media), and `shared`, `staged` or `unknown` objects under the feed's storage namespace.
+- `DeleteFeed` recomputes the plan and blockers under the retirement lock. A blocker that appears after the dry run changes the sealed plan, so the old token is refused as stale (`409`) with no deletion. A fresh plan that still has blockers is refused as a typed `409` with the blockers listed; no backup is created, the feed is not marked deleting, and no files or records change. Blockers are checked again after the backup and before the store commit. `DeleteFeedData` also refuses blocking findings before any change as defense in depth.
+- Typed confirmation and the `feed_deleted` audit event remain unchanged; `feed_deleted` is written only on an actual completed deletion. Sunset Desk shows the server's blockers, disables the delete confirmation while blocked, and shows a `409` refusal in the server's words.
+- Tests cover every blocker kind, stale plan refusal when a blocker appears, no neighbour changes, no backup or audit event on blocked deletion, and the shared classification contract. Existing fixtures with signature files use the classified feed-signature objects; unclassified files now block deletion.
