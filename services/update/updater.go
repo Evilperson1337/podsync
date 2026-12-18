@@ -1131,12 +1131,11 @@ func (u *Manager) saveAudiobookshelfLink(feedID string, episode *model.Episode, 
 	})
 }
 
-// markEpisodeCleaned records that an episode's media is gone, matching what cleanup does.
+// markEpisodeCleaned records that an episode's media is gone, matching what cleanup does. It keeps
+// the episode's discovery metadata, stable ID and GUID so the record can still be restored later.
 func (u *Manager) markEpisodeCleaned(feedID, episodeID string) error {
 	return u.db.UpdateEpisode(feedID, episodeID, func(episode *model.Episode) error {
 		episode.Status = model.EpisodeCleaned
-		episode.Title = ""
-		episode.Description = ""
 		episode.AudiobookshelfLink = nil
 		return nil
 	})

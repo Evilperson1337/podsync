@@ -322,7 +322,11 @@ func TestManagerUpdateCleanupRemovesOldFilesAndKeepsDatabaseState(t *testing.T) 
 		buildFeed: func(_ context.Context, _ *feed.Config) (*model.Feed, error) {
 			run++
 			episodes := []*model.Episode{
-				{ID: "ep-1", Title: "Episode One", Description: "One", VideoURL: "https://example.com/1", PubDate: time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC), Status: model.EpisodeNew},
+				{
+					ID: "ep-1", Title: "Episode One", Subtitle: "Episode One Subtitle", Description: "One", Summary: "Summary One",
+					Link: "https://example.com/episodes/1", Author: "Author One", Keywords: "one,two", Thumbnail: "https://example.com/thumb.jpg",
+					VideoURL: "https://example.com/1", PubDate: time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC), Status: model.EpisodeNew,
+				},
 				{ID: "ep-2", Title: "Episode Two", Description: "Two", VideoURL: "https://example.com/2", PubDate: time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC), Status: model.EpisodeNew},
 			}
 			if run > 1 {
@@ -341,8 +345,16 @@ func TestManagerUpdateCleanupRemovesOldFilesAndKeepsDatabaseState(t *testing.T) 
 	episode, err := database.GetEpisode(ctx, feedConfig.ID, "ep-1")
 	require.NoError(t, err)
 	assert.Equal(t, model.EpisodeCleaned, episode.Status)
-	assert.Empty(t, episode.Title)
-	assert.Empty(t, episode.Description)
+	assert.Equal(t, "ep-1", episode.ID, "the stable ID is kept for recovery")
+	assert.Equal(t, "Episode One", episode.Title)
+	assert.Equal(t, "Episode One Subtitle", episode.Subtitle)
+	assert.Equal(t, "One", episode.Description)
+	assert.Equal(t, "Summary One", episode.Summary)
+	assert.Equal(t, "https://example.com/episodes/1", episode.Link)
+	assert.Equal(t, "Author One", episode.Author)
+	assert.Equal(t, "one,two", episode.Keywords)
+	assert.Equal(t, "https://example.com/thumb.jpg", episode.Thumbnail)
+	assert.Equal(t, "https://example.com/1", episode.VideoURL)
 
 	assertFileContents(t, filepath.Join(storage.RootDir(), "sample", "ep-2.mp3"), "audio-two")
 	assertFileContents(t, filepath.Join(storage.RootDir(), "sample", "ep-3.mp3"), "audio-three")
