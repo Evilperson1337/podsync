@@ -1,6 +1,6 @@
 # Rollback instructions
 
-How to return the release candidate at `7ebee442824f99229100e3d6b1351adaf707b0eb` to the previous
+How to return the release candidate at `247bb55e4343e1ff67a6c6caa82636be5115919e` to the previous
 release, and what cannot be rolled back. The release ships schema 24 of the management store and
 the new admin interface at `/app/`. Read the whole section for the part you are rolling back;
 some steps depend on backups taken before the upgrade.

@@ -8,7 +8,9 @@ accessibility 10, responsive 10, backend compatibility 10, rendering 5; total 10
 Scores are recorded as measured. No weight or criterion was adjusted, and no product behaviour was
 changed in this ticket to raise a score. All 23 routes score at least 90; the lowest is 92.0 for
 `/app/ledger` and `/app/signals`. Findings behind the deductions are listed below and in each
-workspace section.
+workspace section. A follow-up after P8-4 fixed findings 1 and 2 and regenerated the screenshots
+and `measurements.json`; the scores below remain the P8-4 record at `6cf3fad` and were not
+re-judged. See [Follow-up fix](#follow-up-fix).
 
 ## Method
 
@@ -77,7 +79,9 @@ Prior reported evidence, not all rerun in this ticket:
 
 Every route has a 1440 px and a 390 px screenshot in `docs/release/design-score/`, captured from
 the built app and deterministic fixture, plus `measurements.json` with layout, tokens, axe, error,
-deep-link reload and link-colour records. The script is `scripts/capture-design-score.mjs`; rerun
+deep-link reload and link-colour records. The files in the directory were last regenerated after
+the follow-up fix at `247bb55e4343e1ff67a6c6caa82636be5115919e`; the scores below are the original
+P8-4 record at `6cf3fad`. The script is `scripts/capture-design-score.mjs`; rerun
 it with `node scripts/capture-design-score.mjs` after `npm ci` and `npx playwright install chromium`
 (or set `PODSYNC_E2E_BROWSER_PATH` to a local Chromium browser as in `docs/release/browser-suite.md`).
 
@@ -109,24 +113,44 @@ it with `node scripts/capture-design-score.mjs` after `npm ci` and `npx playwrig
 
 ## Findings recorded by this score
 
-These are recorded as measured and were not changed in P8-4, so the scores reflect the current
-product:
+These are recorded as measured in P8-4 and were not changed in that ticket, so the scores reflect
+the product at `6cf3fad`. Findings 1 and 2 were fixed afterwards; see
+[Follow-up fix](#follow-up-fix).
 
-1. **`/app/ledger` chooser leaves its loading skeleton visible.** Both widths show a stuck
-   `ps-skeleton` below the feed chooser (`visibleSkeletons: 1` in `measurements.json`). The chooser
-   links also render in the browser default blue `rgb(158, 158, 255)`. Cause in
-   `services/webui/ledger.js`: the no-feed branch replaces `host` with the chooser but never clears
-   the initial `loading` state rendered into `content`. Recorded in the Ledger score; follow-up is
-   left out of this scoring ticket.
+1. **`/app/ledger` chooser left its loading skeleton visible.** Both widths showed a stuck
+   `ps-skeleton` below the feed chooser (`visibleSkeletons: 1` in the P8-4 `measurements.json`).
+   The chooser links also rendered in the browser default blue `rgb(158, 158, 255)`. Cause in
+   `services/webui/ledger.js`: the no-feed branch replaced `host` with the chooser but never
+   cleared the initial `loading` state rendered into `content`. **Fixed in the follow-up.**
 2. **Off-palette links on Publishing Studio views.** `/app/publishing` feed links and the
-   `/app/publishing/news%2Edaily` `All 5 episodes` link render in default browser link blue
-   `rgb(158, 158, 255)` instead of the copper palette (measured in both widths). Recorded under
-   Visual and Consistency.
+   `/app/publishing/news%2Edaily` `All 5 episodes` link rendered in default browser link blue
+   `rgb(158, 158, 255)` instead of the copper palette (measured in both widths). **Fixed in the
+   follow-up.**
 3. **Plainer visual treatment in later administrative workspaces.** Signal Desk, Sunset Desk,
    Media Archive, Engine Room, Recovery Vault, Ledger and Publication Inspector preserve the shell,
    tokens and workflows but use simpler native lists/forms than the rich approved references.
    Deductions are recorded per criterion; documented scope limits in the owning tickets are noted
    separately and not counted as bugs.
+
+## Follow-up fix
+
+Commit `247bb55e4343e1ff67a6c6caa82636be5115919e` fixed findings 1 and 2:
+
+- `services/webui/ledger.js` clears `content` before drawing the feed chooser, so the initial
+  loading state is removed.
+- `services/webui/app.css` gives anchors the copper accent (`a { color: var(--accent); }`) as the
+  base link colour, so Ledger, Publishing Studio and any future workspace without a more specific
+  link rule stay in the palette.
+- `e2e/workspaces.spec.mjs` asserts at every route and width that no visible `ps-skeleton` remains
+  after the workspace is ready and that every visible link uses a palette colour.
+  `services/webui/ledger_test.js` asserts the chooser clears the loading skeleton.
+
+The design-score capture was rerun at the fixed revision with `node scripts/capture-design-score.mjs`
+and regenerated the screenshots and `measurements.json`. The fresh measurements record
+`visibleSkeletons: 0` and an empty `offPalette` list for all 23 routes at both 1440 and 390 px, 0
+axe violations, no page, console or CSP errors, and a matching deep-link reload path on every
+route. The P8-4 scores above are unchanged; the deductions for findings 1 and 2 are no longer
+present in the product.
 
 ## Score summary
 

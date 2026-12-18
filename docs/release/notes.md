@@ -1,6 +1,6 @@
 # Release notes: admin UI redesign
 
-**Candidate revision:** `7ebee442824f99229100e3d6b1351adaf707b0eb` (branch `admin-ui`, 279 commits
+**Candidate revision:** `247bb55e4343e1ff67a6c6caa82636be5115919e` (branch `admin-ui`, 282 commits
 after tag `v3.0.1`). The release-package documentation follows in docs-only commits.
 **Approval status:** pending written owner approval; see `docs/release/approval.md`.
 **Version and tag:** to be assigned by the repo owner when the tag is cut. No tag or GitHub
@@ -34,7 +34,9 @@ Phases 1 through 7 of the admin UI redesign, gated by phase 8:
   Library, Podcast details, Episode details, Add feed, Feed configuration, First-run setup,
   Publishing Studio, Metadata Review, Episode Ledger, Media Archive, Publication Inspector,
   Signal Desk, Sunset Desk, Engine Room, Recovery Vault, Account and Shared states. It sits
-  beside the legacy editor at `/`.
+  beside the legacy editor at `/`. The P8-4 UI follow-up cleared the Ledger chooser's stuck
+  loading skeleton and gave links the copper accent palette across the interface, including
+  Publishing Studio.
 - **Editorial, audio and decision trace.** Per-field metadata review with overrides, append-only
   override history, persistent signature jobs, waveform capture and cutting room tools,
   SponsorBlock and signature planning, and a per-episode Decision Trace with redacted historical
@@ -66,19 +68,20 @@ and fixtures in the linked documents.
 | Gate | Result | Evidence |
 |---|---|---|
 | Acceptance scenarios (P8-1) | 29 passed, 0 failed, 0 deferred; no critical scenario deferred | `docs/release/traceability.md` |
-| Browser suite (P8-2) | 222 Playwright tests passed, including all 23 routes at 390/768/1024/1440 px with no horizontal scroll and no duplicate header | `docs/release/browser-suite.md` |
+| Browser suite (P8-2) | 222 Playwright tests passed, including all 23 routes at 390/768/1024/1440 px with no horizontal scroll, no duplicate header, no visible loading skeleton after load and palette link colours | `docs/release/browser-suite.md` |
 | Accessibility (P8-3) | 0 axe-core WCAG 2.2 AA violations across 23 routes × 4 widths and 16 shared states × 2 widths; manual keyboard, accessibility-tree, contrast, reduced-motion, reflow and dialog records complete | `docs/release/accessibility.md` |
-| Design score (P8-4) | 23 routes scored against the fixed rubric; all at least 90, lowest 92.0 (`/app/ledger`, `/app/signals`); recorded as measured | `docs/release/design-score.md` |
+| Design score (P8-4) | 23 routes scored against the fixed rubric; all at least 90, lowest 92.0 (`/app/ledger`, `/app/signals`); recorded as measured. The later UI follow-up fixed the recorded Ledger skeleton and off-palette links; fresh capture has 0 visible skeletons and 0 off-palette links | `docs/release/design-score.md`, `docs/release/design-score/measurements.json` |
 | Independent security review (P8-5) | 9 findings (2 High, 3 Medium, 4 Low) fixed and independently re-tested; 1 regression found during re-test (`web_ui` 404) fixed and re-tested; ticket closed | `docs/release/security-review.md` |
 | Migration and recovery rehearsal (P8-6) | Rerun at the candidate: 61 checks passed, migrating schema 14 to 24, performing and recording the rollback, isolated backup restore, and local-to-S3 migration | `docs/release/rehearsal.md`, `docs/release/rehearsal-2026-12-18.log` |
-| Go tests | `go test ./...` passed; `go test -race` passed on `services/web`, `pkg/fs`, `services/admin`, `cmd/podsync`, `pkg/mgmtstore`, `pkg/recovery`, `internal/logbuf`, `pkg/feed` | P8-7 gate run |
-| UI unit tests | 527 `services/webui` tests and 7 `services/admin/ui` tests passed | P8-7 gate run |
-| Formatting and lint | `gofmt -l .` clean; `golangci-lint run` 0 issues | P8-7 gate run |
+| Go tests | `go test ./...` passed; `go test -race` passed on `services/web`, `pkg/fs`, `services/admin`, `cmd/podsync`, `pkg/mgmtstore`, `pkg/recovery`, `internal/logbuf`, `pkg/feed` | Candidate gate run |
+| UI unit tests | 528 `services/webui` tests and 7 `services/admin/ui` tests passed | Candidate gate run |
+| Formatting and lint | `gofmt -l .` clean; `golangci-lint run` 0 issues | Candidate gate run |
 
 Caveats recorded in the limitations list: Windows runtime behavior for path confinement was
-cross-compiled only, no real screen reader was run, the design score sheet was recorded before
-the P8-5 fixes, and the traceability table's recorded state predates the P8-5 fixes. The mapped
-tests were rerun by the P8-7 gates.
+cross-compiled only, no real screen reader was run, the design score sheet was recorded at
+`6cf3fad` and its scores were not re-judged after the later UI fix (the screenshots and
+measurements were regenerated at the candidate), and the traceability table's recorded state
+predates the P8-5 fixes. The mapped tests were rerun by the candidate gates.
 
 ## Upgrade notes
 

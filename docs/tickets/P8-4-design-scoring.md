@@ -41,6 +41,10 @@ Done. Status: closed.
   design references. Deductions are recorded per criterion, and documented intentional differences
   from P4-6/P5/P6/P7 tickets were considered rather than counted as defects.
 - **Scores were not adjusted to pass:** no product behaviour was changed in P8-4 to raise a score.
+- **Follow-up (2026-12-18):** commit `247bb55e4343e1ff67a6c6caa82636be5115919e` fixed the Ledger
+  stuck skeleton and default-blue chooser links and the Publishing Studio off-palette links. The
+  design-score capture was rerun at that revision, with 0 visible skeletons and 0 off-palette links
+  on all 23 routes at both widths; the P8-4 scores above remain the original record.
 
 ## Verification
 
@@ -67,5 +71,5 @@ Recorded 2026-12-17 on branch `p8-4-design-scoring` based on `admin-ui` at `6cf3
   first-run form keeps the P4-6f manual browser evidence. Listener variants remain the phase 6
   listener-server open item.
 - No provider, S3, notification receiver or developer data was contacted or read.
-- The Ledger skeleton/off-palette link findings and the Publishing link-colour findings remain as
-  recorded follow-ups; they did not lower either route below 90.
+- The Ledger skeleton/off-palette link findings and the Publishing link-colour findings were fixed
+  in the follow-up; the P8-4 scores were not re-judged and they did not lower any route below 90.

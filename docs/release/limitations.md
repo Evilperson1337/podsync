@@ -1,7 +1,7 @@
 # Remaining limitations
 
 This is the complete list of known limits and gaps for the release candidate at revision
-`7ebee442824f99229100e3d6b1351adaf707b0eb`. It draws on every phase 8 gate record and on the
+`247bb55e4343e1ff67a6c6caa82636be5115919e`. It draws on every phase 8 gate record and on the
 `Limits`, `Not built` and residual-observation sections of the implementation tickets. Each item
 links to its source. A gate result is a statement about what was verified, not a product defect;
 both are listed because a maintainer approving the release needs to know what was and was not
@@ -32,9 +32,10 @@ exercised.
 - **The traceability table records 29 passed, 0 failed, 0 deferred at `53a6f84`.** The security
   fixes and the `web_ui` fix landed afterwards. The mapped tests are rerun by the P8-7 gates, but
   the table itself was not re-recorded at the candidate. (`docs/release/traceability.md`.)
-- **The design score was recorded at `6cf3fad`, before the P8-5 fixes.** The later changes were
-  server-side, and the P8-2/P8-3 suites are rerun at the candidate, but the screenshots and score
-  sheet were not regenerated. (`docs/release/design-score.md`, gate results.)
+- **The design score was recorded at `6cf3fad`, before the P8-5 fixes and the P8-4 UI follow-up.**
+  The screenshots and `measurements.json` were regenerated after the follow-up fix at the
+  candidate (0 visible skeletons, 0 off-palette links), but the scores in `design-score.md` were
+  not re-judged. (`docs/release/design-score.md`.)
 - **The rehearsal was rerun at the candidate** on 2026-12-18: 61 checks passed, migrating schema
   14 to 24 and rolling back. (`docs/release/rehearsal.md`, release-candidate rerun.)
 
@@ -62,11 +63,11 @@ exercised.
 - **The legacy hook editor still shows a free-text command field.** Its `name` is a select from the
   allow-list, and the server refuses anything typed into the command field.
   (`docs/tickets/P6-6-engine-room.md`.)
-- **Recorded design findings were not fixed in the scoring ticket.** The `/app/ledger` chooser
-  leaves a loading skeleton visible and renders links in browser-default blue; Publishing Studio
-  links are off-palette; Signal Desk, Sunset Desk, Media Archive, Engine Room, Recovery Vault,
-  Ledger and Publication Inspector use plainer native lists and forms than the rich references.
-  All routes still scored at least 90. (`docs/release/design-score.md`.)
+- **Recorded design findings.** The `/app/ledger` loading skeleton and default-blue chooser links
+  and the Publishing Studio off-palette links recorded in P8-4 were fixed in the follow-up. Signal
+  Desk, Sunset Desk, Media Archive, Engine Room, Recovery Vault, Ledger and Publication Inspector
+  still use plainer native lists and forms than the rich references. All routes still scored at
+  least 90. (`docs/release/design-score.md`.)
 - **The scores are a rubric judgment, not an automated visual oracle.** There is no pixel-diff or
   visual-regression test. Screenshots are viewport captures at 1440×900 and 390×844, not full
   page. (`docs/release/design-score.md`, limitations.)

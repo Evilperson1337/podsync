@@ -63,13 +63,14 @@ current schema.
 
 ## Release-candidate rerun (P8-7)
 
-The rehearsal was rerun at the release candidate after migrations 0022 to 0024 and the P8-5
-fixes landed, so the end-to-end record matches the schema the release ships.
+The rehearsal was rerun at the release candidate after migrations 0022 to 0024, the P8-5
+fixes and the P8-4 UI follow-up landed, so the end-to-end record matches the schema the release
+ships.
 
 | Field | Value |
 |---|---|
 | Date | 2026-12-18 (UTC) |
-| Revision | `7ebee442824f99229100e3d6b1351adaf707b0eb` |
+| Revision | `247bb55e4343e1ff67a6c6caa82636be5115919e` |
 | Base revision for the store migration | `31fd03a88939a7ccd8097c65b6ffa4a2e9b366d0` (schema 14) |
 | Current schema | 24 |
 | Result | All 61 checks passed |
@@ -87,8 +88,8 @@ identical dump, reopened it with the base binary, and migrated it again to schem
 rows. The backup rehearsal and isolated restore checked schema 24 and all four media objects, and
 the storage migration copied and verified all four objects before switching the configuration. The
 rollback record is in the log: `migrated v14 -> v24, restored
-management.sqlite.pre-v0015.20261218T135846.135996634Z.bak, store back at v14 with an identical
-dump; the migrated files were kept in /tmp/podsync-rehearsal.3wsl3M/upgrade/db/rolled-back`.
+management.sqlite.pre-v0015.20261218T142448.851916905Z.bak, store back at v14 with an identical
+dump; the migrated files were kept in /tmp/podsync-rehearsal.cukvdU/upgrade/db/rolled-back`.
 
 ## Limits
 

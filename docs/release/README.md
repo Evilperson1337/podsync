@@ -1,7 +1,7 @@
 # Phase 8 release package
 
 Everything a maintainer needs to approve, deploy and roll back the admin UI redesign release.
-The candidate revision is `7ebee442824f99229100e3d6b1351adaf707b0eb` (`admin-ui`). Written owner
+The candidate revision is `247bb55e4343e1ff67a6c6caa82636be5115919e` (`admin-ui`). Written owner
 approval is pending in [`approval.md`](approval.md); nothing releases until it is approved.
 
 ## Documents
@@ -36,7 +36,7 @@ manual deployment as well.
 | P8-1 | Traceability of 29 acceptance scenarios | closed (29 passed, 0 failed, 0 deferred) |
 | P8-2 | Playwright browser suite | closed (222 tests passed at the candidate) |
 | P8-3 | Accessibility (axe-core and manual checks) | closed (0 violations) |
-| P8-4 | Design scoring | closed (all 23 routes ≥ 90) |
+| P8-4 | Design scoring | closed (all 23 routes ≥ 90; follow-up fixed the Ledger skeleton and link-colour findings) |
 | P8-5 | Independent security review | closed (9 findings and 1 regression resolved) |
 | P8-6 | Migration and recovery rehearsal | closed (61 checks, rerun at the candidate) |
 | P8-7 | Release package and written approval | open, package complete, awaiting owner signature |

@@ -77,6 +77,10 @@ then checks layout:
 - **No duplicated header:** exactly one visible shell `header.ps-top`, exactly one visible `h1`,
   at most one visible direct page header (`main .ps-page > header`), and at most two visible
   `<header>` elements in total.
+- **No stale loading skeleton:** no visible `ps-skeleton` remains once the workspace is ready.
+- **Palette link colours:** every visible `a` uses one of the design-system colours, not the
+  browser default blue. Both checks were added with the P8-4 follow-up and pass on every route and
+  width.
 - No uncaught page errors are recorded during the navigation.
 
 ## Result

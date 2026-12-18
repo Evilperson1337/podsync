@@ -3,7 +3,7 @@
 status: pending
 owner: josh
 date: pending
-revision: 7ebee442824f99229100e3d6b1351adaf707b0eb
+revision: 247bb55e4343e1ff67a6c6caa82636be5115919e
 
 This record is required before anything is released. `scripts/check-release-approval.sh` reads the
 four fields above and fails unless `status` is `approved`, `owner` and `date` are filled, and
@@ -15,7 +15,7 @@ between them. Only release-package files under `docs/` and `scripts/`, plus
 
 ## Candidate
 
-- **Revision:** `7ebee442824f99229100e3d6b1351adaf707b0eb` (`admin-ui`, 279 commits after tag
+- **Revision:** `247bb55e4343e1ff67a6c6caa82636be5115919e` (`admin-ui`, 282 commits after tag
   `v3.0.1`).
 - **Scope:** the admin UI redesign phases 1 to 7 and the phase 8 release gates, as summarized in
   `docs/release/notes.md`. The release-package commits add only release-package files: `docs/`,

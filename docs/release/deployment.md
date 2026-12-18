@@ -1,6 +1,6 @@
 # Deployment instructions
 
-How to deploy the release candidate at `7ebee442824f99229100e3d6b1351adaf707b0eb` and its follow-up
+How to deploy the release candidate at `247bb55e4343e1ff67a6c6caa82636be5115919e` and its follow-up
 release-package commits. This guide is specific to this release: it includes the admin interface
 at `/app/`, management store migrations through schema 24, the Recovery Vault and the hook
 allow-list. For the full option reference see `docs/admin.md`, `docs/s3.md`,
