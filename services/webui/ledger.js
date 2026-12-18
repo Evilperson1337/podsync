@@ -123,7 +123,7 @@ export function mountLedger({ api, states, feeds, params = {}, search = "", repl
     }
     const library = answers[0].body?.feeds ?? [];
     if (!feedId) {
-      host.replaceChildren(h("h2", {}, "Choose a podcast"), h("ul", {}, library.map((feed) => h("li", {}, h("a", { href: href("ledger-feed", { feedId: feed.id }) }, feed.title || feed.id)))));
+      host.replaceChildren(h("h2", {}, "Choose a podcast"), h("ul", { class: "ps-ledger-chooser" }, library.map((feed) => h("li", {}, h("a", { href: href("ledger-feed", { feedId: feed.id }) }, feed.title || feed.id)))));
       return;
     }
     heading.textContent = `Episode Ledger · ${library.find((feed) => feed.id === feedId)?.title || feedId}`;

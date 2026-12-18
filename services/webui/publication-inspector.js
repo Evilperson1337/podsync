@@ -115,7 +115,7 @@ export function mountPublicationInspector({ api, states, feeds, params = {}, kin
     const items = library.body?.feeds ?? [];
     if (!chosen) {
       const links = items.map((feed) => h("li", {}, h("a", { href: href("publication-feed", { feedId: feed.id }) }, feed.title || feed.id)));
-      content.replaceChildren(h("h2", {}, "Choose a publication"), h("ul", {}, links), h("p", {}, h("a", { href: href("publication-opml") }, "Global OPML")));
+      content.replaceChildren(h("h2", {}, "Choose a publication"), h("ul", { class: "ps-publication-chooser" }, links), h("p", {}, h("a", { href: href("publication-opml") }, "Global OPML")));
       return;
     }
     heading.textContent = kind === "opml" ? "Publication Inspector · OPML" : `Publication Inspector · ${items.find((feed) => feed.id === feedId)?.title || feedId}`;

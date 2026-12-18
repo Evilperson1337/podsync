@@ -355,7 +355,7 @@ export function mountLibrary(ctx) {
       { class: "ps-library-card", "data-feed-id": feed.id },
       h(
         "a",
-        { class: "ps-library-cover", href: href("feed", { feedId: feed.id }), "aria-label": feed.title },
+        { class: "ps-library-cover", href: href("feed", { feedId: feed.id }) },
         h("ps-artwork-card", { src: feed.artwork_url ?? "", heading: feed.title, subtitle: feed.author ?? "" }),
       ),
       h("p", { class: "ps-muted" }, facts),
