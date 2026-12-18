@@ -172,8 +172,8 @@ EOF
 # import has run by then), and stops it with SIGTERM.
 start_and_stop() {
 	local i
-	log "\$ $1 --config $2 --no-banner --no-config-watch &   (stopped with SIGTERM once it serves HTTP)"
-	"$1" --config "$2" --no-banner --no-config-watch >"$2.server.log" 2>&1 &
+	log "\$ $1 --config $2 --no-config-watch &   (stopped with SIGTERM once it serves HTTP)"
+	"$1" --config "$2" --no-config-watch >"$2.server.log" 2>&1 &
 	SERVER_PID=$!
 	for i in $(seq 1 120); do
 		if curl -s -o /dev/null "http://127.0.0.1:$3/"; then break; fi
