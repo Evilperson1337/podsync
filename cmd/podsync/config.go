@@ -168,17 +168,6 @@ func loadConfigData(path string, data []byte) (*Config, error) {
 
 func (c *Config) validate() error {
 	var result *multierror.Error
-	mediaRoot := ""
-	if c.Storage.Type == "local" {
-		mediaRoot = c.Storage.Local.DataDir
-	}
-	if err := c.Recovery.Validate(mediaRoot, c.Database.ManagementFile); err != nil {
-		result = multierror.Append(result, configschema.NewFieldError(err, "recovery"))
-	}
-	if err := c.Outbound.Validate(); err != nil {
-		result = multierror.Append(result, configschema.NewFieldError(err, "outbound"))
-	}
-
 	if c.Server.DataDir != "" {
 		log.Warnf(`server.data_dir is deprecated, and will be removed in a future release. Use the following config instead:
 
@@ -190,6 +179,16 @@ func (c *Config) validate() error {
 		if c.Storage.Local.DataDir == "" {
 			c.Storage.Local.DataDir = c.Server.DataDir
 		}
+	}
+	mediaRoot := ""
+	if c.Storage.Type == "local" {
+		mediaRoot = c.Storage.Local.DataDir
+	}
+	if err := c.Recovery.Validate(mediaRoot, c.Database.ManagementFile); err != nil {
+		result = multierror.Append(result, configschema.NewFieldError(err, "recovery"))
+	}
+	if err := c.Outbound.Validate(); err != nil {
+		result = multierror.Append(result, configschema.NewFieldError(err, "outbound"))
 	}
 
 	if c.Server.Path != "" {

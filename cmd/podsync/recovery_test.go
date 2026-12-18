@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,87 @@ import (
 	"github.com/mxpv/podsync/pkg/recovery"
 	"github.com/mxpv/podsync/pkg/signal"
 )
+
+func TestRecoveryValidationUsesEffectiveLocalMediaRoot(t *testing.T) {
+	dir := t.TempDir()
+	media := filepath.Join(dir, "media")
+	identity, err := age.GenerateX25519Identity()
+	require.NoError(t, err)
+	recipient := identity.Recipient().String()
+	key := filepath.Join(dir, "keys", "identity.txt")
+	require.NoError(t, os.MkdirAll(filepath.Dir(key), 0o700))
+	require.NoError(t, os.WriteFile(key, []byte(identity.String()+"\n"), 0o600))
+	configPath := filepath.Join(dir, "config.toml")
+
+	legacy := func(vault, identityFile string) string {
+		return fmt.Sprintf(`
+[server]
+data_dir = %q
+
+[recovery]
+directory = %q
+recipient = %q
+identity_file = %q
+
+[feeds]
+  [feeds.show]
+  url = "https://example.com/show"
+`, filepath.ToSlash(media), filepath.ToSlash(vault), recipient, filepath.ToSlash(identityFile))
+	}
+
+	_, err = loadConfigData(configPath, []byte(legacy(filepath.Join(media, "vault"), filepath.Join(media, "keys", "recovery.txt"))))
+	require.Error(t, err, "legacy server.data_dir must be the media root for recovery checks")
+	assert.Contains(t, err.Error(), "outside media storage")
+
+	_, err = loadConfigData(configPath, []byte(legacy(filepath.Join(dir, "vault"), filepath.Join(media, "recovery.txt"))))
+	require.Error(t, err, "identity inside legacy media storage must be refused")
+	assert.Contains(t, err.Error(), "outside media storage")
+
+	cfg, err := loadConfigData(configPath, []byte(legacy(filepath.Join(dir, "vault"), key)))
+	require.NoError(t, err)
+	assert.Equal(t, media, cfg.Storage.Local.DataDir, "the deprecated setting becomes the local media root")
+
+	explicit := fmt.Sprintf(`
+[storage]
+type = "local"
+[storage.local]
+data_dir = %q
+
+[recovery]
+directory = %q
+recipient = %q
+
+[feeds]
+  [feeds.show]
+  url = "https://example.com/show"
+`, filepath.ToSlash(media), filepath.ToSlash(filepath.Join(media, "vault")), recipient)
+	_, err = loadConfigData(configPath, []byte(explicit))
+	require.Error(t, err, "explicit local storage keeps rejecting a vault inside media")
+	assert.Contains(t, err.Error(), "outside media storage")
+
+	s3 := fmt.Sprintf(`
+[server]
+hostname = "https://pod.example.com"
+data_dir = %q
+
+[storage]
+type = "s3"
+[storage.s3]
+endpoint_url = "https://s3.example.com"
+region = "us-east-1"
+bucket = "podsync"
+
+[recovery]
+directory = %q
+recipient = %q
+
+[feeds]
+  [feeds.show]
+  url = "https://example.com/show"
+`, filepath.ToSlash(media), filepath.ToSlash(filepath.Join(media, "vault")), recipient)
+	_, err = loadConfigData(configPath, []byte(s3))
+	require.NoError(t, err, "S3 storage has no local media root to restrict")
+}
 
 func TestRunRecoveryBacksUpThenRehearses(t *testing.T) {
 	ctx := context.Background()
