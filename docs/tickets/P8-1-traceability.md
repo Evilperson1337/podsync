@@ -2,8 +2,8 @@
 id: P8-1
 title: Map the 29 acceptance scenarios to tests and results
 phase: 8
-status: open
-assignee: unassigned
+status: closed
+assignee: josh
 depends_on: P7-6, P6-7, P5-6, P4-6, P3-6, P2-5
 source: docs/wayfinder/PLAN.md, Phase 8, work package 8.1
 ---
@@ -20,7 +20,7 @@ Account for every scenario in the handoff's acceptance test specification, as de
 
 ## Result
 
-`docs/release/traceability.md` maps all 29 scenarios to tests, fixtures and results. Of the 29, 19 passed, 8 failed, and 2 are deferred. The two deferred scenarios, `UI-01` (four-width browser checks, owned by P8-2) and `A11Y-01` (axe-core and manual accessibility checks, owned by P8-3), are non-critical and await the repo owner's approval. No critical scenario is deferred.
+`docs/release/traceability.md` maps all 29 scenarios to tests, fixtures and results. Of the 29, 19 passed, 8 failed, and 2 are deferred. The two deferred scenarios, `UI-01` (four-width browser checks, owned by P8-2) and `A11Y-01` (axe-core and manual accessibility checks, owned by P8-3), are non-critical and were approved by the repo owner (`josh`) on 2026-12-17. No critical scenario is deferred.
 
 The passed set covers configuration import, aliases and presence, empty and last-retired installs, concurrent config saves, schedule changes with an in-flight run, access control across admin and public routes including S3 expiry, session expiry and drafts, feed creation, episode unpublish, metadata overrides across sync, SponsorBlock outcomes, RSS validation, storage migration with rollback, backup failure handling, webhook retry and incident recovery, operations, disconnected-write reconciliation, and playback across navigation.
 
@@ -32,6 +32,6 @@ Verification: `go test ./...`, both `node --test` suites, the opt-in real S3 tes
 
 ## Limits
 
-- The two deferred scenarios need the repo owner's approval; until then this ticket stays open.
+- The two deferred scenarios were approved by the repo owner (`josh`) on 2026-12-17; both remain owned by P8-2 and P8-3.
 - Failed scenarios are reported honestly rather than deferred because they are missing implementation or critical gates, and P8-1 does not change product behaviour.
 - The opt-in S3 tests were run against a disposable RustFS container and removed afterwards; no real provider calls are used for provider-facing scenarios.

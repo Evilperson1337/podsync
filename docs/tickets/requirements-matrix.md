@@ -133,5 +133,5 @@ Nothing in phases 2 and 3 is left unowned. Every row above names an owner.
 
 | Decision (source) | Tests | Status | Owner ticket |
 |---|---|---|---|
-| The 29 acceptance scenarios are mapped to tests, fixtures, and results (`0019`) | `docs/release/traceability.md` (19 passed, 8 failed, 2 deferred awaiting owner approval) | partial | P8-1 (open) |
+| The 29 acceptance scenarios are mapped to tests, fixtures, and results (`0019`) | `docs/release/traceability.md` (19 passed, 8 failed, 2 deferred approved 2026-12-17) | exists | P8-1 (done) |
 | Migration and recovery paths run end to end on fixtures, with the rollback performed and recorded (`0019`) | `scripts/rehearsal.sh`, `docs/release/rehearsal.md`, `docs/release/rehearsal-2026-12-17.log` | exists (61 checks passed) | P8-6 (done) |
