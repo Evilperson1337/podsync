@@ -31,3 +31,7 @@ Attempts are pruned after 90 days at startup and daily, retaining the exact boun
 ## Limits
 
 Headless runs send due deliveries before exiting. A failed delivery waits for a later headless run or a normal server run after its backoff period. A destination disabled while an HTTP request is already in progress cannot cancel that request. As with any at-least-once delivery, a receiver may get the same event twice after a crash and should deduplicate by event ID.
+
+## Follow-up for P8-1 BACK-02
+
+- `webhook.Worker` takes an optional `restoregate.Gate`. While a restore or rehearsal holds the gate, `RunOnce` prepares nothing, claims no delivery and sends no POST; the background loop skips passes and retention pruning. Queued deliveries stay pending and resume after the gate releases, and a delivery already inside a POST when the gate activates finishes normally. The binary wires the shared gate into both the server worker and headless `RunOnce`.

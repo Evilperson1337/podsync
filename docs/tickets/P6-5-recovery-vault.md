@@ -35,3 +35,9 @@ Make backups restorable and restores safe, as decided in `0017` and `0020`.
 ## Limits
 
 The free-space check works on Linux, macOS, FreeBSD, DragonFly and Windows. On other systems a rehearsal is refused because free space cannot be measured. The admin API reports only rehearsals that passed; failed ones are in the operation's error and the server log. Backups are not scheduled or pruned. The Recovery Vault workspace (`/app/recovery-vault`) was built in P6-7 with the restore flow.
+
+## Follow-up for P8-1 BACK-02
+
+- `Vault.RestoreCutover` adds the post-cutover hook and automatic rollback, with `PreservedDatabase` recording the `.pre-restore-*` files so a failed cutover can move them back. The baseline `Vault.Restore` keeps its existing stopped/store swap contract for callers that need no runtime verification.
+- `Vault.Restore` and `RestoreCutover` still rehearse before touching the live database, and `RestoreCutover` wraps the whole window in the runtime restore gate at the `cmd/podsync` boundary. A rehearsal through the admin API or workspace holds the same gate; the CLI rehearsal opens no database and has no running service to gate.
+- The vault backup file is never modified by rollback. The restored database that was discarded by rollback is kept beside the live database with `.rolled-back-restore-*`; the preserved pre-restore files move back to the live path.
