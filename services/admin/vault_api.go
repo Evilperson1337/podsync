@@ -39,11 +39,14 @@ func (s *Server) registerRecoveryRoutes(mux *routeMux) {
 
 // restoreEffects is what every restore does, beyond replacing the database.
 var restoreEffects = []string{
+	"Scheduled updates, downloads, hooks and webhook deliveries are paused for the whole restore rehearsal and cutover, and resume after it succeeds or rolls back.",
 	"The management database is replaced by the backup's: feeds, settings, users, sessions, the episode ledger and history go back to the time of the backup.",
 	"Changes made after the backup are lost. The replaced database is kept beside it with a .pre-restore suffix.",
 	"Media files and episode records are not changed.",
 	"Feeds are rescheduled from the restored settings. Anyone whose session is not in the backup is signed out, possibly you.",
-	"The admin interface answers 503 while the database is closed. If restored settings cannot reload, it stays in maintenance mode until Podsync restarts.",
+	"After the swap, Podsync validates the restored store, reloads and reconciles feeds and schedules, and verifies the result before declaring success.",
+	"If reload, reconciliation or verification fails, Podsync swaps the previous database back and resumes the previous feeds and schedules. If rollback itself fails, it stays in maintenance mode until Podsync restarts.",
+	"The admin interface answers 503 while the database is closed. If rollback cannot complete, it stays in maintenance mode until Podsync restarts.",
 }
 
 // restorePlan is the dry-run plan of a restore: the backup and the rehearsal that passed for it.
@@ -246,12 +249,16 @@ func (s *Server) runRecoveryOperation(op operation.Operation, run func(context.C
 			log.WithError(err).WithField("operation", op.ID).Error("recovery operation failed")
 			message := "Recovery operation failed. Check the server log."
 			switch {
+			case errors.Is(err, recovery.ErrRestoreRollbackFailed):
+				message = "Restore failed and could not be rolled back. Podsync is in maintenance mode with updates, downloads, hooks and webhook deliveries paused; inspect the management database and restart Podsync."
+			case errors.Is(err, recovery.ErrRestoreRolledBack):
+				message = "Restore failed and was rolled back. Live data, feeds and schedules were preserved; service resumed."
 			case errors.Is(err, recovery.ErrAppliedReloadFailed):
 				message = "Backup restored, but running settings did not reload. Restart Podsync and inspect the restored settings."
 			case errors.Is(err, recovery.ErrRestoreOutcomeUnknown):
 				message = "Restore outcome needs inspection. Podsync is in maintenance mode; inspect the management database before restarting."
 			case op.Kind == "recovery-restore":
-				message = "Restore failed. Check the server log and inspect the management database before trying again."
+				message = "Restore failed before anything was replaced. Live data was preserved; check the server log."
 			}
 			logTransition(op.ID, s.ops.Fail(op.ID, message))
 			return

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mxpv/podsync/pkg/feed"
+	"github.com/mxpv/podsync/pkg/restoregate"
 )
 
 type schedulerTestUpdater struct {
@@ -400,4 +401,49 @@ func TestSchedulerStopFinishesWatchersOfUpdatesThatNeverRan(t *testing.T) {
 	late := newRecordingWatcher()
 	assert.False(t, s.EnqueueWatched(&feed.Config{ID: "c"}, late))
 	assert.Equal(t, []string{"failed: " + ErrStopping.Error()}, late.wait(t), "a stopping scheduler refuses and says why")
+}
+
+func TestRestoreGateHoldsQueuedWorkAndRefusesNewUpdates(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	gate := restoregate.New()
+	updater := &schedulerTestUpdater{entered: make(chan string, 4)}
+	scheduler := NewScheduler(updater, 1, 4)
+	scheduler.SetRestoreGate(gate)
+	require.True(t, scheduler.Enqueue(&feed.Config{ID: "held"}), "queued before the gate activates")
+
+	gate.Enter()
+	scheduler.Start(ctx)
+	t.Cleanup(scheduler.Stop)
+	select {
+	case id := <-updater.entered:
+		t.Fatalf("queued update %q started while the restore gate was held", id)
+	case <-time.After(50 * time.Millisecond):
+	}
+	require.True(t, scheduler.RestorePaused())
+
+	refused := newRecordingWatcher()
+	require.False(t, scheduler.EnqueueWatched(&feed.Config{ID: "new"}, refused))
+	assert.Equal(t, []string{"failed: " + ErrRestorePaused.Error()}, refused.heard())
+	assert.Equal(t, 1, scheduler.QueueDepth(), "only the held update is queued")
+
+	gate.Leave()
+	select {
+	case id := <-updater.entered:
+		assert.Equal(t, "held", id, "queued work resumes after the restore gate releases")
+	case <-time.After(time.Second):
+		t.Fatal("held update did not resume after the gate released")
+	}
+	require.Eventually(t, func() bool { return scheduler.InFlight() == 0 }, time.Second, 5*time.Millisecond)
+	assert.False(t, scheduler.RestorePaused())
+
+	resumed := newRecordingWatcher()
+	require.True(t, scheduler.EnqueueWatched(&feed.Config{ID: "new"}, resumed))
+	select {
+	case id := <-updater.entered:
+		assert.Equal(t, "new", id)
+	case <-time.After(time.Second):
+		t.Fatal("new update did not start after the gate released")
+	}
+	require.Eventually(t, func() bool { return scheduler.InFlight() == 0 }, time.Second, 5*time.Millisecond)
 }

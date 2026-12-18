@@ -25,6 +25,7 @@ import (
 	"github.com/mxpv/podsync/pkg/overlay"
 	"github.com/mxpv/podsync/pkg/override"
 	"github.com/mxpv/podsync/pkg/redact"
+	"github.com/mxpv/podsync/pkg/restoregate"
 	"github.com/mxpv/podsync/pkg/ytdl"
 )
 
@@ -80,6 +81,16 @@ type Manager struct {
 	finishedJobs     FinishedJobStore
 	policies         EpisodePolicies
 	abs              *audiobookshelf.Exporter
+	restoreGate      *restoregate.Gate
+}
+
+// SetRestoreGate installs the gate that pauses downloads, updates and hooks during a restore.
+func (u *Manager) SetRestoreGate(gate *restoregate.Gate) {
+	u.restoreGate = gate
+}
+
+func (u *Manager) restorePaused() bool {
+	return u.restoreGate != nil && u.restoreGate.Active()
 }
 
 // FeedSyncSummary reports the outcome of one UpdateWithSummary run for a single feed: how many
@@ -314,6 +325,9 @@ func (u *Manager) Update(ctx context.Context, feedConfig *feed.Config) error {
 // The summary is best-effort: it is populated incrementally as each stage completes, so a summary
 // returned alongside an error may be partially filled in rather than zero-valued.
 func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config) (summary *FeedSyncSummary, runErr error) {
+	if u.restorePaused() {
+		return nil, ErrRestorePaused
+	}
 	if executionIDFromContext(ctx) == "" {
 		ctx, _ = withExecutionID(ctx, feedConfig.ID)
 	}
@@ -800,6 +814,9 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 	// Download pending episodes
 
 	for idx, episode := range downloadList {
+		if u.restorePaused() {
+			return summary, ErrRestorePaused
+		}
 		var (
 			logger      = loggerWithExecution(ctx, log.Fields{"feed_id": feedID, "index": idx, "episode_id": episode.ID})
 			episodeName = feed.EpisodeName(feedConfig, episode)

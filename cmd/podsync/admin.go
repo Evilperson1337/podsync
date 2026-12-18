@@ -12,6 +12,7 @@ import (
 
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/operation"
+	"github.com/mxpv/podsync/pkg/restoregate"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
 )
@@ -21,12 +22,15 @@ type adminRuntime struct {
 	reloader *configReloader
 	schedule *feedSchedule
 	queue    watchedEnqueuer
+	gate     *restoregate.Gate
 	// sessions reports what updates learned about the Rumble session; nil reports nothing.
 	sessions rumbleSessionChecker
 	// hostname is the public base URL feeds are served under. The server section needs a restart
 	// to change, so the value Podsync started with is the one in use.
 	hostname string
 }
+
+func (r adminRuntime) restorePaused() bool { return r.gate != nil && r.gate.Active() }
 
 // watchedEnqueuer queues a feed update that a caller follows; implemented by update.Scheduler.
 type watchedEnqueuer interface {
@@ -47,9 +51,15 @@ var (
 type scheduledUpdates struct {
 	ops   *operation.Registry
 	queue watchedEnqueuer
+	gate  *restoregate.Gate
 }
 
+func (s scheduledUpdates) restorePaused() bool { return s.gate != nil && s.gate.Active() }
+
 func (s scheduledUpdates) Enqueue(cfg *feed.Config) bool {
+	if s.restorePaused() {
+		return false
+	}
 	_, queued, _ := admin.FollowFeedUpdate(s.ops, cfg.ID, operation.OwnerSystem, func(watch update.RunWatcher) (bool, error) {
 		return s.queue.EnqueueWatched(cfg, watch), nil
 	})
@@ -59,6 +69,9 @@ func (s scheduledUpdates) Enqueue(cfg *feed.Config) bool {
 // EnqueueIfLifecycleSequence queues the initial update of a feed only while its retirement
 // generation is unchanged, and follows it as an operation like any scheduled update.
 func (s scheduledUpdates) EnqueueIfLifecycleSequence(cfg *feed.Config, sequence uint64) bool {
+	if s.restorePaused() {
+		return false
+	}
 	_, queued, _ := admin.FollowFeedUpdate(s.ops, cfg.ID, operation.OwnerSystem, func(watch update.RunWatcher) (bool, error) {
 		return s.queue.EnqueueIfLifecycleSequence(cfg, watch, sequence), nil
 	})
@@ -95,6 +108,9 @@ func (r adminRuntime) RumbleSession() admin.RumbleSession {
 // UpdateNow queues an immediate update through the scheduler, which merges duplicate requests
 // and tells watch how the update goes.
 func (r adminRuntime) UpdateNow(feedID string, watch update.RunWatcher) (bool, error) {
+	if r.restorePaused() {
+		return false, admin.ErrRestoreInProgress
+	}
 	cfg := r.reloader.Current()
 	feedConfig, ok := cfg.Feeds[feedID]
 	if !ok {

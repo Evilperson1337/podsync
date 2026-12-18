@@ -178,6 +178,9 @@ func (u *Manager) checkRecoveryToken(ctx context.Context, req SignatureJobReques
 // left alone. The caller holds the feed lock.
 func (u *Manager) recoverEpisodeLocked(ctx context.Context, feedConfig *feed.Config, episodeID string) (result EpisodeSignatureResult, err error) {
 	result = EpisodeSignatureResult{EpisodeID: episodeID, Matches: []SignatureMatch{}}
+	if u.restorePaused() {
+		return result, ErrRestorePaused
+	}
 	defer func() {
 		if err != nil {
 			result.Error = redact.Text(err.Error())

@@ -102,7 +102,7 @@ func TestRunningVaultRestoresUnderTheOpenStoreAndReloads(t *testing.T) {
 		assert.True(t, store.Replacing(), "requests stay in maintenance through the settings reload")
 		reloads = append(reloads, reason)
 		return feedChanges{}, nil
-	}, func(context.Context) error { return nil })
+	}, func(context.Context) error { return nil }, nil, nil)
 	report, err := running.Restore(ctx, backup.ID, expectedBackupSHA256)
 	require.NoError(t, err)
 	assert.Equal(t, backup.ID, report.BackupID)
@@ -115,7 +115,7 @@ func TestRunningVaultRestoresUnderTheOpenStoreAndReloads(t *testing.T) {
 
 	failedReload := recoveryVaultOption(vault, store, func(string) (feedChanges, error) {
 		return feedChanges{}, errors.New("settings invalid")
-	}, func(context.Context) error { return nil })
+	}, func(context.Context) error { return nil }, nil, nil)
 	_, err = failedReload.Restore(ctx, backup.ID, expectedBackupSHA256)
 	require.ErrorIs(t, err, recovery.ErrAppliedReloadFailed)
 	assert.True(t, store.Replacing(), "the API stays in maintenance mode until restart")
@@ -157,7 +157,7 @@ func TestRunningVaultRestoreReconcilesTheSchedulerGate(t *testing.T) {
 	require.True(t, scheduled)
 
 	unchanged := func(string) (feedChanges, error) { return feedChanges{}, nil }
-	running := recoveryVaultOption(vault, store, unchanged, controller.Reconcile)
+	running := recoveryVaultOption(vault, store, unchanged, controller.Reconcile, nil, nil)
 	_, err = running.Restore(ctx, backup.ID, hex.EncodeToString(backupSum[:]))
 	require.NoError(t, err)
 

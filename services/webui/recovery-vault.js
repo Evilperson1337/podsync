@@ -139,7 +139,7 @@ export function mountRecoveryVault({ api, states, operations, search = "", repla
     if (!outcome.ok) return refused(outcome, result, "The restore could not be started.");
     operations.track(outcome.body.operation_id, `Restore ${plan.backup.id}`);
     choose("");
-    const said = "Restore started. It rehearses the backup again, then swaps the database. For a few seconds Podsync answers that it is under maintenance, and you may need to sign in again.";
+    const said = "Restore started. Updates, downloads, hooks and webhook deliveries are paused while it rehearses the backup again, swaps the database, verifies it and reloads feeds and schedules. If verification fails, the previous database is restored automatically; if rollback cannot complete, Podsync stays in maintenance and asks for a restart. For a few seconds Podsync answers that it is under maintenance, and you may need to sign in again.";
     notice.replaceChildren(h("p", {}, said));
     states.announce(said);
   }

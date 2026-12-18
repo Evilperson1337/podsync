@@ -30,6 +30,7 @@ import (
 	"github.com/mxpv/podsync/pkg/operation"
 	"github.com/mxpv/podsync/pkg/override"
 	"github.com/mxpv/podsync/pkg/recovery"
+	"github.com/mxpv/podsync/pkg/restoregate"
 	"github.com/mxpv/podsync/pkg/session"
 	"github.com/mxpv/podsync/pkg/webhook"
 	"github.com/mxpv/podsync/services/admin"
@@ -290,11 +291,16 @@ func main() {
 		log.WithError(err).Fatal("failed to create key providers")
 	}
 
+	// The restore gate pauses scheduled downloads/updates, hooks and webhook deliveries for the
+	// whole restore or rehearsal window. It is shared by every runtime component.
+	restoreGate := restoregate.New()
+
 	log.Debug("creating update manager")
 	manager, err := update.NewUpdater(cfg.Feeds, keys, cfg.Server.Hostname, cfg.Signatures.RootDir, downloader, database, storage)
 	if err != nil {
 		log.WithError(err).Fatal("failed to create updater")
 	}
+	manager.SetRestoreGate(restoreGate)
 	manager.SetRumbleCookiesFile(cfg.Providers.Rumble.CookiesFile)
 	manager.SetOverrides(management)
 	manager.SetReviewStore(management)
@@ -348,7 +354,7 @@ func main() {
 		if err := manager.FlushOPML(ctx); err != nil {
 			log.WithError(err).Error("failed to flush opml publisher")
 		}
-		if err := (webhook.Worker{Store: management, Sender: webhookClient}).RunOnce(ctx); err != nil {
+		if err := (webhook.Worker{Store: management, Sender: webhookClient, Gate: restoreGate}).RunOnce(ctx); err != nil {
 			log.WithError(err).Error("headless webhook delivery failed")
 		}
 		logGlobalSyncSummary(summaries, time.Since(started))
@@ -357,7 +363,7 @@ func main() {
 
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error {
-		(webhook.Worker{Store: management, Sender: webhookClient}).Run(ctx)
+		(webhook.Worker{Store: management, Sender: webhookClient, Gate: restoreGate}).Run(ctx)
 		return ctx.Err()
 	})
 	group.Go(func() error {
@@ -386,6 +392,7 @@ func main() {
 	}()
 
 	scheduler := update.NewScheduler(notifyingUpdater{inner: manager, events: management}, 4, 64)
+	scheduler.SetRestoreGate(restoreGate)
 	for id := range retiredFeeds {
 		scheduler.Retire(id, nil)
 	}
@@ -396,7 +403,7 @@ func main() {
 	// Nothing is queued until the admin interface is listening, below.
 	c := cron.New(cron.WithChain(cron.SkipIfStillRunning(cron.DiscardLogger)))
 	operations := operation.NewRegistry(nil)
-	schedule := newFeedSchedule(c, scheduledUpdates{ops: operations, queue: scheduler}, opts.NoBanner)
+	schedule := newFeedSchedule(c, scheduledUpdates{ops: operations, queue: scheduler, gate: restoreGate}, opts.NoBanner)
 	schedule.SetRetirementReader(management)
 
 	reloader := &configReloader{
@@ -471,14 +478,18 @@ func main() {
 		if vault != nil {
 			deletion.vault = vault
 		}
+		verifyRestore := func(ctx context.Context, _ recovery.Rehearsal) error {
+			return retirement.Verify(ctx)
+		}
 		adminServer, err := admin.New(admin.Options{
 			Archive:        manager,
-			Recovery:       recoveryVaultOption(vault, management, reloader.Reload, retirement.Reconcile),
+			Recovery:       recoveryVaultOption(vault, management, reloader.Reload, retirement.Reconcile, restoreGate, verifyRestore),
 			StoreReplacing: management.Replacing,
+			RestoreActive:  restoreGate.Active,
 			Engine:         engineRoom,
 			WorkContext:    ctx,
 			Config:         cfg.Admin,
-			Runtime:        overrideRuntime{Runtime: adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler, sessions: manager, hostname: cfg.Server.Hostname}, reader: management},
+			Runtime:        overrideRuntime{Runtime: adminRuntime{reloader: reloader, schedule: schedule, queue: scheduler, gate: restoreGate, sessions: manager, hostname: cfg.Server.Hostname}, reader: management},
 			DB:             override.ReadStorage{Storage: database, Overrides: management},
 			Version:        version,
 			ConfigPath:     absPath(opts.ConfigPath),

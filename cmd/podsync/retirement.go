@@ -94,6 +94,50 @@ func (c *retirementController) FeedLifecycles(ctx context.Context) ([]mgmtstore.
 	return c.store.FeedLifecycles(ctx)
 }
 
+// Verify checks that the running configuration, scheduler gate and cron schedule agree with the
+// stored feed lifecycles without changing anything. A restore cutover calls Reconcile first and
+// then Verify; a disagreement means the restored runtime did not reconcile and triggers rollback.
+func (c *retirementController) Verify(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	states, err := c.store.FeedLifecycles(ctx)
+	if err != nil {
+		return err
+	}
+	current := c.reloader.Current()
+	if current == nil {
+		return fmt.Errorf("no running configuration is loaded")
+	}
+	stored := make(map[string]mgmtstore.FeedLifecycle, len(states))
+	for _, state := range states {
+		stored[state.ID] = state
+		_, configured := current.Feeds[state.ID]
+		_, scheduled := c.schedule.Lookup(state.ID)
+		blocked := c.scheduler.Blocked(state.ID)
+		if state.Retired() {
+			if scheduled {
+				return fmt.Errorf("retired feed %q still has a schedule", state.ID)
+			}
+			if configured && !blocked {
+				return fmt.Errorf("retired feed %q is not blocked", state.ID)
+			}
+			continue
+		}
+		if blocked {
+			return fmt.Errorf("active feed %q is blocked", state.ID)
+		}
+		if configured && !scheduled {
+			return fmt.Errorf("active feed %q is not scheduled", state.ID)
+		}
+	}
+	for id := range current.Feeds {
+		if _, ok := stored[id]; !ok {
+			return fmt.Errorf("configured feed %q has no stored lifecycle", id)
+		}
+	}
+	return nil
+}
+
 func (c *retirementController) FeedLifecycle(ctx context.Context, id string) (mgmtstore.FeedLifecycle, error) {
 	return c.store.FeedLifecycle(ctx, id)
 }

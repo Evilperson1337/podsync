@@ -32,6 +32,9 @@ var ErrFeedNotFound = errors.New("feed not found")
 // ErrFeedRetired means a configured feed is kept for subscribers but cannot update.
 var ErrFeedRetired = errors.New("feed is retired")
 
+// ErrRestoreInProgress means a restore gate is active, so updates and downloads are paused.
+var ErrRestoreInProgress = errors.New("a restore is in progress")
+
 // Runtime exposes the running configuration to the admin interface. It reflects reloads.
 type Runtime interface {
 	Feeds() []FeedRuntime

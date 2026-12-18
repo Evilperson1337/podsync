@@ -219,3 +219,23 @@ func TestUpdateNowAndScheduleRace(t *testing.T) {
 	defer updater.mu.Unlock()
 	assert.Equal(t, 1, updater.runs, "one update ran")
 }
+
+type restorePausedRuntime struct {
+	fakeRuntime
+}
+
+func (restorePausedRuntime) UpdateNow(string, update.RunWatcher) (bool, error) {
+	return false, ErrRestoreInProgress
+}
+
+func TestUpdateNowIsRefusedWhileARestoreRuns(t *testing.T) {
+	runtime := restorePausedRuntime{fakeRuntime: fakeRuntime{feeds: []FeedRuntime{{Config: &feed.Config{ID: "show"}}}}}
+	srv := newServerWithOperations(t, runtime, operation.NewRegistry(nil))
+	rec := adminRequest(srv, http.MethodPost, "/api/feeds/show/update")
+	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "restore is in progress")
+	assert.Contains(t, rec.Body.String(), "Nothing was changed")
+	list := adminRequest(srv, http.MethodGet, "/api/v1/operations")
+	require.Equal(t, http.StatusOK, list.Code)
+	assert.JSONEq(t, `{"operations":[]}`, list.Body.String(), "a refused update starts no operation")
+}

@@ -41,7 +41,11 @@ type Options struct {
 	Deletion FeedDeletion
 	// StoreReplacing reports whether a restore has the management store closed. While it does,
 	// every request is answered 503 with the maintenance flag. Nil means never.
-	StoreReplacing       func() bool
+	StoreReplacing func() bool
+	// RestoreActive reports whether a restore or rehearsal holds the runtime restore gate. While
+	// it does, reads and operation polling stay available but state-changing requests are refused
+	// so nothing interleaves with the restore window. Nil means never.
+	RestoreActive        func() bool
 	Engine               EngineRoom // enables the Engine Room routes: downloader versions, pin and rollback
 	Archive              MediaArchive
 	WorkContext          context.Context
@@ -222,19 +226,36 @@ func New(opts Options) (*Server, error) {
 	srv.routes = mux.patterns
 	protected := auth.wrap(requireSameOrigin(authorize(authz.ActionAdminister, mux)))
 	if !srv.sessionsEnabled() {
-		srv.Handler = securityHeaders(apierror.Middleware(srv.closedForRestore(protected)))
+		srv.Handler = securityHeaders(apierror.Middleware(srv.closedForRestore(srv.pausedForRestore(protected))))
 		return srv, nil
 	}
 	srv.static = http.FileServerFS(static)
 	signIn := srv.sessionRoutes()
-	srv.Handler = securityHeaders(apierror.Middleware(srv.closedForRestore(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv.Handler = securityHeaders(apierror.Middleware(srv.closedForRestore(srv.pausedForRestore(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if srv.isPublic(r.URL.Path) {
 			signIn.ServeHTTP(w, r)
 			return
 		}
 		protected.ServeHTTP(w, r)
-	}))))
+	})))))
 	return srv, nil
+}
+
+// pausedForRestore keeps reads and operation polling available while a restore or rehearsal holds
+// the runtime gate, but refuses state-changing requests so none interleaves with the restore.
+func (s *Server) pausedForRestore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.opts.RestoreActive != nil && s.opts.RestoreActive() {
+			switch r.Method {
+			case http.MethodGet, http.MethodHead, http.MethodOptions:
+			default:
+				w.Header().Set("Retry-After", "5")
+				apierror.Write(w, r, apierror.Conflict("A restore is in progress. Changes are paused until it finishes. Nothing was changed.", ""))
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // closedForRestore answers 503 with the maintenance flag while a restore has the management store
@@ -305,6 +326,10 @@ func (s *Server) handleUpdateNow(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, ErrFeedRetired) {
 			apierror.Write(w, r, &apierror.Error{Kind: apierror.KindConflict, Message: "This feed is retired. Restore it before updating."})
+			return
+		}
+		if errors.Is(err, ErrRestoreInProgress) {
+			apierror.Write(w, r, apierror.Conflict("A restore is in progress. Feed updates are paused until it finishes. Nothing was changed.", ""))
 			return
 		}
 		status := http.StatusInternalServerError

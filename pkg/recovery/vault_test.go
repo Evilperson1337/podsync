@@ -663,3 +663,63 @@ func TestConfigValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestRestoreCutoverRollsBackAfterVerificationFailure(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	backup, err := f.vault.Create(ctx)
+	require.NoError(t, err)
+	require.NoError(t, f.store.CreateUser(ctx, "bob", "hash", "administrator"))
+	restoredBefore := f.backupPath(backup)
+	backupBytes, err := os.ReadFile(restoredBefore)
+	require.NoError(t, err)
+
+	verificationErr := errors.New("post-restore verification failed")
+	rollback := func(ctx context.Context, preserved PreservedDatabase, _ error) error {
+		return f.store.Replace(ctx, func(string) error { return preserved.Rollback(ctx) })
+	}
+	_, err = f.vault.RestoreCutover(ctx, backup.ID, backupSHA(t, f, backup.ID), Cutover{
+		Swap:      f.store.Replace,
+		AfterSwap: func(context.Context, Rehearsal) error { return verificationErr },
+		Rollback:  rollback,
+	})
+	require.ErrorIs(t, err, verificationErr)
+	require.ErrorIs(t, err, ErrRestoreRolledBack)
+	assert.Contains(t, err.Error(), "live state was preserved")
+
+	_, err = f.store.UserByName(ctx, "alice")
+	require.NoError(t, err, "the pre-restore database is live again")
+	_, err = f.store.UserByName(ctx, "bob")
+	require.NoError(t, err, "changes made after the backup were preserved by rollback")
+	assert.False(t, f.store.Replacing())
+
+	pre, err := filepath.Glob(f.management + ".pre-restore-*")
+	require.NoError(t, err)
+	assert.Empty(t, pre, "the preserved database moved back to the live path")
+	aside, err := filepath.Glob(f.management + ".rolled-back-restore-*")
+	require.NoError(t, err)
+	assert.Len(t, aside, 1, "the discarded restored database is kept for inspection")
+	after, err := os.ReadFile(restoredBefore)
+	require.NoError(t, err)
+	assert.Equal(t, backupBytes, after, "the vault backup file is untouched")
+}
+
+func TestRestoreCutoverReportsRollbackFailure(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	backup, err := f.vault.Create(ctx)
+	require.NoError(t, err)
+	require.NoError(t, f.store.CreateUser(ctx, "bob", "hash", "administrator"))
+
+	verificationErr := errors.New("post-restore verification failed")
+	rollbackErr := errors.New("rollback disk refused")
+	_, err = f.vault.RestoreCutover(ctx, backup.ID, backupSHA(t, f, backup.ID), Cutover{
+		Swap:      f.store.Replace,
+		AfterSwap: func(context.Context, Rehearsal) error { return verificationErr },
+		Rollback:  func(context.Context, PreservedDatabase, error) error { return rollbackErr },
+	})
+	require.ErrorIs(t, err, verificationErr)
+	require.ErrorIs(t, err, ErrRestoreRollbackFailed)
+	assert.Contains(t, err.Error(), "rollback disk refused")
+	assert.Contains(t, err.Error(), "restart required")
+}

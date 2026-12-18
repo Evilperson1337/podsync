@@ -16,6 +16,7 @@ import (
 	"github.com/mxpv/podsync/pkg/configschema"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/operation"
+	"github.com/mxpv/podsync/pkg/restoregate"
 	"github.com/mxpv/podsync/services/admin"
 	"github.com/mxpv/podsync/services/update"
 )
@@ -267,4 +268,31 @@ func TestScheduledInitialUpdateFromOldLifecycleIsRefused(t *testing.T) {
 	list := ops.List(administrator)
 	require.Len(t, list, 1)
 	assert.Equal(t, operation.Failed, list[0].State, "the refused update must not stay queued")
+}
+
+func TestAdminUpdateAndScheduledUpdatesRefusedWhileRestoreGateIsHeld(t *testing.T) {
+	reloader, _, queue, _ := newTestReloader(t, reloadBaseConfig)
+	queue.enqueued = nil
+	gate := restoregate.New()
+	gate.Enter()
+	runtime := adminRuntime{reloader: reloader, schedule: reloader.schedule, queue: queue, gate: gate}
+	_, err := runtime.UpdateNow("show", &noopWatcher{})
+	require.ErrorIs(t, err, admin.ErrRestoreInProgress)
+	assert.Empty(t, queue.enqueued)
+
+	ops := operation.NewRegistry(nil)
+	scheduled := scheduledUpdates{ops: ops, queue: queue, gate: gate}
+	show := &feed.Config{ID: "show"}
+	assert.False(t, scheduled.Enqueue(show))
+	assert.False(t, scheduled.EnqueueIfLifecycleSequence(show, scheduled.LifecycleSequence(show.ID)))
+	assert.Empty(t, queue.enqueued)
+	administrator := authz.Principal{Role: authz.RoleAdministrator, Authenticated: true}
+	assert.Empty(t, ops.List(administrator), "a paused schedule starts no operation")
+
+	gate.Leave()
+	assert.True(t, scheduled.Enqueue(show))
+	assert.Len(t, queue.enqueued, 1)
+	queued, err := runtime.UpdateNow("show", &noopWatcher{})
+	require.NoError(t, err)
+	assert.True(t, queued)
 }

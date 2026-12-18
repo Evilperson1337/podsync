@@ -150,6 +150,9 @@ func (u *Manager) SetFinishedJobStore(store FinishedJobStore) { u.finishedJobs =
 // episode, bad rule, missing clip, unsupported storage) are returned before anything is queued;
 // model.ErrNotFound marks a missing feed or episode.
 func (u *Manager) StartSignatureJob(req SignatureJobRequest) (SignatureJob, error) {
+	if u.restorePaused() {
+		return SignatureJob{}, ErrRestorePaused
+	}
 	feedConfig, ok := u.currentFeeds()[req.FeedID]
 	if !ok {
 		return SignatureJob{}, errors.Wrapf(model.ErrNotFound, "feed %q", req.FeedID)
@@ -576,6 +579,9 @@ func (u *Manager) checkSignature(ctx context.Context, feedConfig *feed.Config, e
 // the feed's signature rules plus rule, replacing the published media. On failure the existing
 // media is left as it was. It holds the feed lock so it never overlaps an update of the same feed.
 func (u *Manager) applySignatureLocked(ctx context.Context, feedConfig *feed.Config, episodeID string, rule SignatureRule, logger log.FieldLogger) (EpisodeSignatureResult, error) {
+	if u.restorePaused() {
+		return EpisodeSignatureResult{EpisodeID: episodeID, Matches: []SignatureMatch{}}, ErrRestorePaused
+	}
 	if executionIDFromContext(ctx) == "" {
 		ctx, _ = withExecutionID(ctx, feedConfig.ID)
 	}

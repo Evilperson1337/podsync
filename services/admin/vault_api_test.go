@@ -346,3 +346,43 @@ func TestConcurrentRestoresRunOnce(t *testing.T) {
 	close(vault.block)
 	assert.Eventually(t, func() bool { return len(vault.restores()) == 1 }, time.Second, time.Millisecond)
 }
+
+func TestRestoreFailureMessagesCoverRollbackAndMaintenance(t *testing.T) {
+	for name, test := range map[string]struct {
+		failure error
+		want    string
+	}{
+		"rolled back": {
+			failure: errors.Join(recovery.ErrRestoreRolledBack, errors.New("verification failed")),
+			want:    "restore failed and was rolled back",
+		},
+		"rollback failed": {
+			failure: errors.Join(recovery.ErrRestoreRollbackFailed, errors.New("rollback failed")),
+			want:    "maintenance mode",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, signIn := fullServer(t, nil)
+			cookie := signIn(authz.RoleAdministrator)
+			vault := rehearsedVault()
+			vault.failure = test.failure
+			srv.opts.Recovery = vault
+			seal := readSeal(t, serve(srv, requestFor(restorePlanRoute, cookie)))
+			rec := sendJSON(t, srv, restoreRoute, cookie, map[string]string{"token": seal.Token, "confirm": seal.Confirm})
+			require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+			var accepted struct {
+				OperationID string `json:"operation_id"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &accepted))
+			require.Eventually(t, func() bool { return operationState(t, srv, cookie, rec.Body.Bytes())() == "failed" }, time.Second, time.Millisecond)
+			op := serve(srv, requestFor("GET /api/v1/operations/"+accepted.OperationID, cookie))
+			require.Equal(t, http.StatusOK, op.Code, op.Body.String())
+			var body struct {
+				Error string `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(op.Body.Bytes(), &body))
+			assert.Contains(t, strings.ToLower(body.Error), test.want)
+			assert.NotContains(t, body.Error, "verification failed", "raw server errors are not sent to the browser")
+		})
+	}
+}

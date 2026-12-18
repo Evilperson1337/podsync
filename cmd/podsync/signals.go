@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/signal"
+	"github.com/mxpv/podsync/services/update"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -22,7 +24,9 @@ type notifyingUpdater struct {
 
 func (n notifyingUpdater) Update(ctx context.Context, cfg *feed.Config) error {
 	err := n.inner.Update(ctx, cfg)
-	emitUpdateSignal(ctx, n.events, cfg.ID, err)
+	if !errors.Is(err, update.ErrRestorePaused) {
+		emitUpdateSignal(ctx, n.events, cfg.ID, err)
+	}
 	return err
 }
 

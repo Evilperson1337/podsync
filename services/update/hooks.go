@@ -16,7 +16,15 @@ import (
 // evidence tied to the current execution; a failed hook records a hook_failed episode decision but
 // never fails the episode.
 func (u *Manager) runHooks(ctx context.Context, feedConfig *feed.Config, episode *model.Episode, list string, hooks []*feed.ExecHook, env []string, logger log.FieldLogger) {
+	if u.restorePaused() {
+		logger.Warnf("%s hooks skipped while a restore is in progress", list)
+		return
+	}
 	for index, hook := range hooks {
+		if u.restorePaused() {
+			logger.Warnf("%s hooks skipped from index %d while a restore is in progress", list, index)
+			return
+		}
 		name, mode, shell, timeout := "", "direct", "", 0
 		if hook != nil {
 			name = hook.Name

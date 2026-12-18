@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/netpolicy"
+	"github.com/mxpv/podsync/pkg/restoregate"
 	"github.com/mxpv/podsync/pkg/signal"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -115,4 +118,48 @@ func TestEveryCatalogueTypeCanReachWebhook(t *testing.T) {
 	for _, kind := range kinds {
 		require.NotEmpty(t, received[kind])
 	}
+}
+
+func TestWorkerPausesDeliveriesDuringRestore(t *testing.T) {
+	ctx := context.Background()
+	store, _, err := mgmtstore.Open(ctx, filepath.Join(t.TempDir(), "management.db"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+	_, err = store.SaveSignalRule(ctx, signal.Rule{Name: "failures", Types: []signal.Type{signal.UpdateFailed}, MinSeverity: signal.Info, Enabled: true})
+	require.NoError(t, err)
+	var received atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	t.Setenv("PODSYNC_TEST_GATED_WEBHOOK_URL", server.URL)
+	_, err = store.SaveWebhookDestination(ctx, mgmtstore.WebhookDestination{Name: "receiver", URLRef: "env:PODSYNC_TEST_GATED_WEBHOOK_URL", Enabled: true})
+	require.NoError(t, err)
+	_, err = store.EmitSignal(ctx, signal.UpdateFailed, "feed")
+	require.NoError(t, err)
+	client, err := netpolicy.NewProbeClient(server.URL, netpolicy.Config{PrivateCIDRs: []string{"127.0.0.1/32"}})
+	require.NoError(t, err)
+
+	require.NoError(t, store.PrepareWebhookDeliveries(ctx))
+	gate := restoregate.New()
+	worker := Worker{Store: store, Sender: client, Gate: gate}
+	gate.Enter()
+	require.NoError(t, worker.RunOnce(ctx))
+	assert.Zero(t, received.Load(), "no webhook request starts while the restore gate is held")
+	deliveries, err := store.ListWebhookDeliveries(ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, deliveries, 1)
+	assert.Equal(t, "pending", deliveries[0].Status)
+	assert.Zero(t, deliveries[0].Attempts, "no attempt is claimed during the restore")
+	attempts, err := store.ListWebhookAttempts(ctx, deliveries[0].ID)
+	require.NoError(t, err)
+	assert.Empty(t, attempts)
+
+	gate.Leave()
+	require.NoError(t, worker.RunOnce(ctx))
+	assert.Equal(t, int32(1), received.Load(), "queued deliveries resume after the restore gate releases")
+	deliveries, err = store.ListWebhookDeliveries(ctx, 10)
+	require.NoError(t, err)
+	assert.Equal(t, "delivered", deliveries[0].Status)
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/mxpv/podsync/pkg/builder"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/model"
+	"github.com/mxpv/podsync/pkg/restoregate"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -49,6 +50,9 @@ var ErrStopping = errors.New("podsync is shutting down, so the update did not ru
 // ErrRetired finishes a queued run that was cancelled when its feed was retired.
 var ErrRetired = errors.New("feed was retired before its update started")
 
+// ErrRestorePaused finishes a queued run or new update refused while a restore gate is active.
+var ErrRestorePaused = errors.New("feed updates are paused while a restore runs")
+
 type queuedFeed struct {
 	config   *feed.Config
 	sequence uint64
@@ -77,6 +81,32 @@ type Scheduler struct {
 	activeRuns    int32
 	wg            sync.WaitGroup
 	providerSem   map[model.Provider]chan struct{}
+	restoreGate   *restoregate.Gate
+}
+
+// SetRestoreGate installs the gate that pauses starts and refuses new work during a restore.
+func (s *Scheduler) SetRestoreGate(gate *restoregate.Gate) {
+	s.mu.Lock()
+	s.restoreGate = gate
+	s.mu.Unlock()
+}
+
+func (s *Scheduler) restorePaused() bool {
+	return s.restoreGate != nil && s.restoreGate.Active()
+}
+
+// RestorePaused reports whether a restore window is holding the scheduler.
+func (s *Scheduler) RestorePaused() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.restorePaused()
+}
+
+func (s *Scheduler) waitForRestore(ctx context.Context) error {
+	s.mu.Lock()
+	gate := s.restoreGate
+	s.mu.Unlock()
+	return gate.Wait(ctx)
 }
 
 // NewScheduler builds a Scheduler that dispatches updates to updater across workers goroutines,
@@ -200,6 +230,14 @@ func (s *Scheduler) enqueueWatched(cfg *feed.Config, w RunWatcher, expectedSeque
 		s.mu.Unlock()
 		return false
 	}
+	if s.restorePaused() {
+		log.WithFields(log.Fields{"feed_id": cfg.ID, "scheduler_ptr": fmt.Sprintf("%p", s)}).Info("skipping update enqueue because a restore is in progress")
+		if w != nil {
+			w.RunFinished(ErrRestorePaused)
+		}
+		s.mu.Unlock()
+		return false
+	}
 	if s.blocked[cfg.ID] {
 		if w != nil {
 			w.RunFinished(ErrRetired)
@@ -312,6 +350,9 @@ func (s *Scheduler) InFlightFeed(id string) bool {
 func (s *Scheduler) worker(ctx context.Context, workerID int) {
 	defer s.wg.Done()
 	for {
+		if err := s.waitForRestore(ctx); err != nil {
+			return
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -320,7 +361,7 @@ func (s *Scheduler) worker(ctx context.Context, workerID int) {
 			if cfg == nil {
 				continue
 			}
-			if !s.startFeed(item) {
+			if !s.startWhenResumed(ctx, item) {
 				continue
 			}
 			started := time.Now()
@@ -386,12 +427,33 @@ func (s *Scheduler) providerForFeed(cfg *feed.Config) (model.Provider, bool) {
 	return info.Provider, true
 }
 
-func (s *Scheduler) startFeed(item queuedFeed) bool {
+// startWhenResumed holds a dequeued item until a restore gate releases. The item stays in
+// enqueued, so deduplication and queue depth stay correct while it waits, and a retirement or
+// restore during the wait still invalidates it.
+func (s *Scheduler) startWhenResumed(ctx context.Context, item queuedFeed) bool {
+	for {
+		if err := s.waitForRestore(ctx); err != nil {
+			return false
+		}
+		started, retry := s.startFeedOrPaused(item)
+		if started {
+			return true
+		}
+		if !retry {
+			return false
+		}
+	}
+}
+
+func (s *Scheduler) startFeedOrPaused(item queuedFeed) (started, retry bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cfg := item.config
 	if s.blocked[cfg.ID] || s.queuedSeq[cfg.ID] != item.sequence {
-		return false
+		return false, false
+	}
+	if s.restorePaused() {
+		return false, true
 	}
 	delete(s.enqueued, cfg.ID)
 	delete(s.queuedSeq, cfg.ID)
@@ -400,7 +462,7 @@ func (s *Scheduler) startFeed(item queuedFeed) bool {
 	for _, w := range s.watchers[cfg.ID] {
 		w.RunStarted()
 	}
-	return true
+	return true, false
 }
 
 func (s *Scheduler) finishFeed(cfg *feed.Config, err error) {

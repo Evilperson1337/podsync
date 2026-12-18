@@ -246,3 +246,20 @@ func field(t *testing.T, rec *httptest.ResponseRecorder, name string) json.RawMe
 	require.Contains(t, body, name)
 	return body[name]
 }
+
+func TestStateChangingAdminRequestsRefuseWhileARestoreRuns(t *testing.T) {
+	active := false
+	srv, signIn := fullServerWith(t, nil, func(opts *Options, _ *mgmtstore.Store) {
+		opts.RestoreActive = func() bool { return active }
+	})
+	admin := signIn(authz.RoleAdministrator)
+	active = true
+	assert.Equal(t, http.StatusOK, serve(srv, requestFor("GET /api/me", admin)).Code)
+	operations := serve(srv, requestFor("GET /api/v1/operations", admin))
+	assert.Equal(t, http.StatusOK, operations.Code, "operation visibility stays available")
+	for _, route := range []string{"POST /api/feeds/show/update", "POST /api/v1/recovery/backups"} {
+		rec := serve(srv, requestFor(route, admin))
+		assert.Equal(t, http.StatusConflict, rec.Code, route)
+		assert.Contains(t, rec.Body.String(), "restore is in progress", route)
+	}
+}

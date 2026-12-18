@@ -162,6 +162,10 @@ func (s *Server) handleStartSignatureJob(w http.ResponseWriter, r *http.Request)
 			apierror.Write(w, r, apierror.Conflict("The episode changed since the recovery preview. Review it again.", ""))
 			return
 		}
+		if errors.Is(err, update.ErrRestorePaused) {
+			apierror.Write(w, r, apierror.Conflict("A restore is in progress. Downloads and jobs are paused until it finishes. Nothing was changed.", ""))
+			return
+		}
 		var request *update.AudioRequestError
 		if errors.As(err, &request) {
 			apierror.Write(w, r, apierror.Invalid(request.Message, nil))

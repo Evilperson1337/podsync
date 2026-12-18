@@ -16,6 +16,7 @@ import (
 	"github.com/mxpv/podsync/pkg/fs"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/recovery"
+	"github.com/mxpv/podsync/pkg/restoregate"
 	"github.com/mxpv/podsync/services/admin"
 )
 
@@ -102,44 +103,133 @@ func runRecovery(ctx context.Context, path string, backup bool, rehearse string,
 	return 0
 }
 
-// runningVault is the Recovery Vault of a running Podsync. A restore swaps the database under the
-// open management store, which every part of Podsync shares. The restored feeds and settings
-// are loaded like a SIGHUP; a failed reload requires an operator restart. Then reconcile makes
-// the scheduler gate and cron schedule follow each feed's restored lifecycle, which the reload
-// alone does not do for the gate.
+// runningVault is the Recovery Vault of a running Podsync. A restore holds the restore gate for
+// the whole window, swaps the database under the open management store, reloads the restored
+// feeds and settings, reconciles the scheduler gate and cron schedule, and verifies the restored
+// management store and runtime. A failure after the swap swaps the preserved database back,
+// reloads and reconciles the previous state, and resumes service. If rollback itself fails, the
+// store and gate stay in maintenance until restart.
 type runningVault struct {
 	*recovery.Vault
 	store     *mgmtstore.Store
 	reload    func(reason string) (feedChanges, error)
 	reconcile func(context.Context) error
+	gate      *restoregate.Gate
+	// verify is an optional post-cutover functional check, injected by tests or by main for the
+	// configured schedule check.
+	verify func(context.Context, recovery.Rehearsal) error
+}
+
+func (v runningVault) enterGate(reason string) {
+	if v.gate == nil {
+		return
+	}
+	v.gate.Enter()
+	log.WithField("reason", reason).Info("restore gate active: scheduled updates, downloads, hooks and webhook deliveries are paused")
+}
+
+func (v runningVault) leaveGate(reason string) {
+	if v.gate == nil {
+		return
+	}
+	v.gate.Leave()
+	log.WithField("reason", reason).Info("restore gate released: service resumes")
+}
+
+// Rehearse holds the restore gate for the whole rehearsal so scheduled downloads, hooks and
+// webhook deliveries stay paused while the backup is decrypted and checked.
+func (v runningVault) Rehearse(ctx context.Context, id string) (recovery.Rehearsal, error) {
+	v.enterGate("rehearsal " + id)
+	defer v.leaveGate("rehearsal " + id)
+	return v.Vault.Rehearse(ctx, id)
 }
 
 func (v runningVault) Restore(ctx context.Context, id, expectedBackupSHA256 string) (recovery.Rehearsal, error) {
-	swapAndReload := func(ctx context.Context, replace func(string) error) error {
-		v.store.HoldMaintenance()
-		if err := v.store.Replace(ctx, replace); err != nil {
-			if !errors.Is(err, mgmtstore.ErrReplaceOutcomeUnknown) {
-				v.store.ResumeService()
-			}
-			return err
+	v.enterGate("restore " + id)
+	keepMaintenance := false
+	defer func() {
+		if keepMaintenance {
+			log.WithField("backup", id).Error("restore maintenance remains active: scheduled updates, downloads, hooks and webhook deliveries stay paused until restart")
+			return
 		}
-		if _, err := v.reload("restore"); err != nil {
-			log.WithError(err).Error("the backup was restored, but its feeds and settings could not be loaded; restart Podsync")
-			return recovery.ErrAppliedReloadFailed
+		if v.store != nil {
+			v.store.ResumeService()
 		}
-		if err := v.reconcile(ctx); err != nil {
-			log.WithError(err).Error("the backup was restored, but feed schedules could not be reconciled with it; restart Podsync")
-		}
-		v.store.ResumeService()
-		return nil
+		v.leaveGate("restore " + id)
+	}()
+	cutover := recovery.Cutover{
+		Swap: func(ctx context.Context, replace func(string) error) error {
+			v.store.HoldMaintenance()
+			return v.store.Replace(ctx, replace)
+		},
+		AfterSwap: func(ctx context.Context, report recovery.Rehearsal) error {
+			return v.applyRestored(ctx, report)
+		},
+		Rollback: func(ctx context.Context, preserved recovery.PreservedDatabase, cause error) error {
+			return v.rollback(ctx, preserved, cause)
+		},
 	}
-	return v.Vault.Restore(ctx, id, expectedBackupSHA256, swapAndReload)
+	report, err := v.RestoreCutover(ctx, id, expectedBackupSHA256, cutover)
+	if err != nil && (errors.Is(err, recovery.ErrRestoreRollbackFailed) || errors.Is(err, recovery.ErrRestoreOutcomeUnknown)) {
+		keepMaintenance = true
+	}
+	return report, err
+}
+
+// applyRestored verifies the restored database, reloads configuration and reconciles the schedule
+// while the store stays in maintenance. Any failure here triggers automatic rollback.
+func (v runningVault) applyRestored(ctx context.Context, report recovery.Rehearsal) error {
+	if v.store != nil {
+		if err := v.store.Validate(ctx); err != nil {
+			return fmt.Errorf("restored management store failed validation: %w", err)
+		}
+	}
+	if _, err := v.reload("restore"); err != nil {
+		log.WithError(err).Error("the restored management database did not load its feeds and settings")
+		return fmt.Errorf("%w: %w", recovery.ErrAppliedReloadFailed, err)
+	}
+	if err := v.reconcile(ctx); err != nil {
+		log.WithError(err).Error("the restored management database did not reconcile with the running schedule")
+		return fmt.Errorf("restored configuration did not reconcile: %w", err)
+	}
+	if v.verify != nil {
+		if err := v.verify(ctx, report); err != nil {
+			log.WithError(err).Error("post-restore functional verification failed")
+			return fmt.Errorf("post-restore verification failed: %w", err)
+		}
+	}
+	return nil
+}
+
+// rollback swaps the preserved pre-restore database back, validates it, reloads and reconciles the
+// previous configuration while maintenance stays held. Any error leaves the process in maintenance.
+func (v runningVault) rollback(ctx context.Context, preserved recovery.PreservedDatabase, cause error) error {
+	log.WithError(cause).Warn("restore cutover failed after the database swap; rolling back to the preserved database")
+	if v.store != nil {
+		if err := v.store.Replace(ctx, func(string) error { return preserved.Rollback(ctx) }); err != nil {
+			log.WithError(err).Error("restore rollback could not swap the previous management database back")
+			return fmt.Errorf("swap previous management database back: %w", err)
+		}
+		if err := v.store.Validate(ctx); err != nil {
+			log.WithError(err).Error("restore rollback reopened an invalid management database")
+			return fmt.Errorf("validate rolled-back management store: %w", err)
+		}
+	}
+	if _, err := v.reload("restore rollback"); err != nil {
+		log.WithError(err).Error("previous feeds and settings did not load after restore rollback")
+		return fmt.Errorf("reload previous configuration: %w", err)
+	}
+	if err := v.reconcile(ctx); err != nil {
+		log.WithError(err).Error("previous feed schedules did not reconcile after restore rollback")
+		return fmt.Errorf("reconcile previous schedule: %w", err)
+	}
+	return nil
 }
 
 // recoveryVaultOption avoids a typed nil pointer in the optional admin interface.
-func recoveryVaultOption(vault *recovery.Vault, store *mgmtstore.Store, reload func(string) (feedChanges, error), reconcile func(context.Context) error) admin.RecoveryVault {
+func recoveryVaultOption(vault *recovery.Vault, store *mgmtstore.Store, reload func(string) (feedChanges, error), reconcile func(context.Context) error, gate *restoregate.Gate, verify func(context.Context, recovery.Rehearsal) error) admin.RecoveryVault {
 	if vault == nil {
 		return nil
 	}
-	return runningVault{Vault: vault, store: store, reload: reload, reconcile: reconcile}
+	return runningVault{Vault: vault, store: store, reload: reload, reconcile: reconcile, gate: gate, verify: verify}
 }
