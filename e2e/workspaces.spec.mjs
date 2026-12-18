@@ -26,11 +26,19 @@ async function layoutReport(page) {
     };
     const overflow = Object.entries(containers).filter(([, value]) => value && value.scrollWidth > value.clientWidth + 1);
     const headers = [...document.querySelectorAll("header")].filter(visible);
+    const visibleSkeletons = [...document.querySelectorAll("ps-skeleton")].filter(visible).length;
+    const palette = new Set(["rgb(24, 22, 20)", "rgb(48, 36, 27)", "rgb(244, 233, 218)", "rgb(182, 164, 149)", "rgb(232, 170, 115)", "rgb(168, 195, 160)", "rgb(240, 161, 139)"]);
+    const offPaletteLinks = [...document.querySelectorAll("a")]
+      .filter(visible)
+      .map((link) => ({ text: (link.textContent || "").trim().replace(/\s+/g, " ").slice(0, 60), color: getComputedStyle(link).color }))
+      .filter(({ color }) => !palette.has(color));
     return {
       viewport: window.innerWidth,
       bodyWidth: document.body.scrollWidth,
       containers,
       overflow,
+      visibleSkeletons,
+      offPaletteLinks,
       visibleH1: [...document.querySelectorAll("h1")].filter(visible).map((heading) => heading.textContent.trim()),
       visibleTopHeaders: [...document.querySelectorAll("header.ps-top")].filter(visible).length,
       visiblePageHeaders: [...document.querySelectorAll("main .ps-page > header")].filter(visible).length,
@@ -71,6 +79,8 @@ for (const route of ROUTES) {
       expect(report.visibleTopHeaders, `${route.name} at ${width}px should have one shell header`).toBe(1);
       expect(report.visiblePageHeaders, `${route.name} at ${width}px should not duplicate the page header`).toBeLessThanOrEqual(1);
       expect(report.visibleHeaders.length, `${route.name} at ${width}px should have no extra header`).toBeLessThanOrEqual(2);
+      expect(report.visibleSkeletons, `${route.name} at ${width}px should have no loading skeleton after the workspace is ready`).toBe(0);
+      expect(report.offPaletteLinks, `${route.name} at ${width}px links should use palette colours`).toEqual([]);
     });
   }
 }

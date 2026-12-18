@@ -70,6 +70,18 @@ test("a stale action reloads the inventory and asks for a fresh confirmation", a
   assert.match(page.textContent, /Review the current ledger/);
 });
 
+test("the chooser clears the loading skeleton once the feeds are listed", async () => {
+  const shell = mount("ps-app-shell");
+  const states = createStateView({ shell, location: { pathname: "/app/ledger", search: "" } });
+  const view = mountLedger({ api: { request: async () => ({ ok: true, status: 200, body: {} }) }, states, feeds: { load: async () => ({ ok: true, body: { feeds: [{ id: "show", title: "Show" }] } }) }, params: {}, search: "", replace: () => {} });
+  shell.stage.append(view.page);
+  assert.ok(view.page.querySelector("ps-skeleton"), "loading state is shown before the feeds load");
+  await settle();
+  assert.ok(view.page.querySelector(".ps-ledger-chooser a"));
+  assert.equal(view.page.querySelector("ps-skeleton"), null);
+  assert.equal(view.page.querySelector(".ps-ledger-loading"), null);
+});
+
 test("filters search titles, ids and reason codes", () => {
   assert.deepEqual(selectLedgerEpisodes([episode, deferred], { q: "page_size" }), [deferred]);
   assert.deepEqual(selectLedgerEpisodes([episode, deferred], { status: "published" }), [episode]);
