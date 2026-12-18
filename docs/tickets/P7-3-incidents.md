@@ -31,3 +31,7 @@ Tests cover five failures in one incident with one alert target, feed/type/globa
 ## Limits
 
 A destination disabled or removed after it was selected for an incident stops its queued delivery; later repeats do not create a replacement alert. Incidents are not automatically aged out or closed by elapsed time alone. The event list returns the newest 100 records. Incidents are paged 100 at a time, open first, so an old open incident remains reachable for manual close.
+
+## Follow-up for P8-1 NOTIF-01
+
+Incident one-alert behavior remains the durable deduplication baseline for repeated non-critical events: repeated events still join their incident and record matches, while a rule's cooldown and suppress policy can further skip notifications. Aggregate and digest batches include repeated incident events that arrive while their batch is still open so counts and details are not lost, but a repeat does not open a new batch after the first alert for that incident was flushed. Critical events are exempt from incident alert deduplication and from suppress, cooldown, quiet hours, aggregation and digest, so every critical event is delivered and recorded according to the critical fallback policy. Incident membership, rule matches, cooldown state, batches and outbox pointers remain atomic in the emission transaction and roll back together on failure.
