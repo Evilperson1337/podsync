@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 
@@ -14,8 +15,8 @@ import (
 // the configuration file, so secrets are never exposed but stay unchanged unless replaced.
 const SecretPlaceholder = "__podsync_secret_unchanged__"
 
-// maskSecrets returns a copy of value with every secret replaced by SecretPlaceholder.
-func maskSecrets(value interface{}, schema *configschema.Schema) interface{} {
+// MaskSecrets returns a copy of value with every secret replaced by SecretPlaceholder.
+func MaskSecrets(value interface{}, schema *configschema.Schema) interface{} {
 	switch v := value.(type) {
 	case map[string]interface{}:
 		out := make(map[string]interface{}, len(v))
@@ -25,13 +26,13 @@ func maskSecrets(value interface{}, schema *configschema.Schema) interface{} {
 				out[key] = SecretPlaceholder
 				continue
 			}
-			out[key] = maskSecrets(item, child)
+			out[key] = MaskSecrets(item, child)
 		}
 		return out
 	case []interface{}:
 		out := make([]interface{}, len(v))
 		for i, item := range v {
-			out[i] = maskSecrets(item, schema.Item())
+			out[i] = MaskSecrets(item, schema.Item())
 		}
 		return out
 	default:
@@ -39,10 +40,10 @@ func maskSecrets(value interface{}, schema *configschema.Schema) interface{} {
 	}
 }
 
-// restoreSecrets replaces placeholders in a submitted document with the values at the same path in
+// RestoreSecrets replaces placeholders in a submitted document with the values at the same path in
 // the current document. A placeholder with no current value is an error: the secret was never set,
 // so there is nothing to keep.
-func restoreSecrets(submitted, current interface{}, path []string) (interface{}, error) {
+func RestoreSecrets(submitted, current interface{}, path []string) (interface{}, error) {
 	switch v := submitted.(type) {
 	case string:
 		if v != SecretPlaceholder {
@@ -56,7 +57,7 @@ func restoreSecrets(submitted, current interface{}, path []string) (interface{},
 		currentMap, _ := current.(map[string]interface{})
 		out := make(map[string]interface{}, len(v))
 		for key, item := range v {
-			restored, err := restoreSecrets(item, lookupKey(currentMap, key), append(path, key))
+			restored, err := RestoreSecrets(item, lookupKey(currentMap, key), append(path, key))
 			if err != nil {
 				return nil, err
 			}
@@ -71,7 +72,7 @@ func restoreSecrets(submitted, current interface{}, path []string) (interface{},
 			if i < len(currentList) {
 				currentItem = currentList[i]
 			}
-			restored, err := restoreSecrets(item, currentItem, append(path, "["+strconv.Itoa(i)+"]"))
+			restored, err := RestoreSecrets(item, currentItem, append(path, "["+strconv.Itoa(i)+"]"))
 			if err != nil {
 				return nil, err
 			}
@@ -103,10 +104,90 @@ func isMap(value interface{}) bool {
 	return ok
 }
 
-// sanitizeImport prepares an imported document for the editor. Secret values in the file are kept.
-// A redacted value (SecretPlaceholder, as written by an export) cannot be restored from the file, so
-// it keeps the current secret when one exists and is otherwise dropped. It returns the document and
-// how many redacted secrets had nothing to fall back on.
+func maskSecrets(value interface{}, schema *configschema.Schema) interface{} {
+	return MaskSecrets(value, schema)
+}
+
+func restoreSecrets(submitted, current interface{}, path []string) (interface{}, error) {
+	return RestoreSecrets(submitted, current, path)
+}
+
+// secretStrings collects every secret value at a schema-marked secret path.
+func secretStrings(value interface{}, schema *configschema.Schema, out map[string]struct{}) {
+	switch v := value.(type) {
+	case map[string]interface{}:
+		for key, item := range v {
+			child := schema.Child(key)
+			if child != nil && child.Secret && !isMap(item) {
+				collectStrings(item, out)
+				continue
+			}
+			secretStrings(item, child, out)
+		}
+	case []interface{}:
+		for _, item := range v {
+			secretStrings(item, schema.Item(), out)
+		}
+	}
+}
+
+func collectStrings(value interface{}, out map[string]struct{}) {
+	switch v := value.(type) {
+	case string:
+		if v != "" && v != SecretPlaceholder {
+			out[v] = struct{}{}
+		}
+	case []interface{}:
+		for _, item := range v {
+			collectStrings(item, out)
+		}
+	case []string:
+		for _, item := range v {
+			collectStrings(item, out)
+		}
+	case map[string]interface{}:
+		for _, item := range v {
+			collectStrings(item, out)
+		}
+	}
+}
+
+// RedactSecretValues replaces known secret values from documents in text with SecretPlaceholder.
+// Short values are left alone so ordinary words and numbers in diagnostics are not mangled.
+func RedactSecretValues(text string, schema *configschema.Schema, documents ...map[string]interface{}) string {
+	secrets := map[string]struct{}{}
+	for _, document := range documents {
+		secretStrings(document, schema, secrets)
+	}
+	candidates := make([]string, 0, len(secrets)*2)
+	for secret := range secrets {
+		if len(secret) < 4 {
+			continue
+		}
+		candidates = append(candidates, secret)
+		// Rendered TOML/YAML/JSON escapes backslashes and quotes.
+		escaped := strings.ReplaceAll(secret, `\`, `\\`)
+		escaped = strings.ReplaceAll(escaped, `"`, `\"`)
+		if escaped != secret {
+			candidates = append(candidates, escaped)
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		if len(candidates[i]) != len(candidates[j]) {
+			return len(candidates[i]) > len(candidates[j])
+		}
+		return candidates[i] < candidates[j]
+	})
+	for _, candidate := range candidates {
+		text = strings.ReplaceAll(text, candidate, SecretPlaceholder)
+	}
+	return text
+}
+
+// sanitizeImport prepares an imported document for the editor. Secret values in the file are
+// never returned to the browser: each becomes a placeholder when the current configuration has a
+// value to keep, and is otherwise dropped and counted. A redacted value (SecretPlaceholder, as
+// written by an export) keeps the current secret when one exists.
 func sanitizeImport(value interface{}, schema *configschema.Schema, current interface{}) (interface{}, int) {
 	switch v := value.(type) {
 	case map[string]interface{}:
@@ -117,15 +198,11 @@ func sanitizeImport(value interface{}, schema *configschema.Schema, current inte
 			child := schema.Child(key)
 			existing := lookupKey(currentMap, key)
 			if child != nil && child.Secret && !isMap(item) {
-				if text, ok := item.(string); ok && text == SecretPlaceholder {
-					if existing != nil {
-						out[key] = SecretPlaceholder
-					} else {
-						ignored++
-					}
-					continue
+				if existing != nil {
+					out[key] = SecretPlaceholder
+				} else {
+					ignored++
 				}
-				out[key] = item
 				continue
 			}
 			sanitized, n := sanitizeImport(item, child, existing)

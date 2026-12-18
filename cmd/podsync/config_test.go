@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -445,6 +446,43 @@ data_dir = "/data"
 
 		// Should parse multiple keys from environment variable
 		assert.ElementsMatch(t, []string{"key1", "key2", "key3"}, config.Tokens[model.ProviderYoutube])
+	})
+}
+
+func TestLoadConfig_ValidatesFeedIDsAndExtensions(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.toml")
+	for _, id := range []string{"../escape", "a/b", `a\b`, ".", "..", ".hidden", ""} {
+		content := fmt.Sprintf("[feeds.%q]\nurl = \"https://example.com/x\"\n", id)
+		_, err := loadConfigData(configPath, []byte(content))
+		require.Error(t, err, "feed ID %q must be rejected", id)
+		assert.Contains(t, err.Error(), "feed ID", "feed ID %q", id)
+	}
+	for _, id := range []string{"news.daily", "my show", "any_feed-ID"} {
+		content := fmt.Sprintf("[feeds.%q]\nurl = \"https://example.com/x\"\n", id)
+		_, err := loadConfigData(configPath, []byte(content))
+		require.NoError(t, err, "feed ID %q must be accepted", id)
+	}
+
+	t.Run("unsafe custom extension", func(t *testing.T) {
+		for _, extension := range []string{"../m4a", "m4a/../../x", `m4a\x`, "m 4a", ".m4a"} {
+			content := fmt.Sprintf(`
+[feeds.show]
+url = "https://example.com/x"
+format = "custom"
+custom_format = { youtube_dl_format = "bestaudio", extension = %q }
+`, extension)
+			_, err := loadConfigData(configPath, []byte(content))
+			require.Error(t, err, extension)
+			assert.Contains(t, err.Error(), "custom_format.extension", extension)
+		}
+		content := `
+[feeds.show]
+url = "https://example.com/x"
+format = "custom"
+custom_format = { youtube_dl_format = "bestaudio", extension = "m4a" }
+`
+		_, err := loadConfigData(configPath, []byte(content))
+		require.NoError(t, err)
 	})
 }
 

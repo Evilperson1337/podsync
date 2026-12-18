@@ -221,7 +221,16 @@ func (c *Config) validate() error {
 	}
 
 	for id, f := range c.Feeds {
+		if f == nil {
+			result = multierror.Append(result, configschema.NewFieldError(errors.Errorf("feed %q must be a table", id), "feeds", id))
+			continue
+		}
 		mergeFeedCustom(f)
+
+		if err := feed.ValidateID(id); err != nil {
+			result = multierror.Append(result, configschema.NewFieldError(err, "feeds", id))
+			continue
+		}
 
 		if f.URL == "" {
 			result = multierror.Append(result, configschema.NewFieldError(errors.Errorf("URL is required for %q", id), "feeds", id, "url"))
@@ -625,14 +634,16 @@ func validateSponsorBlockConfig(feedID string, cfg feed.SponsorBlock) error {
 }
 
 func validateCustomFormat(feedID string, cfg *feed.Config) error {
-	if cfg.Format != model.FormatCustom {
-		return nil
-	}
 	var result *multierror.Error
-	if strings.TrimSpace(cfg.CustomFormat.Extension) == "" {
+	extension := cfg.CustomFormat.Extension
+	if cfg.Format == model.FormatCustom && strings.TrimSpace(extension) == "" {
 		result = multierror.Append(result, configschema.NewFieldError(errors.Errorf("custom_format.extension is required for %q when format=custom", feedID), "feeds", feedID, "custom_format", "extension"))
+	} else if extension != "" {
+		if err := feed.ValidateExtension(extension); err != nil {
+			result = multierror.Append(result, configschema.NewFieldError(err, "feeds", feedID, "custom_format", "extension"))
+		}
 	}
-	if strings.TrimSpace(cfg.CustomFormat.YouTubeDLFormat) == "" {
+	if cfg.Format == model.FormatCustom && strings.TrimSpace(cfg.CustomFormat.YouTubeDLFormat) == "" {
 		result = multierror.Append(result, configschema.NewFieldError(errors.Errorf("custom_format.youtube_dl_format is required for %q when format=custom", feedID), "feeds", feedID, "custom_format", "youtube_dl_format"))
 	}
 	return result.ErrorOrNil()

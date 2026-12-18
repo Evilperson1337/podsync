@@ -18,6 +18,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/mxpv/podsync/pkg/configschema"
+	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/services/admin"
 )
@@ -151,6 +152,9 @@ func (s *configEditorStore) check(state editorState, document map[string]interfa
 	if values == nil {
 		values = map[string]interface{}{}
 	}
+	if issues := feedKeyIssues(values); len(issues) > 0 {
+		return nil, admin.Validation{Errors: issues}
+	}
 	if issues := deploymentEdits(state.fileDocument, values); len(issues) > 0 {
 		return nil, admin.Validation{Errors: issues}
 	}
@@ -162,9 +166,37 @@ func (s *configEditorStore) check(state editorState, document map[string]interfa
 	}
 	rendered, err := renderConfig(s.format(), values, s.schema)
 	if err != nil {
-		return nil, admin.Validation{Errors: []admin.ValidationIssue{admin.Issue(err.Error())}}
+		return nil, admin.Validation{Errors: []admin.ValidationIssue{admin.Issue(admin.RedactSecretValues(err.Error(), s.schema, document, values))}}
 	}
-	return values, s.checkContent(rendered)
+	preview := ""
+	if masked, ok := admin.MaskSecrets(values, s.schema).(map[string]interface{}); ok {
+		if data, err := renderConfig(s.format(), masked, s.schema); err == nil {
+			preview = string(data)
+		}
+	}
+	validation := s.checkContent(rendered, preview)
+	for i := range validation.Errors {
+		validation.Errors[i].Message = admin.RedactSecretValues(validation.Errors[i].Message, s.schema, document, values)
+	}
+	return values, validation
+}
+
+// feedKeyIssues validates feed IDs before rendering, so a path-unsafe key is reported at
+// feeds.<id> even when it cannot be represented in the config format.
+func feedKeyIssues(document map[string]interface{}) []admin.ValidationIssue {
+	feeds, _ := document["feeds"].(map[string]interface{})
+	ids := make([]string, 0, len(feeds))
+	for id := range feeds {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var issues []admin.ValidationIssue
+	for _, id := range ids {
+		if err := feed.ValidateID(id); err != nil {
+			issues = append(issues, admin.Issue(err.Error(), "feeds", id))
+		}
+	}
+	return issues
 }
 
 // feedRemovals reports each stored feed that document leaves out, renamed ones included. The editor
@@ -262,9 +294,10 @@ func importIntoDocument(current, imported map[string]interface{}) map[string]int
 	return out
 }
 
-// checkContent validates configuration content with the loader and runtime checks.
-func (s *configEditorStore) checkContent(data []byte) admin.Validation {
-	validation := admin.Validation{Preview: string(data)}
+// checkContent validates configuration content with the loader and runtime checks. preview is
+// rendered from a masked document so write-only secrets never reach the client.
+func (s *configEditorStore) checkContent(data []byte, preview string) admin.Validation {
+	validation := admin.Validation{Preview: preview}
 	cfg, err := loadConfigData(s.path, data)
 	if err != nil {
 		validation.Errors = splitConfigErrors(err)
@@ -360,7 +393,7 @@ func (s *configEditorStore) Save(document map[string]interface{}, version string
 		result.FeedsRemoved = applied.Removed
 		result.PendingRestart = s.reloader.PendingRestart()
 		if reloadErr != nil {
-			result.ReloadError = reloadErr.Error()
+			result.ReloadError = admin.RedactSecretValues(reloadErr.Error(), s.schema, document, values)
 		}
 	}
 	if saved, err := s.state(); err == nil {

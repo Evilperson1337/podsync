@@ -11,6 +11,8 @@ import (
 
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
+
+	"github.com/mxpv/podsync/pkg/redact"
 )
 
 // ConfigStore reads, validates and saves the configuration. The podsync command implements it; it
@@ -196,7 +198,7 @@ func (s *Server) handleImportConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	parsed, err := s.opts.Store.Parse([]byte(request.Content))
 	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err, nil, nil)
+		writeError(w, http.StatusUnprocessableEntity, s.sanitizeError(err), nil, nil)
 		return
 	}
 	current, err := s.opts.Store.Load()
@@ -204,9 +206,19 @@ func (s *Server) handleImportConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err, nil, nil)
 		return
 	}
+	validation, err := s.opts.Store.Validate(parsed)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, s.sanitizeError(err, parsed, current.Document), nil, nil)
+		return
+	}
+	if !validation.Valid && len(validation.Errors) > 0 {
+		validation = s.sanitizeValidation(validation, parsed, current.Document)
+		writeError(w, http.StatusUnprocessableEntity, ErrInvalid, &validation, nil)
+		return
+	}
 	document, ignored := sanitizeImport(parsed, s.opts.Schema, current.Document)
-	out, _ := document.(map[string]interface{})
-	writeJSON(w, importResponse{Document: out, SecretsIgnored: ignored})
+	masked, _ := MaskSecrets(document, s.opts.Schema).(map[string]interface{})
+	writeJSON(w, importResponse{Document: masked, SecretsIgnored: ignored})
 }
 
 func (s *Server) handleGetConfig(w http.ResponseWriter, _ *http.Request) {
@@ -220,7 +232,7 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) maskSnapshot(snapshot ConfigSnapshot) ConfigSnapshot {
-	snapshot.Document, _ = maskSecrets(snapshot.Document, s.opts.Schema).(map[string]interface{})
+	snapshot.Document, _ = MaskSecrets(snapshot.Document, s.opts.Schema).(map[string]interface{})
 	return snapshot
 }
 
@@ -240,7 +252,7 @@ func (s *Server) submittedDocument(w http.ResponseWriter, r *http.Request) (docu
 		writeError(w, http.StatusInternalServerError, err, nil, nil)
 		return request, false
 	}
-	restored, err := restoreSecrets(request.Document, current.Document, nil)
+	restored, err := RestoreSecrets(request.Document, current.Document, nil)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err, nil, nil)
 		return request, false
@@ -256,9 +268,10 @@ func (s *Server) handleValidateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	validation, err := s.opts.Store.Validate(request.Document)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err, nil, nil)
+		writeError(w, http.StatusInternalServerError, s.sanitizeError(err, request.Document), nil, nil)
 		return
 	}
+	validation = s.sanitizeValidation(validation, request.Document)
 	writeJSON(w, validation)
 }
 
@@ -269,7 +282,7 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	user := UserFromContext(r.Context())
 	result, err := s.opts.Store.Save(request.Document, request.Version, user)
-	s.writeSaveResult(w, result, err, "save")
+	s.writeSaveResult(w, result, err, "save", request.Document)
 }
 
 func (s *Server) handleBackups(w http.ResponseWriter, _ *http.Request) {
@@ -295,9 +308,11 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	s.writeSaveResult(w, result, err, "restore")
 }
 
-func (s *Server) writeSaveResult(w http.ResponseWriter, result SaveResult, err error, action string) {
+func (s *Server) writeSaveResult(w http.ResponseWriter, result SaveResult, err error, action string, documents ...map[string]interface{}) {
 	switch {
 	case err == nil:
+		result.Validation = s.sanitizeValidation(result.Validation, documents...)
+		result.ReloadError = s.sanitizeText(result.ReloadError, documents...)
 		writeJSON(w, result)
 	case errors.Is(err, ErrConflict):
 		var current *ConfigSnapshot
@@ -307,13 +322,52 @@ func (s *Server) writeSaveResult(w http.ResponseWriter, result SaveResult, err e
 		}
 		writeError(w, http.StatusConflict, err, nil, current)
 	case errors.Is(err, ErrInvalid):
-		writeError(w, http.StatusUnprocessableEntity, err, &result.Validation, nil)
+		validation := s.sanitizeValidation(result.Validation, documents...)
+		writeError(w, http.StatusUnprocessableEntity, err, &validation, nil)
 	case errors.Is(err, ErrBackupNotFound):
 		writeError(w, http.StatusNotFound, err, nil, nil)
 	default:
 		log.WithError(err).Errorf("admin: configuration %s failed", action)
-		writeError(w, http.StatusInternalServerError, err, nil, nil)
+		writeError(w, http.StatusInternalServerError, s.sanitizeError(err, documents...), nil, nil)
 	}
+}
+
+// sanitizeValidation makes a validation result safe to return: its preview is rendered from a
+// masked copy of the document, and messages cannot echo a secret value.
+func (s *Server) sanitizeValidation(validation Validation, documents ...map[string]interface{}) Validation {
+	if validation.Preview != "" {
+		validation.Preview = ""
+		if len(documents) > 0 && documents[0] != nil {
+			if masked, ok := MaskSecrets(documents[0], s.opts.Schema).(map[string]interface{}); ok {
+				if data, err := s.opts.Store.Render(masked); err == nil {
+					validation.Preview = string(data)
+				}
+			}
+		}
+	}
+	for i := range validation.Errors {
+		validation.Errors[i].Message = s.sanitizeText(validation.Errors[i].Message, documents...)
+	}
+	return validation
+}
+
+func (s *Server) sanitizeText(text string, documents ...map[string]interface{}) string {
+	if text == "" {
+		return text
+	}
+	text = redact.Text(text)
+	return RedactSecretValues(text, s.opts.Schema, documents...)
+}
+
+func (s *Server) sanitizeError(err error, documents ...map[string]interface{}) error {
+	if err == nil {
+		return nil
+	}
+	text := s.sanitizeText(err.Error(), documents...)
+	if text == err.Error() {
+		return err
+	}
+	return errors.New(text)
 }
 
 func (s *Server) handlePasswordHash(w http.ResponseWriter, r *http.Request) {

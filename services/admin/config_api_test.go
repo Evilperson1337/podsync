@@ -24,6 +24,9 @@ func editorSchema() *configschema.Schema {
 			"admin": {Type: "object", Properties: map[string]*configschema.Schema{
 				"password_hash": {Type: "string", Secret: true},
 			}},
+			"oidc": {Type: "object", Properties: map[string]*configschema.Schema{
+				"client_secret": {Type: "string", Secret: true},
+			}},
 		},
 	}
 }
@@ -82,7 +85,7 @@ func (f *fakeStore) Save(document map[string]interface{}, version string, user s
 		return SaveResult{Validation: f.validation}, f.saveErr
 	}
 	f.saved, f.savedUser = document, user
-	return SaveResult{Version: "v2", Backup: "config.toml.bak.x", FeedsAdded: []string{"new"}}, nil
+	return SaveResult{Version: "v2", Backup: "config.toml.bak.x", FeedsAdded: []string{"new"}, Validation: f.validation}, nil
 }
 
 func (f *fakeStore) Backups() ([]Backup, error) { return nil, nil }
@@ -116,20 +119,51 @@ func TestExportConfigRedactsSecrets(t *testing.T) {
 	assert.Contains(t, rec.Header().Get("Content-Disposition"), "podsync-config.toml")
 }
 
-func TestImportConfigKeepsSecrets(t *testing.T) {
-	srv := newEditorServer(t, sampleStore())
-	content, err := json.Marshal(map[string]string{"content": `{"server":{"port":9100},"tokens":{"youtube":"imported-key","vimeo":"other"}}`})
+func TestImportConfigMasksSecrets(t *testing.T) {
+	store := sampleStore()
+	store.snapshot.Document = map[string]interface{}{
+		"server": map[string]interface{}{"port": int64(8080)},
+		"tokens": map[string]interface{}{
+			"youtube": []interface{}{"SYNTHETIC-CURRENT-TOKEN-1", "SYNTHETIC-CURRENT-TOKEN-2"},
+			"vimeo":   "SYNTHETIC-CURRENT-VIMEO",
+		},
+		"admin": map[string]interface{}{"password_hash": "$2a$10$SYNTHETIC-CURRENT-HASH"},
+		"oidc":  map[string]interface{}{"client_secret": "SYNTHETIC-CURRENT-OIDC"},
+	}
+	store.validation = Validation{Valid: true}
+	srv := newEditorServer(t, store)
+	content, err := json.Marshal(map[string]string{"content": `{"server":{"port":9100},"tokens":{"youtube":["SYNTHETIC-IMPORT-TOKEN"],"vimeo":"SYNTHETIC-IMPORT-VIMEO"},"admin":{"password_hash":"SYNTHETIC-IMPORT-HASH"},"oidc":{"client_secret":"SYNTHETIC-IMPORT-OIDC"}}`})
 	require.NoError(t, err)
 	rec := serve(srv, editorRequest(http.MethodPost, "/api/config/import", string(content), true))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
+	for _, secret := range []string{"SYNTHETIC-CURRENT", "SYNTHETIC-IMPORT"} {
+		assert.NotContains(t, rec.Body.String(), secret, "import responses must not disclose write-only secrets")
+	}
 	var response importResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
 	assert.Equal(t, 0, response.SecretsIgnored)
 	tokens := response.Document["tokens"].(map[string]interface{})
-	assert.Equal(t, "imported-key", tokens["youtube"], "a secret in the file is imported")
-	assert.Equal(t, "other", tokens["vimeo"])
+	assert.Equal(t, SecretPlaceholder, tokens["youtube"])
+	assert.Equal(t, SecretPlaceholder, tokens["vimeo"])
+	assert.Equal(t, SecretPlaceholder, response.Document["admin"].(map[string]interface{})["password_hash"])
+	assert.Equal(t, SecretPlaceholder, response.Document["oidc"].(map[string]interface{})["client_secret"])
 	assert.EqualValues(t, 9100, response.Document["server"].(map[string]interface{})["port"])
+
+	// A secret with no current value to keep is dropped rather than echoed.
+	store = sampleStore()
+	store.validation = Validation{Valid: true}
+	srv = newEditorServer(t, store)
+	content, err = json.Marshal(map[string]string{"content": `{"tokens":{"vimeo":"SYNTHETIC-NO-CURRENT-VIMEO"},"oidc":{"client_secret":"SYNTHETIC-NO-CURRENT-OIDC"}}`})
+	require.NoError(t, err)
+	rec = serve(srv, editorRequest(http.MethodPost, "/api/config/import", string(content), true))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), "SYNTHETIC-NO-CURRENT")
+	assert.NotContains(t, rec.Body.String(), "secret-key")
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	assert.Equal(t, 2, response.SecretsIgnored)
+	assert.NotContains(t, response.Document["tokens"].(map[string]interface{}), "vimeo")
+	assert.NotContains(t, response.Document["oidc"].(map[string]interface{}), "client_secret")
 
 	bad := serve(srv, editorRequest(http.MethodPost, "/api/config/import", `{"content":"not json"}`, true))
 	assert.Equal(t, http.StatusUnprocessableEntity, bad.Code)
@@ -248,6 +282,58 @@ func TestSaveConfigUnknownSecretPlaceholder(t *testing.T) {
 	rec := serve(srv, editorRequest(http.MethodPut, "/api/config", body, true))
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	assert.Contains(t, rec.Body.String(), "tokens.vimeo")
+}
+
+func TestValidateAndSaveResponsesMaskSecrets(t *testing.T) {
+	secrets := []string{
+		"SYNTHETIC-CURRENT-TOKEN-1", "SYNTHETIC-CURRENT-TOKEN-2",
+		"SYNTHETIC-CURRENT-VIMEO", "$2a$10$SYNTHETIC-CURRENT-HASH",
+		"SYNTHETIC-CURRENT-OIDC",
+	}
+	store := sampleStore()
+	store.snapshot.Document = map[string]interface{}{
+		"server": map[string]interface{}{"port": int64(8080)},
+		"tokens": map[string]interface{}{
+			"youtube": []interface{}{"SYNTHETIC-CURRENT-TOKEN-1", "SYNTHETIC-CURRENT-TOKEN-2"},
+			"vimeo":   "SYNTHETIC-CURRENT-VIMEO",
+		},
+		"admin": map[string]interface{}{"password_hash": "$2a$10$SYNTHETIC-CURRENT-HASH"},
+		"oidc":  map[string]interface{}{"client_secret": "SYNTHETIC-CURRENT-OIDC"},
+	}
+	store.validation = Validation{Valid: true, Preview: "[tokens]\nyoutube = [\"SYNTHETIC-CURRENT-TOKEN-1\", \"SYNTHETIC-CURRENT-TOKEN-2\"]\n[vimeo]\npassword_hash = \"$2a$10$SYNTHETIC-CURRENT-HASH\"\nclient_secret = \"SYNTHETIC-CURRENT-OIDC\"\n"}
+	srv := newEditorServer(t, store)
+	body := `{"version": "v1", "document": {"server": {"port": 9000}, "tokens": {"youtube": "` + SecretPlaceholder + `", "vimeo": "` + SecretPlaceholder + `"}, "admin": {"password_hash": "` + SecretPlaceholder + `"}, "oidc": {"client_secret": "` + SecretPlaceholder + `"}}}`
+
+	rec := serve(srv, editorRequest(http.MethodPost, "/api/config/validate", body, true))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	for _, secret := range secrets {
+		assert.NotContains(t, rec.Body.String(), secret)
+	}
+	assert.Equal(t, "SYNTHETIC-CURRENT-TOKEN-1", store.validated["tokens"].(map[string]interface{})["youtube"].([]interface{})[0], "the store still sees the real secret")
+	var validation Validation
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &validation))
+	assert.Contains(t, validation.Preview, SecretPlaceholder)
+
+	rec = serve(srv, editorRequest(http.MethodPut, "/api/config", body, true))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	for _, secret := range secrets {
+		assert.NotContains(t, rec.Body.String(), secret)
+	}
+	var result SaveResult
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+	assert.Contains(t, result.Validation.Preview, SecretPlaceholder)
+
+	store.saveErr = ErrInvalid
+	store.validation = Validation{Valid: false, Preview: store.validation.Preview, Errors: []ValidationIssue{Issue("bad value SYNTHETIC-CURRENT-VIMEO and $2a$10$SYNTHETIC-CURRENT-HASH", "tokens", "vimeo")}}
+	rec = serve(srv, editorRequest(http.MethodPut, "/api/config", body, true))
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	for _, secret := range secrets {
+		assert.NotContains(t, rec.Body.String(), secret)
+	}
+	var failure errorResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &failure))
+	require.NotNil(t, failure.Validation)
+	assert.NotEmpty(t, failure.Validation.Errors)
 }
 
 func TestRestoreBackup(t *testing.T) {
