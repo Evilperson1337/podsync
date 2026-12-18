@@ -275,6 +275,7 @@ func replaceDatabaseKeeping(ctx context.Context, candidate, target string) (Pres
 		return preserved, err
 	}
 	defer os.Remove(staged.Name())
+	_ = os.Chmod(staged.Name(), 0o600)
 	source, err := os.Open(candidate)
 	if err != nil {
 		staged.Close()
@@ -303,6 +304,7 @@ func replaceDatabaseKeeping(ctx context.Context, candidate, target string) (Pres
 	for _, name := range []string{target, target + "-wal", target + "-shm"} {
 		if err := os.Rename(name, name+suffix); err == nil {
 			preserved.moved = append(preserved.moved, name)
+			_ = os.Chmod(name+suffix, 0o600)
 		} else if !os.IsNotExist(err) {
 			return PreservedDatabase{}, errors.Join(err, restoreNames(preserved.moved, suffix))
 		}

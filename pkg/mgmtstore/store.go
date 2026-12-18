@@ -9,6 +9,9 @@ import (
 	"database/sql"
 	stderrors "errors"
 	"net/url"
+	"os"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -63,11 +66,66 @@ func openWith(ctx context.Context, path string, now func() time.Time) (*Store, [
 		_ = s.Close()
 		return nil, backups, err
 	}
+	tightenDatabaseFiles(path)
 	return s, backups, nil
+}
+
+// privateMode is the owner-only file mode used for the management database, its SQLite sidecars,
+// migration backups and restore copies.
+const privateMode os.FileMode = 0600
+
+func skipFileMode(path string) bool {
+	return path == "" || path == ":memory:" || strings.HasPrefix(path, "file:")
+}
+
+// restrictFile tightens path to owner-only permissions. On Windows os.Chmod only changes the
+// read-only attribute, so mode-bit errors are ignored there.
+func restrictFile(path string) error {
+	if skipFileMode(path) {
+		return nil
+	}
+	if err := os.Chmod(path, privateMode); err != nil && runtime.GOOS != "windows" {
+		return err
+	}
+	return nil
+}
+
+// prepareDatabaseFile creates the management database owner-only before SQLite opens it, and
+// tightens an existing file when possible.
+func prepareDatabaseFile(path string) error {
+	if skipFileMode(path) {
+		return nil
+	}
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, privateMode)
+	if err != nil {
+		return errors.Wrapf(err, "prepare management store %s", path)
+	}
+	if err := file.Close(); err != nil {
+		return errors.Wrapf(err, "prepare management store %s", path)
+	}
+	_ = restrictFile(path)
+	return nil
+}
+
+// tightenDatabaseFiles tightens the database and any SQLite WAL/SHM sidecars that exist. A missing
+// sidecar is normal; the chmod is best effort for files SQLite creates later.
+func tightenDatabaseFiles(path string) {
+	if skipFileMode(path) {
+		return
+	}
+	for _, candidate := range []string{path, path + "-wal", path + "-shm"} {
+		if err := restrictFile(candidate); err != nil && !os.IsNotExist(err) {
+			// Tightening an existing file is best effort; normal open errors are reported by SQLite.
+			continue
+		}
+	}
 }
 
 // openDB opens the database without migrating it.
 func openDB(path string, now func() time.Time) (*Store, error) {
+	if err := prepareDatabaseFile(path); err != nil {
+		return nil, err
+	}
 	db, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
 		return nil, errors.Wrapf(err, "open management store %s", path)
@@ -81,6 +139,7 @@ func openDB(path string, now func() time.Time) (*Store, error) {
 		_ = db.Close()
 		return nil, errors.Wrapf(err, "open management store %s", path)
 	}
+	tightenDatabaseFiles(path)
 	s := &Store{path: path, now: now}
 	s.handle.Store(db)
 	return s, nil

@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -527,6 +528,13 @@ func TestRestoreAppliesOnlyAfterAPassingRehearsal(t *testing.T) {
 	previous, err := filepath.Glob(f.management + ".pre-restore-*")
 	require.NoError(t, err)
 	require.Len(t, previous, 1, "the replaced database is kept beside the restored one")
+	if runtime.GOOS != "windows" {
+		for _, path := range []string{f.management, previous[0]} {
+			info, err := os.Stat(path)
+			require.NoError(t, err, path)
+			assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), path)
+		}
+	}
 	data, err := os.ReadFile(previous[0])
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
@@ -577,6 +585,13 @@ func TestRapidRestoresPreserveEveryPreviousDatabase(t *testing.T) {
 		values = append(values, string(data))
 	}
 	assert.ElementsMatch(t, []string{"first", "second"}, values)
+	if runtime.GOOS != "windows" {
+		for _, name := range append(kept, target) {
+			info, err := os.Stat(name)
+			require.NoError(t, err, name)
+			assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), name)
+		}
+	}
 }
 
 func TestRestoreRejectsBackupChangedAfterConfirmedRehearsal(t *testing.T) {

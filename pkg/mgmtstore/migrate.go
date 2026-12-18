@@ -5,6 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"sort"
 	"strconv"
@@ -132,6 +133,10 @@ func (s *Store) backup(ctx context.Context, version int) (string, error) {
 	target := fmt.Sprintf("%s.pre-v%04d.%s.bak", s.path, version, s.now().UTC().Format("20060102T150405.000000000Z"))
 	if _, err := s.db().ExecContext(ctx, `VACUUM INTO ?`, target); err != nil {
 		return "", errors.Wrapf(err, "back up management store before migration %04d", version)
+	}
+	if err := restrictFile(target); err != nil {
+		_ = os.Remove(target)
+		return "", errors.Wrapf(err, "restrict management store backup before migration %04d", version)
 	}
 	return target, nil
 }

@@ -17,7 +17,11 @@ func (s *Store) Snapshot(ctx context.Context, target string) error {
 	if _, err := s.db().ExecContext(ctx, `VACUUM INTO ?`, target); err != nil {
 		return err
 	}
-	return os.Chmod(target, 0600)
+	if err := restrictFile(target); err != nil {
+		_ = os.Remove(target)
+		return err
+	}
+	return nil
 }
 
 // ValidateSnapshot reads an isolated snapshot without migrating or changing it. A version header
