@@ -2,6 +2,31 @@ import { h } from "./components/base.js";
 import { fromOutcome, stateOf } from "./states.js";
 import { typedConfirmation } from "./typed-confirm.js";
 
+const FINDING_LABELS = { missing: "Missing", shared: "Shared", protected: "Protected", staged: "Staged", unknown: "Unknown" };
+const FINDING_ORDER = ["missing", "shared", "protected", "staged", "unknown"];
+
+function findingLabel(kind) {
+  return FINDING_LABELS[kind] || kind;
+}
+
+function findingSummary(counts) {
+  const parts = FINDING_ORDER.filter((kind) => counts?.[kind] > 0).map((kind) => `${counts[kind]} ${findingLabel(kind).toLowerCase()}`);
+  for (const [kind, count] of Object.entries(counts ?? {})) {
+    if (!FINDING_ORDER.includes(kind) && count > 0) parts.push(`${count} ${kind}`);
+  }
+  return parts.length ? parts.join(" · ") : "No findings.";
+}
+
+function findingList(findings, label) {
+  return h("ul", { class: "ps-archive-findings", "aria-label": label }, findings.map((finding) =>
+    h("li", {},
+      h("strong", {}, findingLabel(finding.kind)),
+      h("code", {}, finding.name),
+      finding.title ? h("span", {}, finding.title) : null,
+      finding.episode_id ? h("span", { class: "ps-muted" }, `Episode ${finding.episode_id}`) : null,
+      h("span", { class: "ps-muted" }, finding.reason))));
+}
+
 export function mountMediaArchive({ api, states, feeds, operations, search = "", replace }) {
   const query = new URLSearchParams(search);
   let filter = query.get("q") || "";
@@ -13,6 +38,7 @@ export function mountMediaArchive({ api, states, feeds, operations, search = "",
   let previewGeneration = 0;
   const heading = h("h1", { tabindex: "-1" }, "Media Archive");
   const notice = h("div", { role: "status" });
+  const findingsHost = h("div", {});
   const objectsHost = h("div", {});
   const previewHost = h("div", {});
   const cleanupNotice = h("div", { role: "status" });
@@ -21,7 +47,9 @@ export function mountMediaArchive({ api, states, feeds, operations, search = "",
   const searchInput = h("input", { type: "search", value: filter, "aria-label": "Search storage objects", oninput: (event) => { filter = event.target.value; limit = 50; keepQuery(); drawInventory(); } });
   const page = h("div", { class: "ps-page ps-media-archive" }, heading,
     h("p", { class: "ps-muted" }, "Read the storage inventory and its SHA-256 checksums. A scan reads every object and may take time; it changes no media."), scan, notice,
-    h("label", {}, "Search storage objects", searchInput), objectsHost,
+    h("section", { "aria-labelledby": "archive-findings-heading" }, h("h2", { id: "archive-findings-heading" }, "Findings"), findingsHost),
+    h("section", { "aria-labelledby": "archive-inventory-heading" }, h("h2", { id: "archive-inventory-heading" }, "Storage inventory"),
+      h("label", {}, "Search storage objects", searchInput), objectsHost),
     h("section", {}, h("h2", {}, "Storage cleanup"), feedHost, cleanupNotice, previewHost),
     h("section", {}, h("h2", {}, "Move local storage to S3"), h("p", {}, "Stop Podsync and prepare a copy of its configuration with the destination S3 storage section and serve = podsync. The offline command copies, verifies and switches storage last. It keeps all source files."),
       h("pre", {}, "podsync --config config.toml --migrate-storage destination.toml\npodsync --config config.toml --migrate-storage destination.toml --apply"),
@@ -38,11 +66,22 @@ export function mountMediaArchive({ api, states, feeds, operations, search = "",
     states.render(fromOutcome(outcome) ?? stateOf("failure", { message: "The archive request could not be completed." }), { host, onAction: retry });
   }
 
+  function drawFindings() {
+    const all = inventory?.findings ?? [];
+    const needle = filter.toLocaleLowerCase();
+    const visible = all.filter((finding) => `${finding.name} ${finding.title ?? ""} ${finding.reason ?? ""} ${finding.kind}`.toLocaleLowerCase().includes(needle));
+    findingsHost.replaceChildren(
+      h("p", { class: "ps-muted" }, `${findingSummary(inventory.finding_counts ?? {})} · findings are separate from episode lifecycle.`),
+      visible.length ? findingList(visible, "Storage findings") : h("p", {}, "No matching findings."));
+  }
+
   function drawInventory() {
     if (!inventory?.scanned_at) {
       objectsHost.replaceChildren();
+      findingsHost.replaceChildren(h("p", { class: "ps-muted" }, "Scan storage to classify findings. The scan cache is cleared on server restart."));
       return states.render(stateOf("empty", { heading: "No completed inventory", message: "Scan storage to read object checksums. The scan cache is cleared on server restart." }), { host: objectsHost });
     }
+    drawFindings();
     const items = (inventory.objects ?? []).filter((item) => item.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
     const rows = items.slice(0, limit).map((item) => h("li", {}, h("strong", {}, item.name), h("span", { class: "ps-muted" }, `${item.size} bytes`), h("code", {}, item.sha256)));
     objectsHost.replaceChildren(h("p", { class: "ps-muted" }, `Inventory as of ${new Date(inventory.scanned_at).toLocaleString()} · ${inventory.objects.length} objects · ${inventory.bytes} bytes. Files may have changed since this scan.`),
@@ -69,9 +108,13 @@ export function mountMediaArchive({ api, states, feeds, operations, search = "",
     if (!outcome.ok) return showFailure(outcome, previewHost, previewCleanup);
     const plan = outcome.body;
     const count = plan.candidates.length;
+    const findings = plan.findings ?? [];
     previewHost.replaceChildren(h("p", {}, `${count} candidates · ${plan.bytes} bytes of media`),
       h("p", { class: "ps-muted" }, plan.warning),
-      h("ul", { class: "ps-archive-objects" }, plan.candidates.map((item) => h("li", {}, h("strong", {}, item.title || item.episode_id), h("span", {}, item.name), h("span", {}, item.missing ? "Already missing" : `${item.size} bytes`), item.sha256 ? h("code", {}, item.sha256) : null))),
+      h("section", { class: "ps-archive-cleanup" }, h("h3", {}, "Findings"),
+        h("p", { class: "ps-muted" }, findingSummary(plan.finding_counts ?? {})),
+        findings.length ? findingList(findings, "Cleanup findings") : h("p", {}, "No storage findings for this feed.")),
+      h("ul", { class: "ps-archive-objects", "aria-label": "Cleanup candidates" }, plan.candidates.map((item) => h("li", {}, h("strong", {}, item.title || item.episode_id), h("span", {}, item.name), h("span", {}, item.missing ? "Already missing" : `${item.size} bytes`), item.sha256 ? h("code", {}, item.sha256) : null))),
       count
         ? h("section", { class: "ps-archive-cleanup" }, h("h3", {}, "Delete these files"),
           h("p", {}, `This deletes the media of the ${count} episodes above, ${plan.bytes} bytes, and rebuilds the feed. The episodes stay in its history as cleaned. It cannot be undone.`),

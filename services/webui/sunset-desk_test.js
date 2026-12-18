@@ -76,16 +76,22 @@ test("a saved state with a schedule warning is reported honestly", async () => {
   view.unmount();
 });
 
-function deletionApi({ deleteOutcome } = {}) {
-  const sent = [];
-  let gone = false;
-  const plan = {
+function deletionPlan(overrides = {}) {
+  return {
     feed: { id: "old", revision: 2, retired_at: "2026-12-01T00:00:00Z" },
     backup: null, files: [{ name: "old.xml", size: 10 }, { name: "old/e1.mp3", size: 2048 }], bytes: 2058, episodes: 1,
     records: { counts: [{ kind: "signal rules", count: 1 }], signal_rules: [{ id: 1, name: "pager" }] },
     effects: ["No Recovery Vault backup was made since the feed was retired, so one is created first."],
+    findings: [], blockers: [],
     token: "deletion-token", confirm: "old",
+    ...overrides,
   };
+}
+
+function deletionApi({ deleteOutcome, planOverrides } = {}) {
+  const sent = [];
+  let gone = false;
+  const plan = deletionPlan(planOverrides);
   const api = { request: async (path, options = {}) => {
     if (options.method === "POST") {
       sent.push({ path, body: options.body });
@@ -167,5 +173,28 @@ test("a deletion that stopped partway offers to finish, not to restore", async (
   await settle();
   assert.ok(button(view.page, "Finish deleting old"));
   assert.equal(button(view.page, "Restore old"), undefined);
+  view.unmount();
+});
+
+test("a blocked deletion plan lists blockers and disables confirmation", async () => {
+  const blockers = [
+    { kind: "protected", name: "old/e1.mp3", message: "Media old/e1.mp3 of protected or unpublished episode e1 is retained." },
+    { kind: "active_operation", message: "Operation \"Check\" (signature-job) is queued for this feed." },
+    { kind: "shared", name: "old/shared.mp3", message: "Object old/shared.mp3 is shared or has ambiguous ownership." },
+    { kind: "unknown", name: "old/mystery.bin", message: "Object old/mystery.bin is not classified for this feed." },
+  ];
+  const { api, sent } = deletionApi({ planOverrides: { blockers, findings: blockers.map((blocker) => ({ kind: blocker.kind, name: blocker.name ?? "", reason: blocker.message })) } });
+  const { view } = mountDesk(api, "?delete=old");
+  await settle();
+  assert.match(view.page.textContent, /Deletion is blocked/);
+  const list = view.page.querySelector('[aria-label="Deletion blockers"]');
+  assert.ok(list);
+  assert.match(list.textContent, /old\/e1\.mp3/);
+  assert.match(list.textContent, /queued for this feed/);
+  assert.match(list.textContent, /old\/shared\.mp3/);
+  assert.match(list.textContent, /old\/mystery\.bin/);
+  assert.equal(view.page.querySelector(".ps-typed-confirm"), null, "the typed confirmation is not offered while blocked");
+  assert.equal(button(view.page, "Delete old permanently"), undefined);
+  assert.deepEqual(sent, []);
   view.unmount();
 });

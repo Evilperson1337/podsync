@@ -72,6 +72,7 @@ export function mountSunsetDesk({ api, states, search = "", replace }) {
       return refused(outcome, planHost, "The deletion plan could not be read.");
     }
     const plan = outcome.body;
+    const blockers = plan.blockers ?? [];
     const result = h("div", { role: "status" });
     const records = plan.records.counts.map((item) => h("li", {}, `${item.count} ${item.kind}`));
     planHost.replaceChildren(
@@ -83,12 +84,19 @@ export function mountSunsetDesk({ api, states, search = "", replace }) {
         h("dt", {}, "Files in storage"), h("dd", {}, `${plan.files.length}, ${size(plan.bytes)}`),
         h("dt", {}, "Episode records"), h("dd", {}, String(plan.episodes)),
         h("dt", {}, "Signal rules"), h("dd", {}, plan.records.signal_rules.length ? plan.records.signal_rules.map((rule) => rule.name).join(", ") : "None")),
-      plan.files.length ? h("details", {}, h("summary", {}, `The ${plan.files.length} files`),
-        h("ul", { class: "ps-deletion-files" }, plan.files.map((file) => h("li", {}, h("code", {}, file.name), ` ${size(file.size)}`)))) : null,
-      records.length ? h("details", {}, h("summary", {}, "Management records"), h("ul", {}, records)) : null,
+      ...(plan.files.length ? [h("details", {}, h("summary", {}, `The ${plan.files.length} files`),
+        h("ul", { class: "ps-deletion-files" }, plan.files.map((file) => h("li", {}, h("code", {}, file.name), ` ${size(file.size)}`))))] : []),
+      ...(records.length ? [h("details", {}, h("summary", {}, "Management records"), h("ul", {}, records))] : []),
+      ...(blockers.length ? [h("section", { class: "ps-deletion-blockers" },
+        h("h3", {}, "Deletion is blocked"),
+        h("p", {}, "Resolve these blockers before deleting this feed. Nothing can be deleted yet."),
+        h("ul", { "aria-label": "Deletion blockers" }, blockers.map((blocker) =>
+          h("li", {}, h("strong", {}, blocker.kind), h("span", {}, blocker.message)))))] : []),
       h("h3", {}, "What deletion does"),
       h("ul", {}, plan.effects.map((effect) => h("li", {}, effect))),
-      typedConfirmation({ confirm: plan.confirm, actionLabel: `Delete ${plan.feed.id} permanently`, onConfirm: (typed) => remove(plan, typed, result) }),
+      ...(blockers.length
+        ? [h("p", { class: "ps-muted" }, "The delete confirmation stays disabled until these blockers are resolved.")]
+        : [typedConfirmation({ confirm: plan.confirm, actionLabel: `Delete ${plan.feed.id} permanently`, onConfirm: (typed) => remove(plan, typed, result) })]),
       result,
       h("button", { type: "button", onclick: () => choose("") }, "Cancel"));
   }

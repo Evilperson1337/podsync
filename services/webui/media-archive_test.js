@@ -13,9 +13,9 @@ const button = (root, label) => root.querySelectorAll("button").find((node) => n
 const PLAN = { feed_id: "show", candidates: [{ episode_id: "old", title: "Old episode", name: "show/old.mp3", size: 5, sha256: "checksum" }], bytes: 5,
   warning: "Dry run: nothing is deleted until the feed ID is typed to confirm.", token: "t-plan", confirm: "show" };
 
-function setup({ search = "", cleanup = { ok: true, status: 200, body: { deleted: 1, bytes: 5 } } } = {}) {
+function setup({ search = "", cleanup = { ok: true, status: 200, body: { deleted: 1, bytes: 5 } }, preview = PLAN } = {}) {
   let snapshot = { objects: [], bytes: 0 };
-  let plan = PLAN;
+  let plan = preview;
   const calls = [], paths = [], followed = [], announced = [];
   const finish = new Set();
   const api = { request: async (path, options = {}) => {
@@ -34,8 +34,8 @@ function setup({ search = "", cleanup = { ok: true, status: 200, body: { deleted
   shell.stage.append(view.page);
   const announce = states.announce;
   states.announce = (text) => { announced.push(text); announce(text); };
-  return { page: view.page, calls, paths, followed, announced, view, complete: () => {
-    snapshot = { objects: [{ name: "show/old.mp3", size: 5, sha256: "checksum" }], bytes: 5, scanned_at: "2026-12-12T00:00:00Z" };
+  return { page: view.page, calls, paths, followed, announced, view, complete: (overrides = {}) => {
+    snapshot = { objects: [{ name: "show/old.mp3", size: 5, sha256: "checksum" }], bytes: 5, scanned_at: "2026-12-12T00:00:00Z", ...overrides };
     for (const fn of finish) fn();
   } };
 }
@@ -106,4 +106,45 @@ test("inventory search stays in the URL and unmount stops refreshes", async () =
   assert.match(page.textContent, /No matching objects/);
   view.unmount(); const before = calls.length; complete(); await settle();
   assert.equal(calls.length, before);
+});
+
+test("findings are listed separately from the object inventory", async () => {
+  const { page, complete } = setup();
+  await settle();
+  complete({
+    findings: [
+      { kind: "missing", name: "show/gone.mp3", feed_id: "show", episode_id: "old", title: "Gone", reason: "Expected media for this episode is missing from storage." },
+      { kind: "shared", name: "show/shared.mp3", feed_id: "show", reason: "Referenced by more than one episode or feed." },
+      { kind: "protected", name: "show/keep.mp3", feed_id: "show", reason: "Media of a protected episode is retained." },
+      { kind: "staged", name: "show/part.mp3.tmp-1", feed_id: "show", reason: "Temporary staged object from an unfinished publish." },
+    ],
+    finding_counts: { missing: 1, shared: 1, protected: 1, staged: 1 },
+  });
+  await settle();
+  const findings = page.querySelector('[aria-label="Storage findings"]');
+  assert.ok(findings, "findings have their own list");
+  for (const name of ["show/gone.mp3", "show/shared.mp3", "show/keep.mp3", "show/part.mp3.tmp-1"]) {
+    assert.match(findings.textContent, new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  }
+  assert.match(page.textContent, /1 missing · 1 shared · 1 protected · 1 staged/);
+  const inventory = page.querySelector('[aria-label="Storage inventory"]');
+  assert.ok(inventory);
+  assert.doesNotMatch(inventory.textContent, /show\/gone\.mp3/, "findings are not mixed into the object inventory");
+  assert.match(inventory.textContent, /show\/old\.mp3/);
+});
+
+test("cleanup shows findings separately and does not offer shared objects for deletion", async () => {
+  const preview = {
+    ...PLAN, candidates: [], bytes: 0, findings: [
+      { kind: "shared", name: "show/shared.mp3", feed_id: "show", reason: "Referenced by more than one episode or feed." },
+    ], finding_counts: { shared: 1 },
+  };
+  const { page } = setup({ search: "?feed=show", preview });
+  await settle();
+  const findings = page.querySelector('[aria-label="Cleanup findings"]');
+  assert.ok(findings, "cleanup findings have their own list");
+  assert.match(findings.textContent, /show\/shared\.mp3/);
+  assert.match(page.textContent, /Referenced by more than one episode or feed/);
+  assert.match(page.textContent, /Nothing to clean up/);
+  assert.equal(button(page, "Delete 0 files"), undefined);
 });

@@ -438,8 +438,8 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-media-archive { min-width: 0; }
 .ps-media-archive label { display: grid; gap: .5rem; max-width: 35rem; }
 .ps-media-archive select, .ps-media-archive input { min-width: 0; max-width: 100%; }
-.ps-archive-objects { list-style: none; padding: 0; }
-.ps-archive-objects li { display: grid; gap: .5rem; padding: 1rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.ps-archive-objects, .ps-archive-findings { list-style: none; padding: 0; }
+.ps-archive-objects li, .ps-archive-findings li { display: grid; gap: .5rem; padding: 1rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .ps-media-archive code, .ps-media-archive pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ps-media-archive > button { justify-self: start; }
 
@@ -463,6 +463,9 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .ps-vault-plan dd { margin: 0; overflow-wrap: anywhere; }
 .ps-sunset-feeds li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; margin-block: .5rem; overflow-wrap: anywhere; }
 .ps-deletion-files code { overflow-wrap: anywhere; }
+.ps-deletion-blockers { display: grid; gap: .5rem; }
+.ps-deletion-blockers ul { list-style: none; padding: 0; display: grid; gap: .5rem; }
+.ps-deletion-blockers li { display: grid; gap: .25rem; overflow-wrap: anywhere; }
 .ps-vault-restore { min-width: 0; }
 
 /* Engine Room */
