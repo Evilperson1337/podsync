@@ -12,6 +12,15 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 )
 
+// XMLURL is the public address of a feed's RSS document: its ID with .xml, under hostname.
+func XMLURL(hostname, feedID string) string {
+	return fmt.Sprintf("%s/%s.xml", strings.TrimRight(hostname, "/"), feedID)
+}
+
+// BuildOPML renders an OPML document listing every feed in feeds with Config.OPML set, linking each
+// to its rendered RSS XML under hostname. A feed not yet present in db (e.g. its first update hasn't
+// completed) is skipped rather than failing the whole document, since OPML rebuilds run
+// independently of any single feed's update.
 func BuildOPML(ctx context.Context, feeds map[string]*Config, db feedProvider, hostname string) (string, error) {
 	doc := opml.OPML{Version: "1.0"}
 	doc.Head = opml.Head{Title: "Podsync feeds"}
@@ -23,7 +32,7 @@ func BuildOPML(ctx context.Context, feeds map[string]*Config, db feedProvider, h
 		}
 
 		f, err := db.GetFeed(ctx, feed.ID)
-		if err == model.ErrNotFound {
+		if errors.Is(err, model.ErrNotFound) {
 			// As we update OPML on per-feed basis, some feeds may not yet be populated in database.
 			log.Debugf("can't find configuration for feed %q, ignoring opml", feed.ID)
 			continue
@@ -35,7 +44,7 @@ func BuildOPML(ctx context.Context, feeds map[string]*Config, db feedProvider, h
 			Title:  f.Title,
 			Text:   f.Description,
 			Type:   "rss",
-			XMLURL: fmt.Sprintf("%s/%s.xml", strings.TrimRight(hostname, "/"), feed.ID),
+			XMLURL: XMLURL(hostname, feed.ID),
 		}
 
 		doc.Body.Outlines = append(doc.Body.Outlines, outline)

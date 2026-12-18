@@ -11,6 +11,9 @@ Signature trimming is built into the standard `podsync` binary and Docker image.
 
 When a downloaded episode is processed, the episode is analyzed once, each rule's signature is searched for, and all matched rules are applied in a single trim before the episode is published. Episodes with no match are published unchanged.
 
+The admin interface's **Signatures** tab can upload clips, check or scan downloaded episodes for them,
+apply a clip to an individual episode, and save it as a rule; see [Admin interface](admin.md#signatures).
+
 ### Rules in config.toml
 
 ```toml

@@ -1,0 +1,3133 @@
+{
+  "generatedAt": "2026-12-18T14:23:24.358Z",
+  "fixture": "e2e/global-setup.mjs",
+  "widths": [
+    1440,
+    390
+  ],
+  "routes": {
+    "library": {
+      "path": "/app/",
+      "title": "Library",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/library-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "On the air."
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "LibraryOn the air.Your sources, translated into podcasts.4 feeds in the collecti"
+            ],
+            "title": "Library · Podsync",
+            "currentNav": "Library",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 5
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/",
+          "reloadH1": "On the air.",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/library-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "On the air."
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "LibraryOn the air.Your sources, translated into podcasts.4 feeds in the collecti"
+            ],
+            "title": "Library · Podsync",
+            "currentNav": "Library",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 1,
+              "rgb(244, 233, 218)": 16
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/",
+          "reloadH1": "On the air.",
+          "axeViolations": []
+        }
+      }
+    },
+    "feed": {
+      "path": "/app/feeds/news%2Edaily",
+      "title": "Podcast details",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/feed-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Morning News"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "MMorning NewsThe collection / PodcastMorning NewsAda LovelaceNews · Audio podcas"
+            ],
+            "title": "Podcast details · Podsync",
+            "currentNav": "Library",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 2,
+              "rgb(244, 233, 218)": 7
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/news%2Edaily",
+          "reloadH1": "Morning News",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/feed-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Morning News"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "MMorning NewsThe collection / PodcastMorning NewsAda LovelaceNews · Audio podcas"
+            ],
+            "title": "Podcast details · Podsync",
+            "currentNav": "Library",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 3,
+              "rgb(244, 233, 218)": 18
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/news%2Edaily",
+          "reloadH1": "Morning News",
+          "axeViolations": []
+        }
+      }
+    },
+    "episode": {
+      "path": "/app/feeds/news%2Edaily/episodes/ep%201",
+      "title": "Episode details",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/episode-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "The morning briefing"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "MMorning NewsMorning News / EpisodeThe morning briefingDec 18, 2026 · 30 min · P"
+            ],
+            "title": "Episode details · Podsync",
+            "currentNav": "Library",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 2,
+              "rgb(244, 233, 218)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/news%2Edaily/episodes/ep%201",
+          "reloadH1": "The morning briefing",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/episode-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "The morning briefing"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "MMorning NewsMorning News / EpisodeThe morning briefingDec 18, 2026 · 30 min · P"
+            ],
+            "title": "Episode details · Podsync",
+            "currentNav": "Library",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 3,
+              "rgb(244, 233, 218)": 12
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/news%2Edaily/episodes/ep%201",
+          "reloadH1": "The morning briefing",
+          "axeViolations": []
+        }
+      }
+    },
+    "add-feed": {
+      "path": "/app/feeds/new",
+      "title": "Add feed",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/add-feed-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Create a podcast"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Library / New feedCreate a podcastBring a source into your collection, on your t"
+            ],
+            "title": "Add feed · Podsync",
+            "currentNav": "Add feed",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/new",
+          "reloadH1": "Create a podcast",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/add-feed-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Create a podcast"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Library / New feedCreate a podcastBring a source into your collection, on your t"
+            ],
+            "title": "Add feed · Podsync",
+            "currentNav": "Add feed",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/new",
+          "reloadH1": "Create a podcast",
+          "axeViolations": []
+        }
+      }
+    },
+    "feed-settings": {
+      "path": "/app/feeds/news%2Edaily/settings",
+      "title": "Feed configuration",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/feed-settings-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Morning News"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "← Back to podcastLibrary / Feed configurationMorning NewsManage the source, prod"
+            ],
+            "title": "Feed configuration · Podsync",
+            "currentNav": "Library",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/news%2Edaily/settings",
+          "reloadH1": "Morning News",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/feed-settings-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Morning News"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "← Back to podcastLibrary / Feed configurationMorning NewsManage the source, prod"
+            ],
+            "title": "Feed configuration · Podsync",
+            "currentNav": "Library",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 2,
+              "rgb(244, 233, 218)": 11
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/feeds/news%2Edaily/settings",
+          "reloadH1": "Morning News",
+          "axeViolations": []
+        }
+      }
+    },
+    "setup": {
+      "path": "/app/setup",
+      "title": "First-run setup",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/setup-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Set up your studio."
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "First runSet up your studio.Podsync created a starter configuration. Set global "
+            ],
+            "title": "First-run setup · Podsync",
+            "currentNav": "",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/setup",
+          "reloadH1": "Set up your studio.",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/setup-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Set up your studio."
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "First runSet up your studio.Podsync created a starter configuration. Set global "
+            ],
+            "title": "First-run setup · Podsync",
+            "currentNav": "",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 12
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/setup",
+          "reloadH1": "Set up your studio.",
+          "axeViolations": []
+        }
+      }
+    },
+    "publishing": {
+      "path": "/app/publishing",
+      "title": "Publishing Studio",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/publishing-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Publishing Studio"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "PublishingPublishing Studio"
+            ],
+            "title": "Publishing Studio · Podsync",
+            "currentNav": "Publishing Studio",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 4
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/publishing",
+          "reloadH1": "Publishing Studio",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/publishing-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Publishing Studio"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "PublishingPublishing Studio"
+            ],
+            "title": "Publishing Studio · Podsync",
+            "currentNav": "Publishing Studio",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 5
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/publishing",
+          "reloadH1": "Publishing Studio",
+          "axeViolations": []
+        }
+      }
+    },
+    "publishing-feed": {
+      "path": "/app/publishing/news%2Edaily",
+      "title": "Publishing Studio",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/publishing-feed-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Morning News"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "MMorning NewsStudio / ProductionMorning NewsNews · Audio podcast · YouTubeUpdate"
+            ],
+            "title": "Publishing Studio · Podsync",
+            "currentNav": "Publishing Studio",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 5,
+              "rgb(244, 233, 218)": 6
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/publishing/news%2Edaily",
+          "reloadH1": "Morning News",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/publishing-feed-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Morning News"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "MMorning NewsStudio / ProductionMorning NewsNews · Audio podcast · YouTubeUpdate"
+            ],
+            "title": "Publishing Studio · Podsync",
+            "currentNav": "Publishing Studio",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 17,
+              "rgb(232, 170, 115)": 6
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/publishing/news%2Edaily",
+          "reloadH1": "Morning News",
+          "axeViolations": []
+        }
+      }
+    },
+    "metadata-review": {
+      "path": "/app/metadata-review",
+      "title": "Metadata Review Studio",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/metadata-review-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Metadata Review Studio"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Studio / Metadata reviewMetadata Review StudioCompare each source value with the"
+            ],
+            "title": "Metadata Review Studio · Podsync",
+            "currentNav": "Metadata Review",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 6
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/metadata-review",
+          "reloadH1": "Metadata Review Studio",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/metadata-review-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Metadata Review Studio"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Studio / Metadata reviewMetadata Review StudioCompare each source value with the"
+            ],
+            "title": "Metadata Review Studio · Podsync",
+            "currentNav": "Metadata Review",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 7
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/metadata-review",
+          "reloadH1": "Metadata Review Studio",
+          "axeViolations": []
+        }
+      }
+    },
+    "ledger": {
+      "path": "/app/ledger",
+      "title": "Episode Ledger",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/ledger-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Episode Ledger"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Manage / EpisodesEpisode LedgerInspect every episode's lifecycle. Protection pre"
+            ],
+            "title": "Episode Ledger · Podsync",
+            "currentNav": "Episode Ledger",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 4
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/ledger",
+          "reloadH1": "Episode Ledger",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/ledger-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1200,
+                "clientWidth": 1200
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Episode Ledger"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Manage / EpisodesEpisode LedgerInspect every episode's lifecycle. Protection pre"
+            ],
+            "title": "Episode Ledger · Podsync",
+            "currentNav": "Episode Ledger",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 5
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/ledger",
+          "reloadH1": "Episode Ledger",
+          "axeViolations": []
+        }
+      }
+    },
+    "media-archive": {
+      "path": "/app/media-archive",
+      "title": "Media Archive",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/media-archive-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Media Archive"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Media Archive · Podsync",
+            "currentNav": "Media Archive",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/media-archive",
+          "reloadH1": "Media Archive",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/media-archive-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1200,
+                "clientWidth": 1200
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Media Archive"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Media Archive · Podsync",
+            "currentNav": "Media Archive",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/media-archive",
+          "reloadH1": "Media Archive",
+          "axeViolations": []
+        }
+      }
+    },
+    "publication-inspector": {
+      "path": "/app/publication-inspector",
+      "title": "Publication Inspector",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/publication-inspector-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Publication Inspector"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Publication Inspector · Podsync",
+            "currentNav": "Publication Inspector",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 5
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/publication-inspector",
+          "reloadH1": "Publication Inspector",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/publication-inspector-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1200,
+                "clientWidth": 1200
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Publication Inspector"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Publication Inspector · Podsync",
+            "currentNav": "Publication Inspector",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 6
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/publication-inspector",
+          "reloadH1": "Publication Inspector",
+          "axeViolations": []
+        }
+      }
+    },
+    "signal-desk": {
+      "path": "/app/signals",
+      "title": "Signal Desk",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/signal-desk-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Signal Desk"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Signal Desk · Podsync",
+            "currentNav": "Signal Desk",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/signals",
+          "reloadH1": "Signal Desk",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/signal-desk-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1200,
+                "clientWidth": 1200
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Signal Desk"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Signal Desk · Podsync",
+            "currentNav": "Signal Desk",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/signals",
+          "reloadH1": "Signal Desk",
+          "axeViolations": []
+        }
+      }
+    },
+    "sunset-desk": {
+      "path": "/app/sunset",
+      "title": "Sunset Desk",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/sunset-desk-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Sunset Desk"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Sunset Desk · Podsync",
+            "currentNav": "Sunset Desk",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/sunset",
+          "reloadH1": "Sunset Desk",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/sunset-desk-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1200,
+                "clientWidth": 1200
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Sunset Desk"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Sunset Desk · Podsync",
+            "currentNav": "Sunset Desk",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/sunset",
+          "reloadH1": "Sunset Desk",
+          "axeViolations": []
+        }
+      }
+    },
+    "engine-room": {
+      "path": "/app/engine-room",
+      "title": "Engine Room",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/engine-room-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Engine Room"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Engine Room · Podsync",
+            "currentNav": "Engine Room",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/engine-room",
+          "reloadH1": "Engine Room",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/engine-room-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1200,
+                "clientWidth": 1200
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Engine Room"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Engine Room · Podsync",
+            "currentNav": "Engine Room",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/engine-room",
+          "reloadH1": "Engine Room",
+          "axeViolations": []
+        }
+      }
+    },
+    "recovery-vault": {
+      "path": "/app/recovery-vault",
+      "title": "Recovery Vault",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/recovery-vault-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Recovery Vault"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Recovery Vault · Podsync",
+            "currentNav": "Recovery Vault",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/recovery-vault",
+          "reloadH1": "Recovery Vault",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/recovery-vault-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1200,
+                "clientWidth": 1200
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Recovery Vault"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Recovery Vault · Podsync",
+            "currentNav": "Recovery Vault",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/recovery-vault",
+          "reloadH1": "Recovery Vault",
+          "axeViolations": []
+        }
+      }
+    },
+    "publication-feed": {
+      "path": "/app/publication-inspector/news%2Edaily",
+      "title": "Publication Inspector",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/publication-feed-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Publication Inspector · Morning News"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Publication Inspector · Podsync",
+            "currentNav": "Publication Inspector",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/publication-inspector/news%2Edaily?before=2&after=3",
+          "reloadH1": "Publication Inspector · Morning News",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/publication-feed-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1200,
+                "clientWidth": 1200
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Publication Inspector · Morning News"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Publication Inspector · Podsync",
+            "currentNav": "Publication Inspector",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/publication-inspector/news%2Edaily?before=2&after=3",
+          "reloadH1": "Publication Inspector · Morning News",
+          "axeViolations": []
+        }
+      }
+    },
+    "publication-opml": {
+      "path": "/app/publication-inspector/opml",
+      "title": "Publication Inspector",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/publication-opml-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Publication Inspector · OPML"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Publication Inspector · Podsync",
+            "currentNav": "Publication Inspector",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/publication-inspector/opml?before=4&after=5",
+          "reloadH1": "Publication Inspector · OPML",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/publication-opml-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1200,
+                "clientWidth": 1200
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Publication Inspector · OPML"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Publication Inspector · Podsync",
+            "currentNav": "Publication Inspector",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/publication-inspector/opml?before=4&after=5",
+          "reloadH1": "Publication Inspector · OPML",
+          "axeViolations": []
+        }
+      }
+    },
+    "ledger-feed": {
+      "path": "/app/ledger/news%2Edaily",
+      "title": "Episode Ledger",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/ledger-feed-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Episode Ledger · Morning News"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Manage / EpisodesEpisode Ledger · Morning NewsInspect every episode's lifecycle."
+            ],
+            "title": "Episode Ledger · Podsync",
+            "currentNav": "Episode Ledger",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 5
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/ledger/news%2Edaily",
+          "reloadH1": "Episode Ledger · Morning News",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/ledger-feed-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1200,
+                "clientWidth": 1200
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Episode Ledger · Morning News"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Manage / EpisodesEpisode Ledger · Morning NewsInspect every episode's lifecycle."
+            ],
+            "title": "Episode Ledger · Podsync",
+            "currentNav": "Episode Ledger",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 6
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/ledger/news%2Edaily",
+          "reloadH1": "Episode Ledger · Morning News",
+          "axeViolations": []
+        }
+      }
+    },
+    "metadata-review-feed": {
+      "path": "/app/metadata-review/news%2Edaily",
+      "title": "Metadata Review Studio",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/metadata-review-feed-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Metadata Review Studio"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Studio / Metadata reviewMetadata Review StudioCompare each source value with the"
+            ],
+            "title": "Metadata Review Studio · Podsync",
+            "currentNav": "Metadata Review",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 7
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/metadata-review/news%2Edaily",
+          "reloadH1": "Metadata Review Studio",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/metadata-review-feed-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Metadata Review Studio"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Studio / Metadata reviewMetadata Review StudioCompare each source value with the"
+            ],
+            "title": "Metadata Review Studio · Podsync",
+            "currentNav": "Metadata Review",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 8
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/metadata-review/news%2Edaily",
+          "reloadH1": "Metadata Review Studio",
+          "axeViolations": []
+        }
+      }
+    },
+    "metadata-review-episode": {
+      "path": "/app/metadata-review/news%2Edaily/episodes/ep%201",
+      "title": "Metadata Review Studio",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/metadata-review-episode-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Metadata Review Studio"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Studio / Metadata reviewMetadata Review StudioCompare each source value with the"
+            ],
+            "title": "Metadata Review Studio · Podsync",
+            "currentNav": "Metadata Review",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(232, 170, 115)": 5
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/metadata-review/news%2Edaily/episodes/ep%201",
+          "reloadH1": "Metadata Review Studio",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/metadata-review-episode-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Metadata Review Studio"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Studio / Metadata reviewMetadata Review StudioCompare each source value with the"
+            ],
+            "title": "Metadata Review Studio · Podsync",
+            "currentNav": "Metadata Review",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 6
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/metadata-review/news%2Edaily/episodes/ep%201",
+          "reloadH1": "Metadata Review Studio",
+          "axeViolations": []
+        }
+      }
+    },
+    "account": {
+      "path": "/app/account",
+      "title": "Account",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/account-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Your account."
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Account / AdministratorYour account."
+            ],
+            "title": "Account · Podsync",
+            "currentNav": "Account",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/account",
+          "reloadH1": "Your account.",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/account-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 944,
+                "clientWidth": 944
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Your account."
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 1,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out",
+              "Account / AdministratorYour account."
+            ],
+            "title": "Account · Podsync",
+            "currentNav": "Account",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 11,
+              "rgb(232, 170, 115)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/account",
+          "reloadH1": "Your account.",
+          "axeViolations": []
+        }
+      }
+    },
+    "states": {
+      "path": "/app/states",
+      "title": "Shared states",
+      "widths": {
+        "390": {
+          "screenshot": "docs/release/design-score/states-390.png",
+          "layout": {
+            "viewport": 390,
+            "bodyWidth": 390,
+            "containers": {
+              "document": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "body": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "shell": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "workspace": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "stage": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              },
+              "page": {
+                "scrollWidth": 390,
+                "clientWidth": 390
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Shared states"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Shared states · Podsync",
+            "currentNav": "",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/states",
+          "reloadH1": "Shared states",
+          "axeViolations": []
+        },
+        "1440": {
+          "screenshot": "docs/release/design-score/states-1440.png",
+          "layout": {
+            "viewport": 1440,
+            "bodyWidth": 1440,
+            "containers": {
+              "document": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "body": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "shell": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "workspace": {
+                "scrollWidth": 1440,
+                "clientWidth": 1440
+              },
+              "stage": {
+                "scrollWidth": 1209,
+                "clientWidth": 1209
+              },
+              "page": {
+                "scrollWidth": 1200,
+                "clientWidth": 1200
+              }
+            },
+            "overflow": [],
+            "visibleH1": [
+              "Shared states"
+            ],
+            "visibleTopHeaders": 1,
+            "visiblePageHeaders": 0,
+            "visibleHeaders": [
+              "PodsyncadminSigned in as AdministratorSign out"
+            ],
+            "title": "Shared states · Podsync",
+            "currentNav": "",
+            "tokenBg": "#181614",
+            "tokenPanel": "#211c18",
+            "tokenAccent": "#e8aa73",
+            "tokenInk": "#f4e9da",
+            "shellDisplay": "flex"
+          },
+          "visibleSkeletons": 0,
+          "linkColors": {
+            "counts": {
+              "rgb(24, 22, 20)": 1,
+              "rgb(244, 233, 218)": 12
+            },
+            "offPalette": []
+          },
+          "pageErrors": [],
+          "consoleErrors": [],
+          "cspErrors": [],
+          "failedRequests": [],
+          "reloadUrl": "http://127.0.0.1:45241/app/states",
+          "reloadH1": "Shared states",
+          "axeViolations": []
+        }
+      }
+    }
+  }
+}

@@ -30,7 +30,8 @@ func TestConfigExampleIsValid(t *testing.T) {
 	assert.Len(t, feed.SignatureRules, 2)
 	assert.True(t, feed.Custom.SponsorBlockConfig().Enabled, "the SponsorBlock example must actually enable SponsorBlock")
 	assert.True(t, feed.Audiobookshelf.Enabled)
-	require.Len(t, feed.PostEpisodeDownload, 2)
-	assert.NoError(t, validateHooks("ID1", feed.PostEpisodeDownload, "post_episode_download"))
+	require.Len(t, feed.PostEpisodeDownload, 3)
+	assert.NoError(t, validateHooks("ID1", feed.PostEpisodeDownload, "post_episode_download", cfg.Hooks))
+	assert.Equal(t, cfg.Hooks.Allowed[0].Command, feed.PostEpisodeDownload[0].Command, "a named hook runs its allow-list command")
 	assert.Len(t, cfg.Tokens["vimeo"], 2)
 }

@@ -6,12 +6,19 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 )
 
+// Version identifies the on-disk schema layout, persisted alongside the data so a future release
+// can detect and migrate an older store.
 type Version int
 
+// CurrentVersion is the schema version written by this build of Podsync.
 const (
 	CurrentVersion = 1
 )
 
+// Storage persists feeds and episodes and exposes the derived health and publication summaries
+// consumed by the web and admin servers. Implementations must be safe for concurrent use: the
+// scheduler runs multiple feed updates in parallel, each touching only its own feed's episodes, but
+// the OPML publisher and /health endpoint read across all feeds concurrently with those updates.
 type Storage interface {
 	Close() error
 	Version() (int, error)

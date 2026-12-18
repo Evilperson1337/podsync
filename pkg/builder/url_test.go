@@ -180,6 +180,21 @@ func TestParseRumbleURL_User(t *testing.T) {
 	require.Equal(t, "SomeChannel", id)
 }
 
+// TestParseSoundcloudURL_UserProfileRejected locks in a real limitation of SoundCloudBuilder: a
+// plain user/profile URL is rejected at parse time rather than silently producing an empty feed,
+// since only playlist ("sets") URLs are supported.
+func TestParseSoundcloudURL_UserProfileRejected(t *testing.T) {
+	link, _ := url.ParseRequestURI("https://soundcloud.com/someuser")
+	_, _, err := parseSoundcloudURL(link)
+	require.Error(t, err)
+}
+
+func TestParseSoundcloudURL_Invalid(t *testing.T) {
+	link, _ := url.ParseRequestURI("https://soundcloud.com/")
+	_, _, err := parseSoundcloudURL(link)
+	require.Error(t, err)
+}
+
 func TestParseRumbleURL_Invalid(t *testing.T) {
 	link, _ := url.ParseRequestURI("https://rumble.com/")
 	_, _, err := parseRumbleURL(link)

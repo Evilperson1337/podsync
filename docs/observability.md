@@ -14,7 +14,7 @@ Health state is refreshed from persisted summaries and recomputed when necessary
 
 ## Debug metrics
 
-When [`server.debug_endpoints`](../services/web/server.go) is enabled, Podsync exposes [`/debug/vars`](../services/web/server.go).
+When [`server.debug_endpoints`](../services/web/server.go) is enabled, the admin interface exposes [`/debug/vars`](../services/admin/server.go), behind admin sign-in like every admin route. The public web server never serves it. With the admin interface off, the metrics are not reachable, and Podsync logs a warning at startup.
 
 Important counters include:
 

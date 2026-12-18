@@ -20,6 +20,8 @@ import (
 	"github.com/mxpv/podsync/pkg/ytdl"
 )
 
+// Downloader is the subset of ytdl.YoutubeDl the YouTube builder depends on: only playlist
+// metadata lookup, kept as a narrow interface rather than a dependency on the concrete type.
 type Downloader interface {
 	PlaylistMetadata(ctx context.Context, url string) (metadata ytdl.PlaylistMetadata, err error)
 }
@@ -32,12 +34,16 @@ const (
 	highAudioBytesPerSecond = 128000 / 8
 )
 
+// apiKey implements google.golang.org/api/googleapi.CallOption, so it can be passed directly to a
+// generated API call's Do(...) to add the YouTube Data API key as a "key" query parameter.
 type apiKey string
 
 func (key apiKey) Get() (string, string) {
 	return "key", string(key)
 }
 
+// YouTubeBuilder builds feeds from a YouTube channel, user, handle, or playlist via the YouTube
+// Data API v3. downloader is used only to fill in playlist cover art via yt-dlp; see Downloader.
 type YouTubeBuilder struct {
 	client     *youtube.Service
 	key        apiKey
@@ -188,6 +194,10 @@ func (yt *YouTubeBuilder) selectThumbnail(snippet *youtube.ThumbnailDetails, qua
 	return snippet.Default.Url
 }
 
+// GetVideoCount returns the number of videos in the channel/user/handle or playlist identified by
+// info, using a cheap API call (id/statistics fields only) rather than fetching the full video
+// list. It is not called by Build, which paginates through episodes directly; it is exposed for
+// callers that only need a count, e.g. to size a fetch plan before spending API quota on it.
 func (yt *YouTubeBuilder) GetVideoCount(ctx context.Context, info *model.Info) (uint64, error) {
 	switch info.LinkType {
 	case model.TypeChannel, model.TypeUser, model.TypeHandle:
@@ -275,7 +285,7 @@ func (yt *YouTubeBuilder) queryFeed(ctx context.Context, feed *model.Feed, info 
 		}
 		log.Infof("Playlist metadata: %v", metadata)
 		if len(metadata.Thumbnails) > 0 {
-			// best qualtiy thumbnail is the last one
+			// best quality thumbnail is the last one
 			feed.CoverArt = metadata.Thumbnails[len(metadata.Thumbnails)-1].Url
 		} else {
 			thumbnails = playlist.Snippet.Thumbnails
@@ -463,6 +473,7 @@ func (yt *YouTubeBuilder) queryItems(ctx context.Context, feed *model.Feed) erro
 	return nil
 }
 
+// Build implements Builder for a YouTube channel, user, handle, or playlist link (see ParseURL).
 func (yt *YouTubeBuilder) Build(ctx context.Context, cfg *feed.Config) (*model.Feed, error) {
 	info, err := ParseURL(cfg.URL)
 	if err != nil {
@@ -510,6 +521,7 @@ func (yt *YouTubeBuilder) Build(ctx context.Context, cfg *feed.Config) (*model.F
 	return _feed, nil
 }
 
+// NewYouTubeBuilder creates a YouTubeBuilder authenticated with a YouTube Data API v3 key.
 func NewYouTubeBuilder(key string, ytdlp Downloader) (*YouTubeBuilder, error) {
 	if key == "" {
 		return nil, errors.New("empty YouTube API key")

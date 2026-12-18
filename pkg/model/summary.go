@@ -2,6 +2,8 @@ package model
 
 import "time"
 
+// HealthSummary is the persisted cache of the last computed /health result (see services/web),
+// avoiding a full WalkFeeds/WalkEpisodes scan on every request.
 type HealthSummary struct {
 	Status            string         `json:"status"`
 	Timestamp         time.Time      `json:"timestamp"`
@@ -11,6 +13,8 @@ type HealthSummary struct {
 	ComputedAt        time.Time      `json:"computed_at"`
 }
 
+// PublicationSummary is a diagnostic record of the most recent feed XML and OPML publications (see
+// services/update.PublicationService), persisted for the admin dashboard.
 type PublicationSummary struct {
 	LastXMLBuildAt      time.Time `json:"last_xml_build_at,omitempty"`
 	LastXMLFeedID       string    `json:"last_xml_feed_id,omitempty"`

@@ -65,6 +65,133 @@ func TestBadger_GetFeed(t *testing.T) {
 	assert.Equal(t, feed, actual)
 }
 
+func TestBadger_GetFeedNotFound(t *testing.T) {
+	dir := t.TempDir()
+
+	db, err := NewBadger(&Config{Dir: dir})
+	require.NoError(t, err)
+	defer db.Close()
+
+	_, err = db.GetFeed(testCtx, "does-not-exist")
+	assert.ErrorIs(t, err, model.ErrNotFound)
+}
+
+// TestBadger_AddFeedDoesNotOverwriteExistingEpisodes locks in the documented AddFeed contract
+// (see the Storage interface): re-adding a feed must merge in new episodes without clobbering
+// fields already recorded on existing ones, since the update pipeline calls AddFeed on every feed
+// refresh to persist newly discovered episodes alongside ones already being downloaded/published.
+func TestBadger_AddFeedDoesNotOverwriteExistingEpisodes(t *testing.T) {
+	dir := t.TempDir()
+
+	db, err := NewBadger(&Config{Dir: dir})
+	require.NoError(t, err)
+	defer db.Close()
+
+	feed := getFeed()
+	require.NoError(t, db.AddFeed(testCtx, feed.ID, feed))
+
+	// Simulate progress recorded on episode 1 between two AddFeed calls (e.g. it was downloaded),
+	// and a newly discovered episode 3 arriving on the second refresh.
+	require.NoError(t, db.UpdateEpisode(feed.ID, "1", func(episode *model.Episode) error {
+		episode.Status = model.EpisodeDownloaded
+		episode.Size = 999
+		return nil
+	}))
+
+	refreshed := getFeed()
+	refreshed.Episodes = append(refreshed.Episodes, &model.Episode{ID: "3", Title: "Episode title 3", Order: "3"})
+	require.NoError(t, db.AddFeed(testCtx, refreshed.ID, refreshed))
+
+	episode1, err := db.GetEpisode(testCtx, feed.ID, "1")
+	require.NoError(t, err)
+	assert.Equal(t, model.EpisodeDownloaded, episode1.Status, "progress recorded before the refresh must survive it")
+	assert.EqualValues(t, 999, episode1.Size)
+
+	episode3, err := db.GetEpisode(testCtx, feed.ID, "3")
+	require.NoError(t, err)
+	assert.Equal(t, "Episode title 3", episode3.Title, "an episode newly seen on refresh must still be added")
+}
+
+func TestBadger_GetEpisodeNotFound(t *testing.T) {
+	dir := t.TempDir()
+
+	db, err := NewBadger(&Config{Dir: dir})
+	require.NoError(t, err)
+	defer db.Close()
+
+	feed := getFeed()
+	require.NoError(t, db.AddFeed(testCtx, feed.ID, feed))
+
+	_, err = db.GetEpisode(testCtx, feed.ID, "does-not-exist")
+	assert.ErrorIs(t, err, model.ErrNotFound)
+}
+
+func TestBadger_DeleteEpisode(t *testing.T) {
+	dir := t.TempDir()
+
+	db, err := NewBadger(&Config{Dir: dir})
+	require.NoError(t, err)
+	defer db.Close()
+
+	feed := getFeed()
+	require.NoError(t, db.AddFeed(testCtx, feed.ID, feed))
+
+	require.NoError(t, db.DeleteEpisode(feed.ID, "1"))
+
+	_, err = db.GetEpisode(testCtx, feed.ID, "1")
+	assert.ErrorIs(t, err, model.ErrNotFound)
+
+	// The sibling episode must be unaffected.
+	remaining, err := db.GetEpisode(testCtx, feed.ID, "2")
+	require.NoError(t, err)
+	assert.Equal(t, "2", remaining.ID)
+}
+
+func TestBadger_HealthSummaryRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+
+	db, err := NewBadger(&Config{Dir: dir})
+	require.NoError(t, err)
+	defer db.Close()
+
+	_, err = db.GetHealthSummary(testCtx)
+	assert.ErrorIs(t, err, model.ErrNotFound, "no summary has been computed yet")
+
+	summary := &model.HealthSummary{Status: "unhealthy", FailedEpisodes: 3, ComputedAt: time.Now().UTC()}
+	require.NoError(t, db.SetHealthSummary(testCtx, summary))
+
+	actual, err := db.GetHealthSummary(testCtx)
+	require.NoError(t, err)
+	assert.Equal(t, summary.Status, actual.Status)
+	assert.Equal(t, summary.FailedEpisodes, actual.FailedEpisodes)
+
+	// A later Set replaces the summary in place, it does not merge or accumulate.
+	require.NoError(t, db.SetHealthSummary(testCtx, &model.HealthSummary{Status: "healthy"}))
+	actual, err = db.GetHealthSummary(testCtx)
+	require.NoError(t, err)
+	assert.Equal(t, "healthy", actual.Status)
+	assert.Zero(t, actual.FailedEpisodes)
+}
+
+func TestBadger_PublicationSummaryRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+
+	db, err := NewBadger(&Config{Dir: dir})
+	require.NoError(t, err)
+	defer db.Close()
+
+	_, err = db.GetPublicationSummary(testCtx)
+	assert.ErrorIs(t, err, model.ErrNotFound)
+
+	summary := &model.PublicationSummary{LastXMLFeedID: "feed-1", XMLBuildCount: 2}
+	require.NoError(t, db.SetPublicationSummary(testCtx, summary))
+
+	actual, err := db.GetPublicationSummary(testCtx)
+	require.NoError(t, err)
+	assert.Equal(t, "feed-1", actual.LastXMLFeedID)
+	assert.Equal(t, 2, actual.XMLBuildCount)
+}
+
 func TestBadger_WalkFeeds(t *testing.T) {
 	dir := t.TempDir()
 

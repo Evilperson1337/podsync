@@ -1,3 +1,6 @@
+// Command audiosplitdetect is a standalone debug tool for pkg/audiosig: given an input recording
+// and a signature clip, it runs signature detection and prints the match, and can optionally trim
+// the input at the detected split point. It is not used by the podsync binary itself.
 package main
 
 import (

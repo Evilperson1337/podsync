@@ -12,10 +12,12 @@ import (
 	"github.com/pkg/errors"
 )
 
+// TwitchBuilder builds feeds from a Twitch user's past broadcasts (VODs) using the Helix API.
 type TwitchBuilder struct {
 	client *helix.Client
 }
 
+// Build implements Builder by resolving cfg.URL's Twitch user and listing their VODs.
 func (t *TwitchBuilder) Build(_ctx context.Context, cfg *feed.Config) (*model.Feed, error) {
 	info, err := ParseURL(cfg.URL)
 	if err != nil {
@@ -104,6 +106,8 @@ func (t *TwitchBuilder) Build(_ctx context.Context, cfg *feed.Config) (*model.Fe
 	return nil, errors.New("unsupported feed type")
 }
 
+// NewTwitchBuilder creates a TwitchBuilder authenticated with a Twitch application's client
+// credentials, given as "CLIENT_ID:CLIENT_SECRET".
 func NewTwitchBuilder(clientIDSecret string) (*TwitchBuilder, error) {
 	parts := strings.Split(clientIDSecret, ":")
 	if len(parts) != 2 {
