@@ -37,6 +37,11 @@ const (
 	UpdateSucceeded Type = "update_succeeded"
 	FeedRetired     Type = "feed_retired"
 	FeedRestored    Type = "feed_restored"
+	FeedPaused      Type = "feed_paused"
+	FeedResumed     Type = "feed_resumed"
+	FeedArchived    Type = "feed_archived"
+	FeedUnpublished Type = "feed_unpublished"
+	FeedRepublished Type = "feed_republished"
 	// FeedStateCorrected records that startup changed a feed's schedule or
 	// update gate to match its stored lifecycle state.
 	FeedStateCorrected Type = "feed_state_corrected"
@@ -57,6 +62,11 @@ var definitions = []Definition{
 	{UpdateSucceeded, "Update succeeded", Info, true},
 	{FeedRetired, "Feed retired", Warning, true},
 	{FeedRestored, "Feed restored", Info, true},
+	{FeedPaused, "Feed paused", Info, true},
+	{FeedResumed, "Feed resumed", Info, true},
+	{FeedArchived, "Feed archived", Warning, true},
+	{FeedUnpublished, "Feed unpublished", Warning, true},
+	{FeedRepublished, "Feed republished", Info, true},
 	{FeedStateCorrected, "Feed state corrected", Warning, true},
 	{FeedDeleted, "Feed deleted", Warning, true},
 	{StorageNearlyFull, "Storage nearly full", Critical, false},
