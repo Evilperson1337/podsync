@@ -122,3 +122,22 @@ func TestNoCredentialOrPersonalRoutes(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, rec.Code, path)
 	}
 }
+
+// AUTH-02: an enclosure answers a range request with only the bytes asked for, the same for every
+// caller, so players can seek without credentials.
+func TestEnclosureRangeRequestsAreServedPartially(t *testing.T) {
+	srv := publicServer(t)
+	for who, req := range withCredentials("/news/episode.mp3") {
+		req.Header.Set("Range", "bytes=0-8")
+		rec := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusPartialContent, rec.Code, who)
+		assert.Equal(t, "bytes 0-8/21", rec.Header().Get("Content-Range"), who)
+		assert.Equal(t, "synthetic", rec.Body.String(), who)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/news/episode.mp3", nil)
+	req.Header.Set("Range", "bytes=100-200")
+	rec := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusRequestedRangeNotSatisfiable, rec.Code, "a range past the end is refused")
+}

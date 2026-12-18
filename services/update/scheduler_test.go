@@ -81,6 +81,37 @@ func TestSchedulerDeduplicatesQueuedAndRunningFeeds(t *testing.T) {
 	assert.Equal(t, []string{"feed-a", "feed-a"}, updater.order)
 }
 
+// SCH-01: a schedule change that fires while the feed's run is in flight starts no second run of
+// that feed, and the next run after it finishes is accepted.
+func TestScheduleChangeDuringARunStartsNoOverlappingRun(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	updater := &schedulerTestUpdater{entered: make(chan string, 4), release: make(chan struct{})}
+	scheduler := NewScheduler(updater, 2, 4)
+	scheduler.Start(ctx)
+	t.Cleanup(scheduler.Stop)
+
+	require.True(t, scheduler.Enqueue(&feed.Config{ID: "feed-a", UpdatePeriod: time.Hour}))
+	<-updater.entered
+	changed := &feed.Config{ID: "feed-a", CronSchedule: "*/5 * * * *"}
+	assert.False(t, scheduler.Enqueue(changed), "the changed schedule's first tick is refused while the run is in flight")
+	assert.Equal(t, 1, scheduler.InFlight())
+	assert.Equal(t, 0, scheduler.QueueDepth())
+
+	updater.release <- struct{}{}
+	require.Eventually(t, func() bool { return scheduler.InFlight() == 0 }, time.Second, 5*time.Millisecond)
+	require.True(t, scheduler.Enqueue(changed))
+	<-updater.entered
+	updater.release <- struct{}{}
+	require.Eventually(t, func() bool { return scheduler.InFlight() == 0 }, time.Second, 5*time.Millisecond)
+
+	updater.mu.Lock()
+	defer updater.mu.Unlock()
+	assert.Equal(t, []string{"feed-a", "feed-a"}, updater.order)
+	assert.Equal(t, 1, updater.maxTotal, "the two runs never overlapped")
+}
+
 func TestSchedulerRunsDifferentFeedsConcurrently(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

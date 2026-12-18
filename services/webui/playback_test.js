@@ -3,6 +3,8 @@ import "./components/app-shell.js";
 import "./components/player.js";
 import { createStateView } from "./state-view.js";
 import { createPlayback } from "./playback.js";
+import { createRouter } from "./router.js";
+import { ADMINISTRATOR } from "./routes.js";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
@@ -250,4 +252,57 @@ test("an expired session reports playback as stopped", async () => {
   document.dispatchEvent(new CustomEvent("ps-session-expired"));
   assert.equal(playback.playing, false);
   assert.deepEqual(seen.at(-1), null);
+});
+
+// UI-02: an in-app navigation replaces the stage inside the shell, leaving the one player and its
+// audio element playing the same episode.
+test("playback continues across an in-app navigation", async (t) => {
+  const { shell, player, audio, playback } = setup();
+  await playback.play(NIGHT);
+  const entries = [new URL("http://admin.example.com/app/")];
+  let index = 0;
+  const popListeners = new Set();
+  const location = {
+    get href() { return entries[index].href; },
+    get origin() { return entries[index].origin; },
+    get pathname() { return entries[index].pathname; },
+    get search() { return entries[index].search; },
+    assign() {},
+  };
+  const win = {
+    location,
+    document: globalThis.document,
+    history: {
+      pushState(_state, _title, url) {
+        entries.splice(index + 1, Infinity, new URL(url, location.href));
+        index += 1;
+      },
+      replaceState(_state, _title, url) {
+        entries[index] = new URL(url, location.href);
+      },
+    },
+    addEventListener(type, listener) { if (type === "popstate") popListeners.add(listener); },
+    removeEventListener(type, listener) { if (type === "popstate") popListeners.delete(listener); },
+  };
+  const paths = [];
+  const router = createRouter({
+    role: ADMINISTRATOR,
+    window: win,
+    render(state) {
+      paths.push(state.path);
+      const heading = document.createElement("h1");
+      shell.stage.replaceChildren(heading);
+      return { heading };
+    },
+  });
+  t.after(() => router.stop());
+  router.start();
+  router.navigate("/app/feeds/news");
+
+  assert.deepEqual(paths, ["/app/", "/app/feeds/news"], "the router drew both pages");
+  assert.equal(shell.player.contains(player), true, "the player stays in the shell, outside the replaced stage");
+  assert.equal(player.querySelector("audio"), audio, "navigation keeps the same audio element");
+  assert.equal(audio.paused, false, "playback keeps going");
+  assert.equal(audio.getAttribute("src"), "/api/feeds/night%20shift%2F2/episodes/e%231%3Fx/media");
+  assert.deepEqual(playback.current, NIGHT);
 });

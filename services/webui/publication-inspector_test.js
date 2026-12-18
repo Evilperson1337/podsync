@@ -81,3 +81,19 @@ test("a link to one revision stays in the single-revision view", async () => {
   assert.equal(calls.some((call) => call.path.includes("/compare?")), false);
   assert.deepEqual(paths, ["?after=1"]);
 });
+
+// PUB-01: the inspector reports what the server answered and never claims that podcast apps or
+// subscribers received or synced the revision.
+test("after a rebuild and a probe nothing claims that podcast apps synced", async () => {
+  const { page } = setup();
+  await settle();
+  button(page, "Rebuild RSS")?.click();
+  await settle();
+  button(page, "Rebuild")?.click();
+  await settle();
+  page.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }));
+  await settle();
+  assert.match(page.textContent, /HTTP 200/);
+  assert.doesNotMatch(page.textContent, /\b(subscribers?|podcast apps?|clients?)\b[^.]*\b(received|synced|updated|notified|have)\b/i);
+  assert.doesNotMatch(page.textContent, /\bdelivered to\b/i);
+});

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	log "github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -69,4 +70,36 @@ func TestOriginalSeconds(t *testing.T) {
 	assert.Equal(t, 100.0, originalSeconds(&model.Episode{Duration: 90, Trim: &model.TrimRecord{OriginalSeconds: 100}}))
 	assert.Zero(t, originalSeconds(&model.Episode{Duration: 90, Trim: &model.TrimRecord{}}), "trimmed with no recorded original: unknown")
 	assert.Zero(t, originalSeconds(nil))
+}
+
+// AUDIO-01: no submitted segments (the expected skip) and a SponsorBlock outage are recorded under
+// different states in the episode's trim record. Neither fails the episode, so neither raises an
+// update failure; only the outage is reported as a warning.
+func TestSponsorBlockOutageAndExpectedSkipAreRecordedApart(t *testing.T) {
+	config := &feed.Config{ID: "show", Custom: feed.Custom{SponsorBlock: feed.SponsorBlock{Enabled: true, Categories: []string{"sponsor"}}}}
+	collect := func(m *Manager) (*model.TrimRecord, []matchedRule) {
+		record := &model.TrimRecord{}
+		matches, err := m.collectSponsorBlockMatches(context.Background(), config, &model.Episode{ID: "abc"}, record, log.NewEntry(log.New()))
+		require.NoError(t, err, "SponsorBlock never fails the episode")
+		return record, matches
+	}
+
+	skipped, matches := collect(newPlanManager(nil, nil))
+	assert.Empty(t, matches)
+	assert.Equal(t, []model.TrimSource{{Source: "sponsorblock", State: sponsorBlockOK, Selected: []string{"sponsor"}}}, skipped.Sources)
+
+	outage, matches := collect(newPlanManager(nil, errors.New("503 from the API")))
+	assert.Empty(t, matches)
+	require.Len(t, outage.Sources, 1)
+	assert.Equal(t, sponsorBlockUnavailable, outage.Sources[0].State)
+	assert.Contains(t, outage.Sources[0].Message, "503 from the API")
+
+	for _, line := range TrimReport("abc.mp3", "abc", skipped) {
+		assert.NotEqual(t, ReportWarn, line.Tone, "no submitted segments is not a warning: %s", line.Text)
+	}
+	warned := false
+	for _, line := range TrimReport("abc.mp3", "abc", outage) {
+		warned = warned || line.Tone == ReportWarn
+	}
+	assert.True(t, warned, "the outage is reported")
 }

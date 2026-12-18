@@ -86,3 +86,27 @@ func TestStorageMigrationRefusesEnvironmentStorageOverride(t *testing.T) {
 	_, err := prepareStorageMigration(path, target)
 	require.Error(t, err)
 }
+
+// STORE-02: the configuration backup written by the storage switch restores the local storage
+// configuration, leaving the source media in place and the public hostname unchanged.
+func TestStorageMigrationRollbackRestoresLocalConfiguration(t *testing.T) {
+	path, target := migrationConfigs(t, ".toml")
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+	plan, err := prepareStorageMigration(path, target)
+	require.NoError(t, err)
+	require.NoError(t, switchMigrationConfig(plan))
+	backups, err := filepath.Glob(path + ".bak.storage-*")
+	require.NoError(t, err)
+	require.Len(t, backups, 1)
+	backup, err := os.ReadFile(backups[0])
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, backup, 0600))
+
+	config, err := LoadConfig(path)
+	require.NoError(t, err)
+	assert.Equal(t, "local", config.Storage.Type, "the backup restores local storage")
+	assert.Equal(t, bytes.Clone(before), backup, "the backup is the exact prior configuration")
+	assert.Equal(t, "https://pods.example.test", config.Server.Hostname, "subscriber addresses keep their host")
+	assert.DirExists(t, plan.root, "the source media stays in place")
+}

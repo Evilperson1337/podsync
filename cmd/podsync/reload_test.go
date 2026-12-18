@@ -520,3 +520,19 @@ func TestWatchConfigFileSettles(t *testing.T) {
 	case <-time.After(150 * time.Millisecond):
 	}
 }
+
+// SCH-01: a feed that sets both cron_schedule and update_period runs on its cron_schedule, before
+// and after a schedule change, and the change leaves one entry for the feed.
+func TestCronScheduleWinsOverUpdatePeriodAcrossAChange(t *testing.T) {
+	c := newFakeCron()
+	schedule := newFeedSchedule(c, &fakeQueue{}, false)
+	_, err := schedule.Apply(feedsOf(&feed.Config{ID: "both", URL: "a", UpdatePeriod: 2 * time.Hour, CronSchedule: "0 */3 * * *"}))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"0 */3 * * *"}, valuesOf(c.entries))
+
+	changes, err := schedule.Apply(feedsOf(&feed.Config{ID: "both", URL: "a", UpdatePeriod: time.Hour, CronSchedule: "30 4 * * *"}))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"both"}, changes.Updated)
+	assert.Equal(t, []string{"30 4 * * *"}, valuesOf(c.entries), "one entry, from the new cron_schedule")
+	assert.Len(t, c.removed, 1, "the old entry is removed")
+}

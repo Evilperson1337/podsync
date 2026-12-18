@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,6 +155,45 @@ func TestImportExportRoundTripKeepsEffectiveSettings(t *testing.T) {
 	require.Len(t, second, len(first))
 	for i := range first {
 		assert.Equal(t, first[i].Canonical, second[i].Canonical, "feeds.%s canonical form is not stable", first[i].ID)
+	}
+}
+
+// CFG-01: the 15-feed fixture imports into an isolated store as exactly 15 feeds, and no token
+// from its [tokens] table reaches the store's files or the exported feeds.
+func TestFixtureImportKeepsFifteenFeedsAndNoSecrets(t *testing.T) {
+	ctx := context.Background()
+	fixture := string(readFixture(t))
+	secrets := []string{"synthetic-youtube-key-1", "synthetic-youtube-key-2", "synthetic-vimeo-key"}
+	for _, secret := range secrets {
+		require.Contains(t, fixture, secret, "the fixture must hold the token this test looks for")
+	}
+
+	dir := t.TempDir()
+	store, _, err := mgmtstore.Open(ctx, filepath.Join(dir, "management.db"))
+	require.NoError(t, err)
+	imported, err := importConfigFile(ctx, store, parityFixture, []byte(fixture))
+	require.NoError(t, err)
+	assert.Equal(t, 15, imported)
+	stored, err := store.Feeds(ctx)
+	require.NoError(t, err)
+	assert.Len(t, stored, 15)
+	exported, err := exportFeeds(ctx, store, false)
+	require.NoError(t, err)
+	assert.Len(t, exported, 15)
+	require.NoError(t, store.Close())
+
+	for _, secret := range secrets {
+		assert.NotContains(t, fmt.Sprintf("%v", exported), secret, "the exported feeds hold a token")
+	}
+	files, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	for _, file := range files {
+		data, err := os.ReadFile(filepath.Join(dir, file.Name()))
+		require.NoError(t, err)
+		for _, secret := range secrets {
+			assert.NotContains(t, string(data), secret, "%s holds a token", file.Name())
+		}
 	}
 }
 
