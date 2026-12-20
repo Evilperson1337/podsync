@@ -12,10 +12,15 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 )
 
+// SoundCloudBuilder builds feeds from public SoundCloud playlists ("sets") via the unofficial
+// soundcloudapi client, which manages its own public client ID rather than requiring one from
+// Podsync's configuration. SoundCloud user/profile URLs are not supported: only
+// soundcloud.com/<user>/sets/<name> links resolve to a feed.
 type SoundCloudBuilder struct {
 	client *soundcloudapi.API
 }
 
+// Build implements Builder by resolving cfg.URL's SoundCloud playlist and listing its tracks.
 func (s *SoundCloudBuilder) Build(_ctx context.Context, cfg *feed.Config) (*model.Feed, error) {
 	info, err := ParseURL(cfg.URL)
 	if err != nil {
@@ -82,6 +87,8 @@ func (s *SoundCloudBuilder) Build(_ctx context.Context, cfg *feed.Config) (*mode
 	return nil, errors.New(("unsupported soundcloud feed type"))
 }
 
+// NewSoundcloudBuilder creates a SoundCloudBuilder. SoundCloud requires no API key from Podsync's
+// configuration, so New passes none.
 func NewSoundcloudBuilder() (*SoundCloudBuilder, error) {
 	sc, err := soundcloudapi.New(soundcloudapi.APIOptions{})
 	if err != nil {

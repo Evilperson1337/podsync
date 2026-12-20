@@ -72,6 +72,23 @@ categories = ["sponsor", "intro"]
 
 When `enabled = false`, SponsorBlock is ignored for that feed even if categories are present.
 
+### Filtering by votes
+
+Segments are community submissions. `min_votes` ignores submissions with fewer votes than the threshold, unless a SponsorBlock moderator locked them:
+
+```toml
+[feeds.crowder.custom.sponsorblock]
+enabled = true
+categories = ["sponsor", "selfpromo"]
+min_votes = 3
+```
+
+The default `0` accepts every segment the API returns. A segment is also ignored when it was submitted for a video whose length differs from the episode's by more than 10 seconds or 5% (a re-upload or an edit, where the times would be wrong). Ignored segments still show, with the reason, on the episode's skip-segments page in the admin interface.
+
+### Lookups
+
+Podsync asks the SponsorBlock API for every supported category (the API returns only `sponsor` unless categories are requested by name), retries rate limiting and server errors a few times, and reuses a lookup for ten minutes. If SponsorBlock cannot be reached, the episode is processed without it and the failure is recorded on the episode.
+
 The older flat keys are still supported directly under `[feeds.<id>.custom]`:
 
 ```toml

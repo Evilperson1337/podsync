@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -448,6 +449,43 @@ data_dir = "/data"
 	})
 }
 
+func TestLoadConfig_ValidatesFeedIDsAndExtensions(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.toml")
+	for _, id := range []string{"../escape", "a/b", `a\b`, ".", "..", ".hidden", ""} {
+		content := fmt.Sprintf("[feeds.%q]\nurl = \"https://example.com/x\"\n", id)
+		_, err := loadConfigData(configPath, []byte(content))
+		require.Error(t, err, "feed ID %q must be rejected", id)
+		assert.Contains(t, err.Error(), "feed ID", "feed ID %q", id)
+	}
+	for _, id := range []string{"news.daily", "my show", "any_feed-ID"} {
+		content := fmt.Sprintf("[feeds.%q]\nurl = \"https://example.com/x\"\n", id)
+		_, err := loadConfigData(configPath, []byte(content))
+		require.NoError(t, err, "feed ID %q must be accepted", id)
+	}
+
+	t.Run("unsafe custom extension", func(t *testing.T) {
+		for _, extension := range []string{"../m4a", "m4a/../../x", `m4a\x`, "m 4a", ".m4a"} {
+			content := fmt.Sprintf(`
+[feeds.show]
+url = "https://example.com/x"
+format = "custom"
+custom_format = { youtube_dl_format = "bestaudio", extension = %q }
+`, extension)
+			_, err := loadConfigData(configPath, []byte(content))
+			require.Error(t, err, extension)
+			assert.Contains(t, err.Error(), "custom_format.extension", extension)
+		}
+		content := `
+[feeds.show]
+url = "https://example.com/x"
+format = "custom"
+custom_format = { youtube_dl_format = "bestaudio", extension = "m4a" }
+`
+		_, err := loadConfigData(configPath, []byte(content))
+		require.NoError(t, err)
+	})
+}
+
 func TestLoadConfig_ValidatesCustomFormatHooksAndS3Hostname(t *testing.T) {
 	t.Run("custom format requires extension and youtube-dl format", func(t *testing.T) {
 		const file = `
@@ -816,4 +854,27 @@ func TestLoadConfig_InvalidCronSchedule(t *testing.T) {
 	_, err := LoadConfig(path)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `invalid cron_schedule "every day at 3" for "A"`)
+}
+
+func TestLoadConfig_SkipOptionValidation(t *testing.T) {
+	for name, extra := range map[string]string{
+		"negative min_votes":    "[feeds.A.custom.sponsorblock]\nenabled = true\ncategories = [\"sponsor\"]\nmin_votes = -2\n",
+		"bad silence threshold": "[feeds.A.silence]\nenabled = true\nthreshold_db = 12\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := setup(t, "[server]\ndata_dir = \"/data\"\n\n[feeds.A]\nurl = \"https://www.youtube.com/channel/UC123\"\n"+extra)
+			defer os.Remove(path)
+			_, err := LoadConfig(path)
+			require.Error(t, err)
+		})
+	}
+
+	path := setup(t, "[server]\ndata_dir = \"/data\"\n\n[feeds.A]\nurl = \"https://www.youtube.com/channel/UC123\"\n[feeds.A.custom.sponsorblock]\nenabled = true\ncategories = [\"sponsor\"]\nmin_votes = 3\n[feeds.A.silence]\nenabled = true\nmin_seconds = 4\n")
+	defer os.Remove(path)
+	config, err := LoadConfig(path)
+	require.NoError(t, err)
+	feedConfig := config.Feeds["A"]
+	assert.Equal(t, 3, feedConfig.Custom.SponsorBlockConfig().MinVotes)
+	assert.True(t, feedConfig.Silence.Enabled)
+	assert.EqualValues(t, 4, feedConfig.Silence.MinSeconds)
 }

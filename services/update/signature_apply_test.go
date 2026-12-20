@@ -25,6 +25,61 @@ func TestBuildTrimPlanMergesRemoveSegments(t *testing.T) {
 	}
 }
 
+// TestBuildTrimOperationClampsToInputBounds covers the two boundary clamps in buildTrimOperation:
+// PreSeconds/PostSeconds pushing the operation's range past the start or end of the input must be
+// clamped rather than producing a negative start or an end beyond the actual media duration.
+func TestBuildTrimOperationClampsToInputBounds(t *testing.T) {
+	match := matchedRule{
+		rule:   SignatureRule{Action: "cut_before", PreSeconds: 30, PostSeconds: 30},
+		result: audiosig.Result{SignatureStart: 5 * time.Second, SignatureEnd: 55 * time.Second},
+	}
+	op, ok := buildTrimOperation(60*time.Second, match, log.New())
+	if !ok {
+		t.Fatal("expected a valid trim operation")
+	}
+	if op.range_ != (timeRange{start: 0, end: 60 * time.Second}) {
+		t.Fatalf("expected clamped range [0, 60s], got %+v", op.range_)
+	}
+}
+
+// TestBuildTrimOperationUnknownActionIsSkipped locks in that an unrecognized rule.Action is ignored
+// (ok=false) rather than defaulting to some trim behavior, since a typo'd or future action string
+// must not silently trim unintended audio.
+func TestBuildTrimOperationUnknownActionIsSkipped(t *testing.T) {
+	match := matchedRule{
+		rule:   SignatureRule{Action: "delete_everything"},
+		result: audiosig.Result{SignatureStart: 5 * time.Second, SignatureEnd: 10 * time.Second},
+	}
+	if _, ok := buildTrimOperation(60*time.Second, match, log.New()); ok {
+		t.Fatal("expected an unknown action to be rejected")
+	}
+}
+
+// TestBuildTrimPlanCutAfterKeepsOnlyLeadingAudio covers the cut_after action, the counterpart to
+// cut_before that the other buildTrimPlan tests don't exercise.
+func TestBuildTrimPlanCutAfterKeepsOnlyLeadingAudio(t *testing.T) {
+	matches := []matchedRule{
+		{rule: SignatureRule{Action: "cut_after"}, result: audiosig.Result{SignatureStart: 40 * time.Second, SignatureEnd: 45 * time.Second}},
+	}
+	keep := buildTrimPlan(60*time.Second, matches, log.New())
+	if len(keep) != 1 || keep[0] != (timeRange{start: 0, end: 40 * time.Second}) {
+		t.Fatalf("expected a single keep range [0, 40s], got %+v", keep)
+	}
+}
+
+// TestBuildTrimPlanRemovingEverythingReturnsEmpty covers the "all audio would be removed" case:
+// buildTrimPlan must return an empty plan (which applyMatchedRules treats as "skip trimming")
+// rather than a range with start >= end.
+func TestBuildTrimPlanRemovingEverythingReturnsEmpty(t *testing.T) {
+	matches := []matchedRule{
+		{rule: SignatureRule{Action: "remove_segment"}, result: audiosig.Result{SignatureStart: 0, SignatureEnd: 60 * time.Second}},
+	}
+	keep := buildTrimPlan(60*time.Second, matches, log.New())
+	if len(keep) != 0 {
+		t.Fatalf("expected no keep ranges, got %+v", keep)
+	}
+}
+
 func TestBuildTrimPlanCombinesBoundaryAndSegmentTrims(t *testing.T) {
 	matches := []matchedRule{
 		{rule: SignatureRule{Action: "cut_before"}, result: audiosig.Result{SignatureStart: 5 * time.Second, SignatureEnd: 12 * time.Second}},

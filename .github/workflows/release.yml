@@ -10,8 +10,26 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  approval:
+    name: Release approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: 📦 Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: ✅ Require written owner approval
+        run: scripts/check-release-approval.sh "${{ github.sha }}"
+
   publish:
     name: Publish
+    needs: approval
     runs-on: ubuntu-latest
     timeout-minutes: 20
 

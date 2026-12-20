@@ -53,8 +53,8 @@ func EnvelopeStream(r io.Reader, cfg EnvelopeConfig) (EnvelopeStats, error) {
 			return EnvelopeStats{}, err
 		}
 	}
-	// Match ComputeEnvelope behavior: drop incomplete trailing frame.
-	_ = frameSamples
+	// Any samples left in frameSamples/frameSum form an incomplete trailing frame; leaving them
+	// unflushed here matches ComputeEnvelope, which drops it via integer division.
 	if len(env) < 2 {
 		return EnvelopeStats{Values: []float64{}, FrameSize: frameSize, DurationSeconds: float64(totalSamples) / float64(cfg.SampleRate)}, nil
 	}

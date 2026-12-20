@@ -9,6 +9,10 @@ import (
 	"github.com/mxpv/podsync/pkg/model"
 )
 
+// ParseURL identifies the provider (YouTube, Vimeo, SoundCloud, Twitch, or Rumble) and link type
+// (channel, playlist, user, ...) encoded in a feed's configured URL, and extracts the provider's
+// item identifier from it. It returns an error if the host isn't a recognized provider domain or
+// the URL doesn't match one of that provider's known link shapes.
 func ParseURL(link string) (model.Info, error) {
 	parsed, err := parseURL(link)
 	if err != nil {
@@ -245,7 +249,7 @@ func parseVimeoURL(parsed *url.URL) (model.Type, string, error) {
 func parseSoundcloudURL(parsed *url.URL) (model.Type, string, error) {
 	parts := pathParts(parsed)
 	if len(parts) < 3 {
-		return "", "", errors.New("invald soundcloud link path")
+		return "", "", errors.New("invalid soundcloud link path")
 	}
 
 	var kind model.Type
@@ -271,7 +275,7 @@ func parseTwitchURL(parsed *url.URL) (model.Type, string, error) {
 		return "", "", errors.New("invalid id")
 	}
 	if len(parts) != 1 {
-		return "", "", errors.Errorf("invald twitch user path: %s", path)
+		return "", "", errors.Errorf("invalid twitch user path: %s", path)
 	}
 
 	kind := model.TypeUser

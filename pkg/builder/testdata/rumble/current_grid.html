@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head><title>Example Channel - Rumble</title></head>
+<body>
+<!-- Current Rumble channel markup (2026-09): the first listing page server-renders only the
+     featured card; the full list is rendered client-side from the grid JSON. -->
+<div class="videostream thumbnail__grid--item videostream--featured">
+  <a class="videostream__link link" href="/v1aaaa-public-featured.html">
+    <h3 class="thumbnail__title">Public featured episode</h3>
+  </a>
+  <div class="videostream__badge videostream__status videostream__status--duration">1:00:00</div>
+  <time class="videostream__data--subitem" datetime="2026-09-28T17:00:00+00:00"></time>
+</div>
+<rum-videos-grid>
+<script type="application/json">
+{"items":[
+ {"object_type":"video","url":"https://rumble.com/v1aaaa-public-featured.html","title":"Public featured episode","duration":3600,"thumb":"https://example.invalid/a.jpg","upload_date":"2026-09-28T17:00:00+00:00","live":false,"livestream_status":0,"permalink_id":"v1aaaa","visibility":"public","availability":null,"has_access_to_premium":true},
+ {"object_type":"video","url":"https://rumble.com/v2bbbb-premium-episode.html","title":"Premium episode","duration":1800,"thumb":"https://example.invalid/b.jpg","upload_date":"2026-09-27T17:00:00+00:00","live":false,"livestream_status":null,"permalink_id":"v2bbbb","visibility":"public","availability":"premium","has_access_to_premium":true},
+ {"object_type":"video","url":"https://rumble.com/v3cccc-new-tier-episode.html","title":"Unrecognized tier episode","duration":900,"thumb":"https://example.invalid/c.jpg","upload_date":"2026-09-26T17:00:00+00:00","live":false,"livestream_status":0,"permalink_id":"v3cccc","visibility":"public","availability":"members","has_access_to_premium":true}
+]}
+</script>
+</rum-videos-grid>
+<a rel="next" href="/c/Example?page=2">Next</a>
+</body>
+</html>

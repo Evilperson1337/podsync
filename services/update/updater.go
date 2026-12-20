@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -21,8 +20,12 @@ import (
 	"github.com/mxpv/podsync/pkg/db"
 	"github.com/mxpv/podsync/pkg/feed"
 	"github.com/mxpv/podsync/pkg/fs"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
 	"github.com/mxpv/podsync/pkg/overlay"
+	"github.com/mxpv/podsync/pkg/override"
+	"github.com/mxpv/podsync/pkg/redact"
+	"github.com/mxpv/podsync/pkg/restoregate"
 	"github.com/mxpv/podsync/pkg/ytdl"
 )
 
@@ -38,29 +41,63 @@ var (
 	metricABSMirroredDeletions  = expvar.NewInt("audiobookshelf_mirrored_deletions_total")
 )
 
+// Downloader is the subset of ytdl.YoutubeDl the update pipeline depends on, kept as an interface
+// so a fake implementation can drive Manager in tests without invoking a real youtube-dl process.
 type Downloader interface {
 	Download(ctx context.Context, feedConfig *feed.Config, episode *model.Episode) (io.ReadCloser, error)
 	PlaylistMetadata(ctx context.Context, url string) (metadata ytdl.PlaylistMetadata, err error)
 }
 
-type TokenList []string
-
+// Manager owns the update pipeline for a set of configured feeds: discovering new episodes,
+// downloading and processing their media, publishing the resulting RSS/OPML, and reconciling
+// state left behind by an interrupted run. Create one with NewUpdater. Manager is safe for
+// concurrent use across feeds (see Scheduler), and its configured feeds/keys can be swapped at
+// runtime via SetFeeds/SetKeys to apply a configuration reload without restarting.
 type Manager struct {
 	hostname    string
 	downloader  Downloader
 	db          db.Storage
 	fs          fs.Storage
-	configMu    sync.RWMutex // guards feeds and keys, which change on configuration reload
+	configMu    sync.RWMutex // guards feeds, keys and provider options, which change on configuration reload
 	feeds       map[string]*feed.Config
 	keys        map[model.Provider]feed.KeyProvider
-	sigDir      string
-	overlay     *overlay.Manager
-	buildFeed   func(ctx context.Context, cfg *feed.Config) (*model.Feed, error)
-	opml        *OPMLPublisher
-	publication *PublicationService
-	abs         *audiobookshelf.Exporter
+	providerOpt builder.Options
+
+	// feedLocks holds a *sync.Mutex per feed ID, so an update and an admin signature apply of the
+	// same feed never write its episodes and XML at the same time.
+	feedLocks sync.Map
+	jobs      signatureJobs
+	skipCache skipPreviewCache
+
+	sessionMu        sync.Mutex
+	rumbleSessionChk *RumbleSessionCheck
+	sigDir           string
+	overlay          *overlay.Manager
+	buildFeed        func(ctx context.Context, cfg *feed.Config) (*model.Feed, error)
+	opml             *OPMLPublisher
+	publication      *PublicationService
+	reviews          ReviewStore
+	history          HistoryStore
+	finishedJobs     FinishedJobStore
+	policies         EpisodePolicies
+	abs              *audiobookshelf.Exporter
+	restoreGate      *restoregate.Gate
+	lifecycle        FeedLifecycleReader
 }
 
+// SetRestoreGate installs the gate that pauses downloads, updates and hooks during a restore.
+func (u *Manager) SetRestoreGate(gate *restoregate.Gate) {
+	u.restoreGate = gate
+}
+
+func (u *Manager) restorePaused() bool {
+	return u.restoreGate != nil && u.restoreGate.Active()
+}
+
+// FeedSyncSummary reports the outcome of one UpdateWithSummary run for a single feed: how many
+// source items were seen, how many episodes were downloaded/reused/skipped/excluded/failed, and how
+// long the run took. It is logged (see logFeedSyncSummary) and returned to callers such as the
+// --headless run summary.
 type FeedSyncSummary struct {
 	FeedID              string
 	FeedTitle           string
@@ -81,6 +118,8 @@ type feedDiscoverySummary struct {
 	NewItemsDiscovered int
 	AlreadyKnown       int
 	FeedTitle          string
+	// ViewerPremiumAccess is model.Feed.ViewerPremiumAccess from this run's build.
+	ViewerPremiumAccess bool
 }
 
 type downloadSummary struct {
@@ -91,6 +130,10 @@ type downloadSummary struct {
 	Failed              int
 }
 
+// NewUpdater builds a Manager for feeds. signaturesRoot, combined with storage (when it is
+// *fs.Local), determines where per-feed audio signature files are looked up (see
+// ResolveSignaturesRoot); NewUpdater never returns an error itself today, but keeps an error return
+// for forward compatibility with future validation.
 func NewUpdater(
 	feeds map[string]*feed.Config,
 	keys map[model.Provider]feed.KeyProvider,
@@ -122,9 +165,9 @@ func NewUpdater(
 		overlay:     overlay.NewDefaultManager(nil),
 		publication: NewPublicationService(db, storage, feeds, hostname),
 	}
-	// Keys are read on every build so that reloaded API tokens take effect.
+	// Keys and provider options are read on every build so that a configuration reload takes effect.
 	manager.buildFeed = func(ctx context.Context, cfg *feed.Config) (*model.Feed, error) {
-		return defaultBuildFeed(ctx, cfg, manager.currentKeys(), downloader)
+		return defaultBuildFeed(ctx, cfg, manager.currentKeys(), manager.currentProviderOptions(), downloader)
 	}
 	return manager, nil
 }
@@ -138,11 +181,95 @@ func (u *Manager) SetFeeds(feeds map[string]*feed.Config) {
 	u.publicationService().SetFeeds(feeds)
 }
 
+// SetOverrides makes publication use manual metadata without changing the synced layer.
+func (u *Manager) SetOverrides(reader override.Reader) {
+	u.publicationService().SetOverrides(reader)
+}
+
+// ReviewStore keeps proposed RSS values separate from synced episode metadata.
+type ReviewStore interface {
+	ReviewEnabled(context.Context, string) (bool, error)
+	SaveReviewCandidates(context.Context, string, []string, []mgmtstore.Review) error
+}
+
+// SetReviewStore enables opt-in, per-feed metadata review during sync.
+func (u *Manager) SetReviewStore(store ReviewStore) { u.reviews = store }
+
+// RepublishMetadata publishes an approved or cleared review without another source sync.
+func (u *Manager) RepublishMetadata(ctx context.Context, feedID string) error {
+	unlock := u.lockFeed(feedID)
+	defer unlock()
+	cfg := u.currentFeeds()[feedID]
+	if cfg == nil {
+		return model.ErrNotFound
+	}
+	if err := u.buildXML(ctx, cfg); err != nil {
+		return err
+	}
+	if cfg.OPML {
+		return u.buildOPML(ctx)
+	}
+	return nil
+}
+
 // SetKeys replaces the API key providers, e.g. after a configuration reload.
 func (u *Manager) SetKeys(keys map[model.Provider]feed.KeyProvider) {
 	u.configMu.Lock()
 	defer u.configMu.Unlock()
 	u.keys = keys
+}
+
+// SetRumbleCookiesFile sets the Netscape cookie file holding the Rumble session used during
+// discovery ("" for none), e.g. after a configuration reload. The file itself is re-read on every
+// build, so replacing it needs no call here.
+func (u *Manager) SetRumbleCookiesFile(path string) {
+	u.configMu.Lock()
+	changed := u.providerOpt.RumbleCookiesFile != path
+	u.providerOpt.RumbleCookiesFile = path
+	u.configMu.Unlock()
+	if changed {
+		// A check of a different file says nothing about this one.
+		u.sessionMu.Lock()
+		u.rumbleSessionChk = nil
+		u.sessionMu.Unlock()
+	}
+}
+
+// RumbleSessionCheck is what the most recent Rumble feed update made with the configured session
+// learned about it. Rumble answers an expired session with ordinary signed-out pages, so whether
+// it reported Premium access is the only evidence of whether the session still works.
+type RumbleSessionCheck struct {
+	CheckedAt     time.Time
+	FeedID        string
+	PremiumAccess bool
+}
+
+// LastRumbleSessionCheck returns the latest RumbleSessionCheck, or false when no Rumble update has
+// used the currently configured session since startup. It is kept in memory only.
+func (u *Manager) LastRumbleSessionCheck() (RumbleSessionCheck, bool) {
+	u.sessionMu.Lock()
+	defer u.sessionMu.Unlock()
+	if u.rumbleSessionChk == nil {
+		return RumbleSessionCheck{}, false
+	}
+	return *u.rumbleSessionChk, true
+}
+
+// observeSession records a RumbleSessionCheck from a build that used the session and listed
+// episodes (an empty listing carries no per-viewer flag, so it proves nothing).
+func (u *Manager) observeSession(feedID string, result *model.Feed) {
+	if result.Provider != model.ProviderRumble || !result.SessionAttached || len(result.Episodes) == 0 {
+		return
+	}
+	u.sessionMu.Lock()
+	defer u.sessionMu.Unlock()
+	u.rumbleSessionChk = &RumbleSessionCheck{CheckedAt: time.Now().UTC(), FeedID: feedID, PremiumAccess: result.ViewerPremiumAccess}
+}
+
+func (u *Manager) currentProviderOptions() builder.Options {
+	u.configMu.RLock()
+	defer u.configMu.RUnlock()
+	return u.providerOpt
 }
 
 func (u *Manager) currentFeeds() map[string]*feed.Config {
@@ -157,10 +284,10 @@ func (u *Manager) currentKeys() map[model.Provider]feed.KeyProvider {
 	return u.keys
 }
 
-func defaultBuildFeed(ctx context.Context, feedConfig *feed.Config, keys map[model.Provider]feed.KeyProvider, downloader Downloader) (*model.Feed, error) {
+func defaultBuildFeed(ctx context.Context, feedConfig *feed.Config, keys map[model.Provider]feed.KeyProvider, opts builder.Options, downloader Downloader) (*model.Feed, error) {
 	info, err := builder.ParseURL(feedConfig.URL)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to parse URL: %s", feedConfig.URL)
+		return nil, errors.Wrapf(err, "failed to parse URL: %s", redact.Text(feedConfig.URL))
 	}
 
 	keyProvider, ok := keys[info.Provider]
@@ -168,7 +295,7 @@ func defaultBuildFeed(ctx context.Context, feedConfig *feed.Config, keys map[mod
 		return nil, errors.Errorf("key provider %q not loaded", info.Provider)
 	}
 
-	provider, err := builder.New(ctx, info.Provider, keyProvider.Get(), downloader)
+	provider, err := builder.New(ctx, info.Provider, keyProvider.Get(), downloader, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -176,6 +303,8 @@ func defaultBuildFeed(ctx context.Context, feedConfig *feed.Config, keys map[mod
 	return provider.Build(ctx, feedConfig)
 }
 
+// SetOPMLPublisher wires an OPMLPublisher into the Manager so a feed update that needs to rebuild
+// OPML (see shouldBuildOPML) debounces through it instead of rebuilding synchronously.
 func (u *Manager) SetOPMLPublisher(publisher *OPMLPublisher) {
 	u.opml = publisher
 }
@@ -185,29 +314,66 @@ func (u *Manager) SetAudiobookshelfExporter(exporter *audiobookshelf.Exporter) {
 	u.abs = exporter
 }
 
+// SetLifecycleReader enables lifecycle gates for publication (unpublished exclusion and saved
+// OPML preference) and automatic retention cleanup (archived feeds are skipped).
+func (u *Manager) SetLifecycleReader(reader FeedLifecycleReader) {
+	u.lifecycle = reader
+	if u.publication != nil {
+		u.publication.lifecycle = reader
+	}
+}
+
+// Update runs one full update pass for feedConfig: reconcile, discover, download, clean up,
+// publish. It is Scheduler's entry point per feed run. See UpdateWithSummary for the same
+// operation with a FeedSyncSummary result.
 func (u *Manager) Update(ctx context.Context, feedConfig *feed.Config) error {
 	_, err := u.UpdateWithSummary(ctx, feedConfig)
 	return err
 }
 
-func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config) (*FeedSyncSummary, error) {
+// UpdateWithSummary is Update, additionally returning a FeedSyncSummary describing what happened.
+// The summary is best-effort: it is populated incrementally as each stage completes, so a summary
+// returned alongside an error may be partially filled in rather than zero-valued.
+func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config) (summary *FeedSyncSummary, runErr error) {
+	if u.restorePaused() {
+		return nil, ErrRestorePaused
+	}
+	if executionIDFromContext(ctx) == "" {
+		ctx, _ = withExecutionID(ctx, feedConfig.ID)
+	}
+	if u.history != nil {
+		if err := u.history.AppendExecutionEvent(ctx, mgmtstore.ExecutionEvent{ExecutionID: executionIDFromContext(ctx), FeedID: feedConfig.ID, Event: "started"}); err != nil {
+			return nil, errors.Wrap(err, "record feed run start")
+		}
+		defer func() {
+			event := mgmtstore.ExecutionEvent{ExecutionID: executionIDFromContext(ctx), FeedID: feedConfig.ID, Event: "succeeded"}
+			if runErr != nil {
+				event.Event, event.Detail = "failed", "feed update failed"
+			}
+			if err := u.history.AppendExecutionEvent(context.WithoutCancel(ctx), event); err != nil {
+				runErr = errors.Wrap(err, "record feed run outcome")
+			}
+		}()
+	}
 	logger := loggerWithExecution(ctx, log.Fields{
 		"feed_id": feedConfig.ID,
 		"format":  feedConfig.Format,
 		"quality": feedConfig.Quality,
 	})
-	logger.Infof("-> updating %s", feedConfig.URL)
+	logger.Infof("-> updating %s", redact.Text(feedConfig.URL))
+
+	unlock := u.lockFeed(feedConfig.ID)
+	defer unlock()
 
 	started := time.Now()
-	summary := &FeedSyncSummary{FeedID: feedConfig.ID}
+	summary = &FeedSyncSummary{FeedID: feedConfig.ID}
 	if err := u.reconcileFeedState(ctx, feedConfig); err != nil {
-		_ = u.recordFeedRunFailure(ctx, feedConfig.ID, err)
+		u.recordFeedRunFailure(ctx, feedConfig.ID, err)
 		return summary, errors.Wrap(err, "reconcile failed")
 	}
-
 	discovery, err := u.updateFeed(ctx, feedConfig)
 	if err != nil {
-		_ = u.recordFeedRunFailure(ctx, feedConfig.ID, err)
+		u.recordFeedRunFailure(ctx, feedConfig.ID, err)
 		return summary, errors.Wrap(err, "update failed")
 	}
 	summary.SourceItemsFound = discovery.SourceItemsFound
@@ -216,15 +382,17 @@ func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config
 	summary.FeedTitle = discovery.FeedTitle
 
 	// Fetch episodes for download
-	episodesToDownload, err := u.fetchEpisodes(ctx, feedConfig)
+	episodesToDownload, err := u.fetchEpisodes(ctx, feedConfig, discovery.ViewerPremiumAccess)
 	if err != nil {
 		return summary, errors.Wrap(err, "fetch episodes failed")
 	}
-
 	downloads, err := u.downloadEpisodes(ctx, feedConfig, episodesToDownload)
 	if err != nil {
-		_ = u.recordFeedRunFailure(ctx, feedConfig.ID, err)
+		u.recordFeedRunFailure(ctx, feedConfig.ID, err)
 		return summary, errors.Wrap(err, "download failed")
+	}
+	if downloads.Failed > 0 {
+		u.recordFeedRunFailure(ctx, feedConfig.ID, errors.New("one or more episode downloads failed"))
 	}
 	summary.Downloaded = downloads.Downloaded
 	summary.ReusedExistingMedia = downloads.ReusedExistingMedia
@@ -235,11 +403,10 @@ func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config
 	if err := u.cleanup(ctx, feedConfig); err != nil {
 		log.WithError(err).Error("cleanup failed")
 	}
-
 	u.reconcileAudiobookshelf(ctx, feedConfig)
 
 	if err := u.buildXML(ctx, feedConfig); err != nil {
-		_ = u.recordFeedRunFailure(ctx, feedConfig.ID, err)
+		u.recordFeedRunFailure(ctx, feedConfig.ID, err)
 		return summary, errors.Wrap(err, "xml build failed")
 	}
 	summary.GeneratedFeedItems = u.countPublishableEpisodes(ctx, feedConfig.ID)
@@ -249,7 +416,7 @@ func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config
 			u.opml.Request(ctx)
 		} else {
 			if err := u.buildOPML(ctx); err != nil {
-				_ = u.recordFeedRunFailure(ctx, feedConfig.ID, err)
+				u.recordFeedRunFailure(ctx, feedConfig.ID, err)
 				return summary, errors.Wrap(err, "opml build failed")
 			}
 		}
@@ -257,40 +424,55 @@ func (u *Manager) UpdateWithSummary(ctx context.Context, feedConfig *feed.Config
 
 	elapsed := time.Since(started)
 	summary.Duration = elapsed
-	_ = u.recordFeedRunSuccess(ctx, feedConfig.ID)
+	u.recordFeedRunSuccess(ctx, feedConfig.ID)
 	logFeedSyncSummary(logger, summary)
 	return summary, nil
 }
 
-func (u *Manager) recordFeedRunSuccess(ctx context.Context, feedID string) error {
+// recordFeedRunSuccess persists that a feed run completed without a pipeline-level error, clearing
+// any stale failure state once no episode is left in an error state. This is diagnostic bookkeeping
+// consumed by /health and the admin dashboard: a failure here is logged and swallowed rather than
+// propagated, since it must never turn an otherwise-successful feed run into a failed one.
+func (u *Manager) recordFeedRunSuccess(ctx context.Context, feedID string) {
+	logger := loggerWithExecution(ctx, log.Fields{"feed_id": feedID})
 	feedModel, err := u.db.GetFeed(ctx, feedID)
 	if err != nil {
-		return err
+		logger.WithError(err).Warn("failed to record feed run success: could not load feed")
+		return
 	}
 	feedModel.LastSuccessAt = time.Now().UTC()
 	hasErroredEpisodes, err := u.feedHasErroredEpisodes(ctx, feedID)
 	if err != nil {
-		return err
+		logger.WithError(err).Warn("failed to record feed run success: could not check episode errors")
+		return
 	}
 	metricFeedRunSuccesses.Add(1)
 	if !hasErroredEpisodes {
 		feedModel.LastFailureAt = time.Time{}
 		feedModel.LastFailure = ""
 	}
-	return u.db.AddFeed(ctx, feedID, feedModel)
+	if err := u.db.AddFeed(ctx, feedID, feedModel); err != nil {
+		logger.WithError(err).Warn("failed to persist feed run success")
+	}
 }
 
-func (u *Manager) recordFeedRunFailure(ctx context.Context, feedID string, runErr error) error {
+// recordFeedRunFailure is the failure counterpart of recordFeedRunSuccess; see its comment for why
+// persistence errors here are logged rather than returned.
+func (u *Manager) recordFeedRunFailure(ctx context.Context, feedID string, runErr error) {
+	logger := loggerWithExecution(ctx, log.Fields{"feed_id": feedID})
 	feedModel, err := u.db.GetFeed(ctx, feedID)
 	if err != nil {
-		return err
+		logger.WithError(err).Warn("failed to record feed run failure: could not load feed")
+		return
 	}
 	feedModel.LastFailureAt = time.Now().UTC()
 	if runErr != nil {
-		feedModel.LastFailure = runErr.Error()
+		feedModel.LastFailure = redact.Text(runErr.Error())
 	}
 	metricFeedRunFailures.Add(1)
-	return u.db.AddFeed(ctx, feedID, feedModel)
+	if err := u.db.AddFeed(ctx, feedID, feedModel); err != nil {
+		logger.WithError(err).Warn("failed to persist feed run failure")
+	}
 }
 
 func (u *Manager) feedHasErroredEpisodes(ctx context.Context, feedID string) (bool, error) {
@@ -324,12 +506,29 @@ func (u *Manager) updateFeed(ctx context.Context, feedConfig *feed.Config) (feed
 	if err != nil {
 		return feedDiscoverySummary{}, err
 	}
-	discovery := feedDiscoverySummary{SourceItemsFound: len(result.Episodes), FeedTitle: result.Title}
+	discovery := feedDiscoverySummary{SourceItemsFound: len(result.Episodes), FeedTitle: result.Title, ViewerPremiumAccess: result.ViewerPremiumAccess}
+	u.observeSession(feedConfig.ID, result)
 
 	logger.WithFields(log.Fields{"episodes": len(result.Episodes), "title": result.Title}).Debug("received episodes from builder")
 
+	reviewEnabled := false
+	if u.reviews != nil {
+		reviewEnabled, err = u.reviews.ReviewEnabled(ctx, feedConfig.ID)
+		if err != nil {
+			return discovery, err
+		}
+	}
+	var source map[string]metadataFields
+	if reviewEnabled {
+		source = snapshotMetadata(result.Episodes)
+	}
 	if err := u.overlay.Apply(ctx, feedConfig, result); err != nil {
 		return discovery, err
+	}
+	var candidates []mgmtstore.Review
+	var matched []string
+	if reviewEnabled {
+		matched, candidates = reviewCandidates(feedConfig.ID, source, result.Episodes)
 	}
 
 	episodeSet := make(map[string]struct{})
@@ -370,6 +569,11 @@ func (u *Manager) updateFeed(ctx context.Context, feedConfig *feed.Config) (feed
 	if err := u.syncEpisodeMetadata(feedConfig.ID, result.Episodes); err != nil {
 		return discovery, err
 	}
+	if len(matched) > 0 {
+		if err := u.reviews.SaveReviewCandidates(ctx, feedConfig.ID, matched, candidates); err != nil {
+			return discovery, err
+		}
+	}
 
 	for _, episode := range result.Episodes {
 		delete(episodeSet, episode.ID)
@@ -406,6 +610,9 @@ func (u *Manager) syncEpisodeMetadata(feedID string, episodes []*model.Episode) 
 			existing.Order = episode.Order
 			existing.OrderSource = episode.OrderSource
 			existing.MetadataSource = episode.MetadataSource
+			// Tiers change over time (e.g. early-access Premium later made public), so always
+			// take the source's current value.
+			existing.AccessLevel = episode.AccessLevel
 			if !episode.PubDate.IsZero() {
 				existing.PubDate = episode.PubDate
 			}
@@ -429,11 +636,20 @@ func (u *Manager) syncEpisodeMetadata(feedID string, episodes []*model.Episode) 
 	return nil
 }
 
-func (u *Manager) fetchEpisodes(ctx context.Context, feedConfig *feed.Config) ([]*model.Episode, error) {
+// fetchEpisodes walks the feed's known episodes and selects the ones to download this run,
+// applying filters and the per-run page_size cap. Episodes that are excluded or skipped have their
+// decision reason persisted via setEpisodeDecision for the admin UI and logs; that write is
+// best-effort and its error is intentionally discarded, since it only affects a diagnostic label
+// and never the exclude/skip decision itself, which is already final by that point in the loop.
+//
+// viewerPremiumAccess is whether this run's discovery showed the session entitled to Premium
+// content; see accessDecision.
+func (u *Manager) fetchEpisodes(ctx context.Context, feedConfig *feed.Config, viewerPremiumAccess bool) ([]*model.Episode, error) {
 	var (
-		feedID       = feedConfig.ID
-		downloadList []*model.Episode
-		pageSize     = feedConfig.PageSize
+		feedID         = feedConfig.ID
+		downloadList   []*model.Episode
+		pageSize       = feedConfig.PageSize
+		requiresAccess = providerReportsAccessLevel(feedConfig)
 	)
 
 	logger := loggerWithExecution(ctx, log.Fields{"feed_id": feedID, "page_size": pageSize})
@@ -445,33 +661,92 @@ func (u *Manager) fetchEpisodes(ctx context.Context, feedConfig *feed.Config) ([
 			logger = loggerWithExecution(ctx, log.Fields{"feed_id": feedID, "episode_id": episode.ID})
 		)
 		if episode.Status != model.EpisodeNew && episode.Status != model.EpisodeError && episode.Status != model.EpisodePlanned {
-			// File already downloaded
-			logger.WithField("status", episode.Status).Infof("Video Name: %q already has status %q, so Podsync will not download it again", episode.Title, episode.Status)
-			return nil
+			if episode.Status != model.EpisodePublished {
+				logger.WithField("status", episode.Status).Infof("Video Name: %q already has status %q, so Podsync will not download it again", episode.Title, episode.Status)
+				return nil
+			}
+			if u.audiobookshelfEnabled(feedConfig) {
+				current := episode
+				if episode.AudiobookshelfLink != nil {
+					u.reconcileAudiobookshelfEpisode(ctx, feedConfig, episode)
+					var getErr error
+					current, getErr = u.db.GetEpisode(ctx, feedID, episode.ID)
+					if getErr != nil {
+						return errors.Wrapf(getErr, "failed to recheck episode %q after audiobookshelf reconciliation", episode.ID)
+					}
+					if current.Status == model.EpisodeCleaned {
+						return nil
+					}
+					if current.Status == model.EpisodePublished && current.AudiobookshelfLink == nil {
+						return nil
+					}
+					episode = current
+				}
+				if episode.AudiobookshelfLink == nil {
+					absPath, ok := u.audiobookshelfSource(feedConfig, feed.EpisodeName(feedConfig, episode))
+					if ok {
+						result, _ := u.abs.Reconcile(absPath, feedConfig.Audiobookshelf.Directory, nil)
+						if result.SourceMissing {
+							_ = u.markEpisodeCleaned(feedConfig.ID, episode.ID)
+							return nil
+						}
+						if result.Status == audiobookshelf.StatusConflict || result.Status == audiobookshelf.StatusFailed {
+							return nil
+						}
+					}
+				}
+			}
+			mediaPath := fmt.Sprintf("%s/%s", feedID, feed.EpisodeName(feedConfig, episode))
+			if _, err := u.fs.Size(ctx, mediaPath); err == nil {
+				logger.WithField("media_path", mediaPath).Infof("Video Name: %q already has status %q and media present; reusing it", episode.Title, episode.Status)
+				return nil
+			} else if !os.IsNotExist(err) {
+				return errors.Wrapf(err, "failed to stat episode media %q", mediaPath)
+			}
+			logger.WithField("media_path", mediaPath).Info("Published episode media is missing; queuing episode for download")
 		}
 
 		filter := matchFiltersWithDecision(episode, &feedConfig.Filters)
 		if !filter.Matched {
-			_ = u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
-				setEpisodeDecision(existing, filter.ReasonCode, filter.Reason, filter.Source, filter.Diagnostics)
-				return nil
-			})
+			if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
+				return u.recordEpisodeDecision(ctx, feedID, existing, filter.ReasonCode, filter.Reason, filter.Source, filter.Diagnostics)
+			}); err != nil {
+				return err
+			}
 			logger.WithFields(itemLogFields(feedConfig, episode, filter.ReasonCode, filter.Reason, filter.Source)).Debug("Excluded item")
 			return nil
 		}
 
 		if strings.TrimSpace(episode.VideoURL) == "" {
-			_ = u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
-				setEpisodeDecision(existing, model.ReasonMissingMediaURL, "episode has no downloadable media URL", model.DecisionSourceAutomatic, nil)
-				return nil
-			})
+			if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
+				return u.recordEpisodeDecision(ctx, feedID, existing, model.ReasonMissingMediaURL, "episode has no downloadable media URL", model.DecisionSourceAutomatic, nil)
+			}); err != nil {
+				return err
+			}
 			logger.WithFields(itemLogFields(feedConfig, episode, model.ReasonMissingMediaURL, "episode has no downloadable media URL", model.DecisionSourceAutomatic)).Debug("Skipped item")
 			return nil
+		}
+
+		if requiresAccess {
+			if reasonCode, reason := accessDecision(episode.AccessLevel, viewerPremiumAccess); reasonCode != "" {
+				if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
+					return u.recordEpisodeDecision(ctx, feedID, existing, reasonCode, reason, model.DecisionSourceAutomatic, map[string]string{"access_level": string(episode.AccessLevel)})
+				}); err != nil {
+					return err
+				}
+				logger.WithFields(itemLogFields(feedConfig, episode, reasonCode, reason, model.DecisionSourceAutomatic)).Infof("Video Name: %q was not queued: %s", episode.Title, reason)
+				return nil
+			}
 		}
 
 		// Limit the number of episodes downloaded at once
 		pageSize--
 		if pageSize < 0 {
+			if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
+				return u.recordEpisodeDecision(ctx, feedID, existing, model.ReasonPageSizeLimit, "episode was not queued because the per-run page size was reached", model.DecisionSourceConfiguration, nil)
+			}); err != nil {
+				return err
+			}
 			logger.WithFields(log.Fields{"title": episode.Title, "page_size": feedConfig.PageSize}).Infof("Video Name: %q was not queued because this sync already reached the configured page_size limit of %d", episode.Title, feedConfig.PageSize)
 			return nil
 		}
@@ -494,13 +769,50 @@ func (u *Manager) fetchEpisodes(ctx context.Context, feedConfig *feed.Config) ([
 	return downloadList, nil
 }
 
+// providerReportsAccessLevel reports whether feedConfig's provider publishes per-episode access
+// tiers, which makes an unknown tier a reason not to download (see accessDecision).
+func providerReportsAccessLevel(feedConfig *feed.Config) bool {
+	info, err := builder.ParseURL(feedConfig.URL)
+	return err == nil && info.Provider == model.ProviderRumble
+}
+
+// accessDecision returns a skip reason for an episode Podsync must not download, or "" to allow
+// it. Rumble serves Premium media to any client, so the provider cannot be relied on to refuse an
+// unentitled download: Premium episodes are only downloaded when the same run's discovery showed
+// the session entitled, and episodes whose tier is unknown are not downloaded at all. Skipped
+// episodes stay undownloaded (not failed), and are re-evaluated on every run.
+func accessDecision(level model.AccessLevel, viewerPremiumAccess bool) (reasonCode string, reason string) {
+	switch level {
+	case model.AccessPublic:
+		return "", ""
+	case model.AccessPremium:
+		if viewerPremiumAccess {
+			return "", ""
+		}
+		return model.ReasonEntitlementRequired, "premium episode and the session is not entitled to premium content"
+	default:
+		return model.ReasonAccessLevelUnknown, "the source did not report this episode's access level"
+	}
+}
+
+// downloadEpisodes downloads each episode in downloadList and publishes it into storage, or reuses
+// an existing file when one is already present. Per-episode status updates (marking an episode
+// stored, errored, or reused) are written with UpdateEpisode calls whose errors are intentionally
+// discarded: if such a write fails, the episode is simply re-evaluated on the next run, either by
+// reconcileFeedState (for episodes left in a transient in-progress state) or by this function's own
+// existing-file check (for a reuse write that didn't stick), so failures self-heal rather than
+// aborting the whole batch. It writes only the episodes in downloadList; recording a feed-level
+// failure is the caller's choice, so episode recovery can download one episode and leave the feed
+// record alone.
 func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config, downloadList []*model.Episode) (downloadSummary, error) {
 	var (
 		downloadCount = len(downloadList)
 		summary       downloadSummary
 		feedID        = feedConfig.ID
-		hadFailures   bool
 	)
+	if executionIDFromContext(ctx) == "" {
+		ctx, _ = withExecutionID(ctx, feedID)
+	}
 
 	if downloadCount > 0 {
 		loggerWithExecution(ctx, log.Fields{"feed_id": feedID, "download_count": downloadCount}).Infof("Podsync selected %d episode(s) from feed %q for download", downloadCount, feedID)
@@ -512,6 +824,9 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 	// Download pending episodes
 
 	for idx, episode := range downloadList {
+		if u.restorePaused() {
+			return summary, ErrRestorePaused
+		}
 		var (
 			logger      = loggerWithExecution(ctx, log.Fields{"feed_id": feedID, "index": idx, "episode_id": episode.ID})
 			episodeName = feed.EpisodeName(feedConfig, episode)
@@ -529,8 +844,7 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 				episode.LastError = ""
 				episode.LastErrorAt = time.Time{}
 				episode.FailureCategory = ""
-				setEpisodeDecision(episode, model.ReasonAlreadyDownloaded, "matching media file already exists", model.DecisionSourceCache, map[string]string{"media_path": fmt.Sprintf("%s/%s", feedID, episodeName), "size_bytes": fmt.Sprint(size)})
-				return nil
+				return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonAlreadyDownloaded, "matching media file already exists", model.DecisionSourceCache, map[string]string{"media_path": fmt.Sprintf("%s/%s", feedID, episodeName), "size_bytes": fmt.Sprint(size)})
 			}); err != nil {
 				logger.WithError(err).Error("failed to update file info")
 				return summary, err
@@ -549,69 +863,64 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 		// We download the episode to a temp directory first to avoid downloading this file by clients
 		// while still being processed by youtube-dl (e.g. a file is being downloaded from YT or encoding in progress)
 
-		logger.Infof("Downloading Video Name: %q from %s", episode.Title, episode.VideoURL)
+		logger.Infof("Downloading Video Name: %q from %s", episode.Title, redact.Text(episode.VideoURL))
 		if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
 			existing.Status = model.EpisodeDownloading
-			setEpisodeDecision(existing, "downloading", "episode selected for download", model.DecisionSourceAutomatic, nil)
-			return nil
+			return u.recordEpisodeDecision(ctx, feedID, existing, "downloading", "episode selected for download", model.DecisionSourceAutomatic, nil)
 		}); err != nil {
 			return summary, err
 		}
+		downloadEvidence := u.downloadEvidence(feedConfig, episode)
 		tempFile, err := u.downloader.Download(ctx, feedConfig, episode)
 		if err != nil {
+			errText := redact.Text(err.Error())
 			// YouTube might block host with HTTP Error 429: Too Many Requests
 			// We still need to generate XML, so just stop sending download requests and
 			// retry next time
-			if err == ytdl.ErrTooManyRequests {
+			if errors.Is(err, ytdl.ErrTooManyRequests) {
+				u.recordEvidence(ctx, feedID, episode.ID, downloadFailureEvidence(downloadEvidence, err, model.ReasonDownloadFailed, classifyFailure(err)))
 				logger.WithFields(itemLogFields(feedConfig, episode, model.ReasonDownloadFailed, "provider rate limit returned too many requests", model.DecisionSourceError)).Warn("Failed item")
 				_ = u.db.UpdateEpisode(feedID, episode.ID, func(episode *model.Episode) error {
 					episode.Status = model.EpisodeError
-					episode.LastError = err.Error()
+					episode.LastError = errText
 					episode.LastErrorAt = time.Now().UTC()
 					episode.RetryCount++
 					episode.FailureCategory = classifyFailure(err)
-					setEpisodeDecision(episode, model.ReasonDownloadFailed, "provider rate limit returned too many requests", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
-					return nil
+					return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonDownloadFailed, "provider rate limit returned too many requests", model.DecisionSourceError, map[string]string{"last_error": errText})
 				})
 				summary.Failed++
-				hadFailures = true
 				break
 			}
+
+			u.recordEvidence(ctx, feedID, episode.ID, downloadFailureEvidence(downloadEvidence, err, model.ReasonDownloadFailed, classifyFailure(err)))
 
 			// Execute episode download error hooks
 			if len(feedConfig.OnEpisodeDownloadError) > 0 {
 				env := []string{
 					"FEED_NAME=" + feedID,
 					"EPISODE_TITLE=" + episode.Title,
-					"ERROR_MESSAGE=" + err.Error(),
+					"ERROR_MESSAGE=" + errText,
 				}
-
-				for i, hook := range feedConfig.OnEpisodeDownloadError {
-					if hookErr := hook.Invoke(env); hookErr != nil {
-						logger.Errorf("failed to execute episode download error hook %d: %v", i+1, hookErr)
-					} else {
-						logger.Infof("episode download error hook %d executed successfully", i+1)
-					}
-				}
+				u.runHooks(ctx, feedConfig, episode, "on_episode_download_error", feedConfig.OnEpisodeDownloadError, env, logger)
 			}
 
 			if err := u.db.UpdateEpisode(feedID, episode.ID, func(episode *model.Episode) error {
 				episode.Status = model.EpisodeError
-				episode.LastError = err.Error()
+				episode.LastError = errText
 				episode.LastErrorAt = time.Now().UTC()
 				episode.RetryCount++
 				episode.FailureCategory = classifyFailure(err)
-				setEpisodeDecision(episode, model.ReasonDownloadFailed, "episode download failed", model.DecisionSourceError, map[string]string{"last_error": err.Error(), "attempts": fmt.Sprint(episode.RetryCount)})
-				return nil
+				return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonDownloadFailed, "episode download failed", model.DecisionSourceError, map[string]string{"last_error": errText, "attempts": fmt.Sprint(episode.RetryCount)})
 			}); err != nil {
 				return summary, err
 			}
 			logger.WithFields(itemLogFields(feedConfig, episode, model.ReasonDownloadFailed, "episode download failed", model.DecisionSourceError)).WithError(err).Debug("Failed item")
-			hadFailures = true
 			summary.Failed++
 
 			continue
 		}
+
+		u.recordEvidence(ctx, feedID, episode.ID, downloadSuccessEvidence(downloadEvidence))
 
 		logger.Debug("copying file")
 		if err := u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
@@ -621,22 +930,20 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 			tempFile.Close()
 			return summary, err
 		}
-		trimmedReader, trimmedCleanup, err := u.trimEpisodeIfSignatureFound(ctx, feedConfig, episode, tempFile)
+		trimmedReader, trimmedCleanup, trimRecord, err := u.trimEpisodeWithRecord(ctx, feedConfig, episode, tempFile)
 		if err != nil {
 			tempFile.Close()
 			logger.WithError(err).Error("signature trim failed")
 			if err := u.db.UpdateEpisode(feedID, episode.ID, func(episode *model.Episode) error {
 				episode.Status = model.EpisodeError
-				episode.LastError = err.Error()
+				episode.LastError = redact.Text(err.Error())
 				episode.LastErrorAt = time.Now().UTC()
 				episode.RetryCount++
 				episode.FailureCategory = model.FailureCategoryProcessing
-				setEpisodeDecision(episode, model.ReasonMediaProbeFailed, "signature trim or media processing failed", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
-				return nil
+				return u.recordEpisodeDecision(ctx, feedID, episode, model.ReasonMediaProbeFailed, "signature trim or media processing failed", model.DecisionSourceError, map[string]string{"last_error": redact.Text(err.Error())})
 			}); err != nil {
 				return summary, err
 			}
-			hadFailures = true
 			summary.Failed++
 			continue
 		}
@@ -658,12 +965,11 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 			logger.WithError(err).Error("failed to copy file")
 			_ = u.db.UpdateEpisode(feedID, episode.ID, func(existing *model.Episode) error {
 				existing.Status = model.EpisodeError
-				existing.LastError = err.Error()
+				existing.LastError = redact.Text(err.Error())
 				existing.LastErrorAt = time.Now().UTC()
 				existing.RetryCount++
 				existing.FailureCategory = model.FailureCategoryStorage
-				setEpisodeDecision(existing, model.ReasonStorageWriteFailed, "failed to write media to storage", model.DecisionSourceError, map[string]string{"last_error": err.Error()})
-				return nil
+				return u.recordEpisodeDecision(ctx, feedID, existing, model.ReasonStorageWriteFailed, "failed to write media to storage", model.DecisionSourceError, map[string]string{"last_error": redact.Text(err.Error())})
 			})
 			return summary, err
 		}
@@ -674,22 +980,11 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 		// Media is final at this point; export failures are logged but never fail the episode.
 		u.exportToAudiobookshelf(ctx, feedConfig, episode, episodeName)
 
-		// Execute post episode download hooks
-		if len(feedConfig.PostEpisodeDownload) > 0 {
-			env := []string{
-				"EPISODE_FILE=" + fmt.Sprintf("%s/%s", feedID, episodeName),
-				"FEED_NAME=" + feedID,
-				"EPISODE_TITLE=" + episode.Title,
-			}
-
-			for i, hook := range feedConfig.PostEpisodeDownload {
-				if err := hook.Invoke(env); err != nil {
-					logger.Errorf("failed to execute post episode download hook %d: %v", i+1, err)
-				} else {
-					logger.Infof("post episode download hook %d executed successfully", i+1)
-				}
-			}
-		}
+		u.runHooks(ctx, feedConfig, episode, "post_episode_download", feedConfig.PostEpisodeDownload, []string{
+			"EPISODE_FILE=" + fmt.Sprintf("%s/%s", feedID, episodeName),
+			"FEED_NAME=" + feedID,
+			"EPISODE_TITLE=" + episode.Title,
+		}, logger)
 
 		// Update file status in database
 
@@ -700,11 +995,11 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 				episode.Duration = processedDuration
 			}
 			episode.Status = model.EpisodeStored
+			episode.Trim = trimRecord
 			episode.LastError = ""
 			episode.LastErrorAt = time.Time{}
 			episode.FailureCategory = ""
-			setEpisodeDecision(episode, "downloaded", "episode media downloaded successfully", model.DecisionSourceAutomatic, map[string]string{"media_path": fmt.Sprintf("%s/%s", feedID, episodeName), "size_bytes": fmt.Sprint(publishResult.Size)})
-			return nil
+			return u.recordEpisodeDecision(ctx, feedID, episode, "downloaded", "episode media downloaded successfully", model.DecisionSourceAutomatic, map[string]string{"media_path": fmt.Sprintf("%s/%s", feedID, episodeName), "size_bytes": fmt.Sprint(publishResult.Size)})
 		}); err != nil {
 			return summary, err
 		}
@@ -714,10 +1009,15 @@ func (u *Manager) downloadEpisodes(ctx context.Context, feedConfig *feed.Config,
 	}
 
 	loggerWithExecution(ctx, log.Fields{"feed_id": feedID, "downloaded": summary.Downloaded, "reused_existing_media": summary.ReusedExistingMedia, "failed": summary.Failed}).Infof("Download stage completed for feed %q: downloaded=%d reused_existing_media=%d failed=%d", feedID, summary.Downloaded, summary.ReusedExistingMedia, summary.Failed)
-	if hadFailures {
-		_ = u.recordFeedRunFailure(ctx, feedID, errors.New("one or more episode downloads failed"))
-	}
 	return summary, nil
+}
+
+// lockFeed serializes work that writes a feed's episodes and XML; it returns the unlock function.
+func (u *Manager) lockFeed(feedID string) func() {
+	value, _ := u.feedLocks.LoadOrStore(feedID, &sync.Mutex{})
+	mu := value.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 func (u *Manager) buildXML(ctx context.Context, feedConfig *feed.Config) error {
@@ -731,14 +1031,21 @@ func (u *Manager) buildOPML(ctx context.Context) error {
 func (u *Manager) publicationService() *PublicationService {
 	if u.publication == nil {
 		u.publication = NewPublicationService(u.db, u.fs, u.currentFeeds(), u.hostname)
+		u.publication.lifecycle = u.lifecycle
 	}
 	return u.publication
 }
 
+// BuildOPMLNow rebuilds and publishes OPML immediately, bypassing the OPMLPublisher debounce set by
+// SetOPMLPublisher (if any). It is the debounced publisher's own rebuild callback, and is also
+// called directly when no OPMLPublisher has been set.
 func (u *Manager) BuildOPMLNow(ctx context.Context) error {
 	return u.buildOPML(ctx)
 }
 
+// FlushOPML forces any pending debounced OPML rebuild (see SetOPMLPublisher) to run now, e.g. during
+// graceful shutdown so a rebuild that was still waiting out its debounce window isn't lost. It is a
+// no-op if no OPMLPublisher has been set.
 func (u *Manager) FlushOPML(ctx context.Context) error {
 	if u.opml == nil {
 		return nil
@@ -747,43 +1054,34 @@ func (u *Manager) FlushOPML(ctx context.Context) error {
 }
 
 func (u *Manager) cleanup(ctx context.Context, feedConfig *feed.Config) error {
+	if u.lifecycle != nil {
+		states, err := u.lifecycle.FeedLifecycles(ctx)
+		if err != nil {
+			return errors.Wrap(err, "read feed lifecycle for cleanup")
+		}
+		for _, state := range states {
+			if state.ID == feedConfig.ID && state.Archived() {
+				log.WithField("feed_id", feedConfig.ID).Info("skipping automatic retention cleanup because the feed is archived")
+				return nil
+			}
+		}
+	}
+	list, err := u.cleanupCandidates(ctx, feedConfig)
+	if err != nil {
+		return err
+	}
+	return u.removeCleanupCandidates(ctx, feedConfig, list).ErrorOrNil()
+}
+
+// removeCleanupCandidates deletes each episode's media and marks it cleaned. A failure for one
+// episode is collected and the rest go on.
+func (u *Manager) removeCleanupCandidates(ctx context.Context, feedConfig *feed.Config, list []*model.Episode) *multierror.Error {
 	var (
 		feedID = feedConfig.ID
 		logger = log.WithField("feed_id", feedID)
-		list   []*model.Episode
 		result *multierror.Error
 	)
-
-	if feedConfig.Clean == nil {
-		logger.Debug("no cleanup policy configured")
-		return nil
-	}
-
-	count := feedConfig.Clean.KeepLast
-	if count < 1 {
-		logger.Info("nothing to clean")
-		return nil
-	}
-
-	logger.WithField("count", count).Info("running cleaner")
-	if err := u.db.WalkEpisodes(ctx, feedConfig.ID, func(episode *model.Episode) error {
-		if model.IsEpisodePublishable(episode.Status) {
-			list = append(list, episode)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-
-	if count > len(list) {
-		return nil
-	}
-
-	sort.Slice(list, func(i, j int) bool {
-		return list[i].PubDate.After(list[j].PubDate)
-	})
-
-	for _, episode := range list[count:] {
+	for _, episode := range list {
 		logger.WithField("episode_id", episode.ID).Infof("deleting %q", episode.Title)
 
 		var (
@@ -814,7 +1112,7 @@ func (u *Manager) cleanup(ctx context.Context, feedConfig *feed.Config) error {
 		}
 	}
 
-	return result.ErrorOrNil()
+	return result
 }
 
 func (u *Manager) audiobookshelfEnabled(feedConfig *feed.Config) bool {
@@ -861,21 +1159,19 @@ func (u *Manager) saveAudiobookshelfLink(feedID string, episode *model.Episode, 
 	})
 }
 
-// markEpisodeCleaned records that an episode's media is gone, matching what cleanup does.
+// markEpisodeCleaned records that an episode's media is gone, matching what cleanup does. It keeps
+// the episode's discovery metadata, stable ID and GUID so the record can still be restored later.
 func (u *Manager) markEpisodeCleaned(feedID, episodeID string) error {
 	return u.db.UpdateEpisode(feedID, episodeID, func(episode *model.Episode) error {
 		episode.Status = model.EpisodeCleaned
-		episode.Title = ""
-		episode.Description = ""
 		episode.AudiobookshelfLink = nil
 		return nil
 	})
 }
 
 // reconcileAudiobookshelf keeps Audiobookshelf and Podsync mirrored for every retained episode:
-// it backfills and repairs missing links, and propagates deletions made on either side.
-// Published episodes never re-enter the download path, so this pass is also what retries
-// earlier export failures.
+// it backfills and repairs missing links, and propagates deletions made on either side. This pass
+// also retries earlier export failures.
 func (u *Manager) reconcileAudiobookshelf(ctx context.Context, feedConfig *feed.Config) {
 	if !u.audiobookshelfEnabled(feedConfig) {
 		return
@@ -1028,8 +1324,7 @@ func (u *Manager) reconcileFeedState(ctx context.Context, feedConfig *feed.Confi
 				existing.LastErrorAt = time.Now().UTC()
 				existing.RetryCount++
 				existing.FailureCategory = model.FailureCategoryUnknown
-				setEpisodeDecision(existing, model.ReasonRecoveredInterruptedRun, "recovered from interrupted update", model.DecisionSourceError, nil)
-				return nil
+				return u.recordEpisodeDecision(ctx, feedConfig.ID, existing, model.ReasonRecoveredInterruptedRun, "recovered from interrupted update", model.DecisionSourceError, nil)
 			})
 		default:
 			return nil
@@ -1045,6 +1340,9 @@ func (u *Manager) reconcileFeedState(ctx context.Context, feedConfig *feed.Confi
 	return nil
 }
 
+// countPublishableEpisodes returns how many of the feed's known episodes are currently publishable,
+// for the sync summary log line. A WalkEpisodes failure only degrades that diagnostic count (to
+// whatever was tallied before the error) and is intentionally not propagated.
 func (u *Manager) countPublishableEpisodes(ctx context.Context, feedID string) int {
 	count := 0
 	_ = u.db.WalkEpisodes(ctx, feedID, func(episode *model.Episode) error {
@@ -1065,13 +1363,13 @@ func setEpisodeDecision(episode *model.Episode, reasonCode, reason, source strin
 }
 
 func itemLogFields(feedConfig *feed.Config, episode *model.Episode, reasonCode, reason, source string) log.Fields {
-	fields := log.Fields{"feed_id": feedConfig.ID, "source_url": feedConfig.URL, "reason": reasonCode, "reason_message": reason, "decision_source": source}
+	fields := log.Fields{"feed_id": feedConfig.ID, "source_url": redact.Text(feedConfig.URL), "reason": reasonCode, "reason_message": redact.Text(reason), "decision_source": source}
 	if episode != nil {
 		fields["guid"] = episode.ID
 		fields["title"] = episode.Title
 		fields["published_at"] = episode.PubDate
 		if episode.VideoURL != "" {
-			fields["media_url"] = episode.VideoURL
+			fields["media_url"] = redact.Text(episode.VideoURL)
 		}
 	}
 	return fields

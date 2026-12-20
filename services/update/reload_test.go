@@ -35,7 +35,7 @@ func TestManagerSetFeedsAndKeysConcurrently(t *testing.T) {
 
 	assert.False(t, manager.shouldBuildOPML(&feed.Config{ID: "b"}), "OPML decisions use the reloaded feeds")
 	require.NoError(t, manager.BuildOPMLNow(context.Background()))
-	opml, err := storage.Open("/podsync.opml")
+	opml, err := storage.Open("podsync.opml")
 	require.NoError(t, err)
 	defer opml.Close()
 }

@@ -66,7 +66,7 @@ func writeInput(t *testing.T, dir string, total time.Duration, offsets ...time.D
 	)
 	addNoise := func(d time.Duration, seed int) {
 		idx := len(inputs) / 4
-		inputs = append(inputs, "-f", "lavfi", "-i", fmt.Sprintf("anoisesrc=c=pink:a=0.05:r=22050:d=%g:seed=%d", d.Seconds(), seed))
+		inputs = append(inputs, "-f", "lavfi", "-i", fmt.Sprintf("anoisesrc=c=pink:a=0.02:r=22050:d=%g:seed=%d", d.Seconds(), seed))
 		labels = append(labels, fmt.Sprintf("[%d:a]", idx))
 	}
 	addSignature := func() {

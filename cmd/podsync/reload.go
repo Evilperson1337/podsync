@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"reflect"
@@ -15,6 +17,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/mxpv/podsync/pkg/feed"
+	"github.com/mxpv/podsync/pkg/mgmtstore"
 	"github.com/mxpv/podsync/pkg/model"
 )
 
@@ -48,10 +51,16 @@ type feedEnqueuer interface {
 	Enqueue(cfg *feed.Config) bool
 }
 
+type lifecycleEnqueuer interface {
+	LifecycleSequence(string) uint64
+	EnqueueIfLifecycleSequence(*feed.Config, uint64) bool
+}
+
 // cronScheduler is the subset of cron.Cron used for feed schedules.
 type cronScheduler interface {
 	AddFunc(spec string, cmd func()) (cron.EntryID, error)
 	Remove(id cron.EntryID)
+	Entry(id cron.EntryID) cron.Entry
 }
 
 type scheduledFeed struct {
@@ -70,6 +79,11 @@ func (c feedChanges) empty() bool {
 	return len(c.Added) == 0 && len(c.Updated) == 0 && len(c.Removed) == 0
 }
 
+// lifecycleReader reports the durable lifecycle state of every feed.
+type lifecycleReader interface {
+	FeedLifecycles(context.Context) ([]mgmtstore.FeedLifecycle, error)
+}
+
 // feedSchedule keeps cron entries in sync with the configured feeds, at startup and on reload.
 type feedSchedule struct {
 	mu       sync.Mutex
@@ -77,11 +91,55 @@ type feedSchedule struct {
 	queue    feedEnqueuer
 	noBanner bool
 	entries  map[string]scheduledFeed
+	reader   lifecycleReader
+	stopped  map[string]bool
+	states   map[string]mgmtstore.FeedLifecycle
 }
 
 func newFeedSchedule(c cronScheduler, queue feedEnqueuer, noBanner bool) *feedSchedule {
-	return &feedSchedule{cron: c, queue: queue, noBanner: noBanner, entries: map[string]scheduledFeed{}}
+	return &feedSchedule{cron: c, queue: queue, noBanner: noBanner, entries: map[string]scheduledFeed{}, stopped: map[string]bool{}, states: map[string]mgmtstore.FeedLifecycle{}}
 }
+
+func (s *feedSchedule) SetRetirementReader(reader lifecycleReader) {
+	s.mu.Lock()
+	s.reader = reader
+	s.mu.Unlock()
+}
+
+// Stopped reports whether the last schedule apply withheld the feed because its lifecycle
+// stops updates (paused, archived, retired or deleting).
+func (s *feedSchedule) Stopped(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stopped[id]
+}
+
+// Retired is the original P7-4 name for a feed withheld from the schedule.
+func (s *feedSchedule) Retired(id string) bool { return s.Stopped(id) }
+
+// State returns the lifecycle state read at the last schedule apply.
+func (s *feedSchedule) State(id string) mgmtstore.FeedLifecycle {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.states[id]
+}
+
+// RemoveIfStopped runs after an active update finishes. A resume made before that completion
+// keeps the schedule in place.
+func (s *feedSchedule) RemoveIfStopped(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.stopped[id] {
+		return
+	}
+	if scheduled, ok := s.entries[id]; ok {
+		s.cron.Remove(scheduled.entry)
+		delete(s.entries, id)
+	}
+}
+
+// RemoveIfRetired is the original P7-4 name for RemoveIfStopped.
+func (s *feedSchedule) RemoveIfRetired(id string) { s.RemoveIfStopped(id) }
 
 // Apply schedules feeds that are new, reschedules feeds whose configuration changed, and stops
 // scheduling feeds that were removed. New feeds get an initial update under the same rule as at
@@ -89,14 +147,40 @@ func newFeedSchedule(c cronScheduler, queue feedEnqueuer, noBanner bool) *feedSc
 // Downloaded episodes of removed feeds are left in storage.
 func (s *feedSchedule) Apply(feeds map[string]*feed.Config) (feedChanges, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	previouslyStopped := s.stopped
+	stopped := map[string]bool{}
+	states := map[string]mgmtstore.FeedLifecycle{}
+	if s.reader != nil {
+		list, err := s.reader.FeedLifecycles(context.Background())
+		if err != nil {
+			s.mu.Unlock()
+			return feedChanges{}, err
+		}
+		for _, state := range list {
+			states[state.ID] = state
+			if state.Stopped() {
+				stopped[state.ID] = true
+			}
+		}
+	}
+	s.stopped = stopped
+	s.states = states
 
 	var (
 		changes feedChanges
 		result  []string
+		initial []struct {
+			config   *feed.Config
+			sequence uint64
+		}
 	)
 	for id, scheduled := range s.entries {
-		if _, ok := feeds[id]; !ok {
+		_, configured := feeds[id]
+		active := false
+		if state, ok := s.queue.(interface{ InFlightFeed(string) bool }); ok {
+			active = state.InFlightFeed(id)
+		}
+		if !configured || (stopped[id] && !active) {
 			s.cron.Remove(scheduled.entry)
 			delete(s.entries, id)
 			changes.Removed = append(changes.Removed, id)
@@ -109,6 +193,9 @@ func (s *feedSchedule) Apply(feeds map[string]*feed.Config) (feedChanges, error)
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
+		if stopped[id] {
+			continue
+		}
 		cfg := feeds[id]
 		existing, exists := s.entries[id]
 		if exists && reflect.DeepEqual(existing.config, cfg) {
@@ -134,15 +221,49 @@ func (s *feedSchedule) Apply(feeds map[string]*feed.Config) (feedChanges, error)
 		}
 		changes.Added = append(changes.Added, id)
 		hasExplicitSchedule := cfg.CronSchedule != ""
-		if !hasExplicitSchedule || s.noBanner {
-			s.enqueue(cfg, "initial")
+		if !previouslyStopped[id] && (!hasExplicitSchedule || s.noBanner) {
+			sequence := uint64(0)
+			if queue, ok := s.queue.(lifecycleEnqueuer); ok {
+				sequence = queue.LifecycleSequence(id)
+			}
+			initial = append(initial, struct {
+				config   *feed.Config
+				sequence uint64
+			}{cfg, sequence})
 		}
 	}
 	sort.Strings(changes.Removed)
+	s.mu.Unlock()
+	for _, item := range initial {
+		if queue, ok := s.queue.(lifecycleEnqueuer); ok {
+			enqueued := queue.EnqueueIfLifecycleSequence(item.config, item.sequence)
+			log.WithFields(log.Fields{"feed_id": item.config.ID, "reason": "initial", "enqueued": enqueued}).Info("initial feed update requested")
+			continue
+		}
+		s.enqueue(item.config, "initial")
+	}
 	if len(result) > 0 {
 		return changes, errors.New(strings.Join(result, "; "))
 	}
 	return changes, nil
+}
+
+// FeedSchedule describes how a feed is scheduled.
+type FeedSchedule struct {
+	Spec string
+	// NextRun is zero when the feed is not scheduled or cron has not started.
+	NextRun time.Time
+}
+
+// Lookup returns the schedule of a feed.
+func (s *feedSchedule) Lookup(id string) (FeedSchedule, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	scheduled, ok := s.entries[id]
+	if !ok {
+		return FeedSchedule{}, false
+	}
+	return FeedSchedule{Spec: feedCronSchedule(scheduled.config), NextRun: s.cron.Entry(scheduled.entry).Next}, true
 }
 
 func (s *feedSchedule) enqueue(cfg *feed.Config, reason string) {
@@ -163,14 +284,17 @@ func (s *feedSchedule) enqueue(cfg *feed.Config, reason string) {
 type feedUpdater interface {
 	SetFeeds(feeds map[string]*feed.Config)
 	SetKeys(keys map[model.Provider]feed.KeyProvider)
+	SetRumbleCookiesFile(path string)
 }
 
-// configReloader re-reads the configuration file and applies the parts that can change while
-// running: feeds (including per-feed settings) and API tokens. Other sections need a restart,
-// and a warning is logged when they change. An invalid configuration is rejected and the running
-// configuration is kept.
+// configReloader composes the configuration from the file and the management store
+// (managedConfig) and applies the parts that can change while running: feeds (including per-feed
+// settings) and the global cleanup default from the store, and API tokens and the Rumble cookies
+// file from the configuration file. Other sections need a restart, and a warning is logged when they
+// change. An invalid configuration is rejected and the running configuration is kept.
 type configReloader struct {
 	path        string
+	source      *managedConfig
 	updater     feedUpdater
 	schedule    *feedSchedule
 	validate    func(*Config) error
@@ -178,6 +302,39 @@ type configReloader struct {
 
 	mu      sync.Mutex
 	current *Config
+	// startup is the configuration Podsync started with. Restart-only sections are compared
+	// against it, so a pending restart stays visible across later reloads.
+	startup *Config
+	// appliedHash identifies the composed content currently applied; unchanged content is not
+	// reloaded again (for example when the file watcher sees an admin save).
+	appliedHash string
+}
+
+// configContentHash identifies a version of configuration content.
+func configContentHash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// PendingRestart lists sections whose applied changes only take effect after a restart.
+func (r *configReloader) PendingRestart() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return restartOnlyChanges(r.startupConfig(), r.current)
+}
+
+func (r *configReloader) startupConfig() *Config {
+	if r.startup == nil {
+		r.startup = r.current
+	}
+	return r.startup
+}
+
+// Current returns the running configuration.
+func (r *configReloader) Current() *Config {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.current
 }
 
 // FeedCount returns the number of feeds in the running configuration.
@@ -187,37 +344,58 @@ func (r *configReloader) FeedCount() int {
 	return len(r.current.Feeds)
 }
 
-// Reload loads the configuration file and applies it.
-func (r *configReloader) Reload(reason string) error {
+// Reload composes the configuration and applies it. It returns the feed changes; content that is
+// already applied is skipped. File edits to management settings are not applied; they are logged
+// once per start.
+func (r *configReloader) Reload(reason string) (feedChanges, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	logger := log.WithFields(log.Fields{"config": r.path, "reason": reason})
-	cfg, err := LoadConfig(r.path)
-	if err != nil {
+	fail := func(err error) (feedChanges, error) {
 		logger.WithError(err).Error("configuration reload failed; keeping the running configuration")
-		return err
+		return feedChanges{}, err
+	}
+
+	ctx := context.Background()
+	fileData, err := os.ReadFile(r.path)
+	if err != nil {
+		return fail(err)
+	}
+	r.source.warnFileDrift(ctx, fileData)
+	data, err := r.source.compose(ctx, fileData)
+	if err != nil {
+		return fail(err)
+	}
+	hash := configContentHash(data)
+	if r.appliedHash != "" && hash == r.appliedHash {
+		logger.Debug("configuration unchanged; nothing to reload")
+		return feedChanges{}, nil
+	}
+	cfg, err := loadConfigData(r.path, data)
+	if err != nil {
+		return fail(err)
 	}
 	if r.validate != nil {
 		if err := r.validate(cfg); err != nil {
-			logger.WithError(err).Error("configuration reload failed; keeping the running configuration")
-			return err
+			return fail(err)
 		}
 	}
 	keys, err := newKeyProviders(cfg.Tokens)
 	if err != nil {
-		logger.WithError(err).Error("configuration reload failed; keeping the running configuration")
-		return err
+		return fail(err)
 	}
 
-	for _, section := range restartOnlyChanges(r.current, cfg) {
+	for _, section := range restartOnlyChanges(r.startupConfig(), cfg) {
 		logger.Warnf("changes to [%s] take effect after Podsync is restarted", section)
 	}
 
 	r.updater.SetKeys(keys)
+	r.updater.SetRumbleCookiesFile(cfg.Providers.Rumble.CookiesFile)
 	r.updater.SetFeeds(cfg.Feeds)
 	changes, scheduleErr := r.schedule.Apply(cfg.Feeds)
 	r.current = cfg
+	r.appliedHash = hash
 
 	logger.WithFields(log.Fields{
 		"feeds":   len(cfg.Feeds),
@@ -226,7 +404,7 @@ func (r *configReloader) Reload(reason string) error {
 		"removed": changes.Removed,
 	}).Info("configuration reloaded")
 	if len(cfg.Feeds) == 0 {
-		logger.Warn("No feeds are configured; add [feeds.<id>] sections to the configuration file.")
+		logger.Warn("No feeds are configured; add them in the admin interface, or add [feeds.<id>] sections to the configuration file and run podsync --reimport.")
 	}
 	if r.afterReload != nil && !changes.empty() {
 		r.afterReload(changes)
@@ -234,7 +412,7 @@ func (r *configReloader) Reload(reason string) error {
 	if scheduleErr != nil {
 		logger.WithError(scheduleErr).Error("some feeds could not be scheduled")
 	}
-	return scheduleErr
+	return changes, scheduleErr
 }
 
 // restartOnlyChanges lists configuration sections that differ between two configurations but are
@@ -251,6 +429,7 @@ func restartOnlyChanges(before, after *Config) []string {
 		{"log", before.Log, after.Log},
 		{"signatures", before.Signatures, after.Signatures},
 		{"audiobookshelf", before.Audiobookshelf, after.Audiobookshelf},
+		{"admin", before.Admin, after.Admin},
 	}
 	var changed []string
 	for _, section := range sections {

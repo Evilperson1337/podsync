@@ -9,6 +9,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var (
@@ -85,23 +86,6 @@ func TestLocal_Delete(t *testing.T) {
 	assert.True(t, errors.Is(err, os.ErrNotExist))
 }
 
-func TestLocal_copyFile(t *testing.T) {
-	reader := bytes.NewReader([]byte{1, 2, 4})
-	tmpDir, err := os.MkdirTemp("", "")
-	assert.NoError(t, err)
-
-	file := filepath.Join(tmpDir, "1")
-
-	l := &Local{}
-	size, err := l.copyFile(reader, file)
-	assert.NoError(t, err)
-	assert.EqualValues(t, 3, size)
-
-	stat, err := os.Stat(file)
-	assert.NoError(t, err)
-	assert.EqualValues(t, 3, stat.Size())
-}
-
 func TestLocalBeginPublishCommitAndAbort(t *testing.T) {
 	tmpDir, err := os.MkdirTemp("", "")
 	assert.NoError(t, err)
@@ -127,4 +111,35 @@ func TestLocalBeginPublishCommitAndAbort(t *testing.T) {
 	assert.NoError(t, session.Abort())
 	_, err = os.Stat(filepath.Join(tmpDir, "1", "abort"))
 	assert.True(t, os.IsNotExist(err))
+}
+
+func TestLocalRejectsEscapingNames(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(filepath.Dir(root), "outside-secret.txt")
+	require.NoError(t, os.WriteFile(outside, []byte("secret"), 0600))
+	stor, err := NewLocal(root, false)
+	require.NoError(t, err)
+
+	for _, name := range []string{"../outside-secret.txt", "feed/../../outside-secret.txt", `..\outside-secret.txt`, "/outside-secret.txt", `feed\..\outside-secret.txt`, "feed/\x00x"} {
+		_, err := stor.Open("/" + name)
+		assert.Error(t, err, name)
+		_, err = stor.Open(name)
+		assert.Error(t, err, name)
+		_, err = stor.BeginPublish(testCtx, name)
+		assert.Error(t, err, name)
+		assert.Error(t, stor.Delete(testCtx, name), name)
+	}
+	data, err := os.ReadFile(outside)
+	require.NoError(t, err)
+	assert.Equal(t, "secret", string(data), "outside files are never read, written or deleted")
+
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "my show"), 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "my show", "ep 1.m4a"), []byte("audio"), 0644))
+	written, err := stor.Create(testCtx, "my show/ep 2.m4a", bytes.NewBufferString("audio2"))
+	require.NoError(t, err)
+	assert.EqualValues(t, 6, written)
+	file, err := stor.Open("my show/ep 1.m4a")
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+	assert.NoError(t, stor.Delete(testCtx, "my show/ep 2.m4a"))
 }

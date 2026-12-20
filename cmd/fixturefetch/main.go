@@ -1,3 +1,7 @@
+// Command fixturefetch downloads one or more URLs and saves sanitized copies (scripts stripped,
+// volatile timestamps normalized) as test fixtures, alongside the response headers. It is a
+// developer tool for refreshing pkg/builder's scraper test fixtures and is not part of the podsync
+// binary.
 package main
 
 import (
@@ -93,9 +97,18 @@ func fetchFixture(client *http.Client, outDir string, rawURL string) error {
 }
 
 func scrubFixture(input []byte) []byte {
-	// Remove large inline scripts to stabilize fixtures
-	scriptRe := regexp.MustCompile(`(?is)<script[^>]*>.*?</script>`)
-	cleaned := scriptRe.ReplaceAll(input, []byte(""))
+	// Remove large inline scripts to stabilize fixtures, but keep JSON data blocks: Rumble renders
+	// its listing from an embedded application/json grid, and fixtures without it cannot exercise
+	// the parser the way live pages do.
+	scriptRe := regexp.MustCompile(`(?is)<script([^>]*)>.*?</script>`)
+	jsonTypeRe := regexp.MustCompile(`(?i)type\s*=\s*["']application/json["']`)
+	cleaned := scriptRe.ReplaceAllFunc(input, func(script []byte) []byte {
+		attrs := scriptRe.FindSubmatch(script)[1]
+		if jsonTypeRe.Match(attrs) {
+			return script
+		}
+		return nil
+	})
 
 	// Normalize timestamps in data attributes (best-effort)
 	stampRe := regexp.MustCompile(`data-[a-zA-Z0-9_-]+="\d{10,}"`)
