@@ -30,15 +30,22 @@ export function mountRecoveryVault({ api, states, operations, search = "", repla
   let planning = new URLSearchParams(search).get("restore") || "";
   let vault = null;
   const heading = h("h1", { tabindex: "-1" }, "Recovery Vault");
-  const status = h("div", {});
+  const status = h("div", { class: "ps-vault-status" });
   const notice = h("div", { role: "status", class: "ps-vault-notice" });
   const create = h("button", { type: "button", class: "ps-primary", onclick: createBackup }, "Create backup");
   const keyHost = h("div", {});
   const backupsHost = h("div", {});
-  const restoreHost = h("section", { class: "ps-vault-restore", "aria-label": "Restore" });
-  const page = h("div", { class: "ps-page ps-recovery-vault" }, heading,
-    h("p", { class: "ps-muted" }, "Encrypted backups of the management database: feeds, settings, users, the episode ledger and history. Media stays in storage; a backup records its checksums."),
-    status, notice, create, keyHost, h("h2", {}, "Backups"), backupsHost, restoreHost);
+  const restoreHost = h("section", { class: "ps-vault-restore ps-vault-section", "aria-label": "Restore" });
+  const page = h("div", { class: "ps-page ps-recovery-vault" },
+    h("header", { class: "ps-vault-head" },
+      h("p", { class: "ps-eyebrow" }, "Manage / Backup"),
+      heading,
+      h("p", { class: "ps-muted" }, "Encrypted backups of the management database: feeds, settings, users, the episode ledger and history. Media stays in storage; a backup records its checksums."),
+      h("div", { class: "ps-vault-head-actions" }, create)),
+    status, notice,
+    h("section", { class: "ps-vault-section", "aria-labelledby": "vault-backups-heading" },
+      h("h2", { id: "vault-backups-heading" }, "Backups"), keyHost, backupsHost),
+    restoreHost);
 
   // refused shows a refusal in the server's words: a 4xx or 507 says what to change.
   function refused(outcome, host, fallback) {
@@ -96,8 +103,8 @@ export function mountRecoveryVault({ api, states, operations, search = "", repla
           passed ? h("button", { type: "button", "aria-label": `Plan restore of ${backup.id}`, onclick: () => choose(backup.id) }, "Plan restore") : null]
         : [];
       return h("li", { class: "ps-vault-backup", "data-backup": backup.id },
-        h("div", {}, h("strong", {}, backup.id), h("span", { class: "ps-muted" }, `${formatDate(backup.created_at)} · ${size(backup.size)}`)),
-        h("span", {}, passed ? `Rehearsal passed ${formatDate(passed.created_at)}` : "Not rehearsed"),
+        h("div", {}, h("code", { class: "ps-vault-backup-id" }, backup.id), h("span", { class: "ps-muted" }, `${formatDate(backup.created_at)} · ${size(backup.size)}`)),
+        h("span", { class: `ps-vault-rehearsal ps-status ${passed ? "tone-success" : "tone-neutral"}` }, passed ? `Rehearsal passed ${formatDate(passed.created_at)}` : "Not rehearsed"),
         h("div", { class: "ps-vault-actions" }, actions));
     })));
   }
@@ -126,7 +133,7 @@ export function mountRecoveryVault({ api, states, operations, search = "", repla
         h("dt", {}, "Media checksums verified"), h("dd", {}, String(plan.rehearsal.media_objects)),
         h("dt", {}, "Database SHA-256"), h("dd", {}, h("code", {}, plan.rehearsal.database_sha256))),
       h("h3", {}, "What a restore does"),
-      h("ul", {}, plan.effects.map((effect) => h("li", {}, effect))),
+      h("ul", { class: "ps-vault-effects" }, plan.effects.map((effect) => h("li", {}, effect))),
       typedConfirmation({ confirm: plan.confirm, actionLabel: "Restore this backup", onConfirm: (typed) => restore(plan, typed, result) }),
       result,
       h("button", { type: "button", onclick: () => { choose(""); create.focus(); } }, "Cancel"));

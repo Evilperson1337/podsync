@@ -56,6 +56,9 @@ test("versions, what runs, self-update off and the allowed hooks are shown", asy
   const rows = [...page.querySelectorAll(".ps-engine-version")];
   assert.deepEqual(rows.map((row) => row.getAttribute("data-version")), ["2026.02.01", "2026.01.01", "system"]);
   assert.equal(rows[0].querySelector(".ps-engine-status").textContent, "Running");
+  const runningStatus = rows[0].querySelector(".ps-engine-status");
+  assert.ok(runningStatus.classList.contains("ps-status"));
+  assert.ok(runningStatus.classList.contains("tone-success"));
   assert.match(rows[2].textContent, /Deployment binary/);
   assert.match(page.textContent, /Off\. Nothing is fetched/);
   assert.deepEqual(buttons(page), ["Pin 2026.02.01", "Roll back to 2026.01.01", "Pin 2026.01.01", "Roll back to Deployment binary", "Pin Deployment binary"]);
@@ -111,6 +114,9 @@ test("a missing binary cannot be chosen, and a custom binary offers no changes",
   let { page } = setup({ engine: missing });
   await settle();
   assert.equal(page.querySelector('[data-version="2026.01.01"] .ps-engine-status').textContent, "Missing from disk");
+  const missingStatus = page.querySelector('[data-version="2026.01.01"] .ps-engine-status');
+  assert.ok(missingStatus.classList.contains("ps-status"));
+  assert.ok(missingStatus.classList.contains("tone-warning"));
   assert.equal(page.querySelector('[data-version="2026.01.01"] button'), null);
 
   reset();

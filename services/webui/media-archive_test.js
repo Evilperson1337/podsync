@@ -53,6 +53,18 @@ test("the scan is tracked and only a completed inventory shows checksums", async
   assert.match(page.textContent, /checksum/);
 });
 
+test("storage search stays hidden until a completed inventory is drawn", async () => {
+  const { page, complete } = setup();
+  await settle();
+  const search = page.querySelector('input[type="search"]');
+  assert.equal(search.parentNode.hidden, true, "no search before an inventory exists");
+  assert.ok(page.querySelector(".ps-media-archive-command"), "migration command has its block class");
+  complete();
+  await settle();
+  assert.equal(search.parentNode.hidden, false, "search appears with a completed inventory");
+  assert.ok(page.querySelector('label input[type="search"]'), "the search input stays in the inventory section");
+});
+
 // type puts text in the typed confirmation's field as a user would.
 function type(page, text) {
   const input = page.querySelector(".ps-typed-confirm input");

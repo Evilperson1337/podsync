@@ -46,23 +46,25 @@ export function mountEngineRoom({ api, states }) {
   let snapshot = null;
   const heading = h("h1", { tabindex: "-1" }, "Engine Room");
   const confirm = h("ps-confirm");
-  const status = h("div", {});
+  const status = h("div", { class: "ps-engine-status-host" });
   const notice = h("div", { role: "status", class: "ps-engine-notice" });
-  const updateHost = h("div", {});
+  const updateHost = h("div", { class: "ps-engine-update" });
   const versionsHost = h("div", {});
   const historyHost = h("div", {});
   const hooksHost = h("div", {});
   const page = h(
     "div",
     { class: "ps-page ps-engine-room" },
-    heading,
-    h("p", { class: "ps-muted" }, "Podsync keeps the last three downloader versions it fetched, beside the deployment's own binary, so a bad release can be rolled back."),
+    h("header", { class: "ps-engine-head" },
+      h("p", { class: "ps-eyebrow" }, "Manage / Engine"),
+      heading,
+      h("p", { class: "ps-muted" }, "Podsync keeps the last three downloader versions it fetched, beside the deployment's own binary, so a bad release can be rolled back.")),
     status,
     notice,
-    h("section", { "aria-labelledby": "er-update" }, h("h2", { id: "er-update" }, "Self-update"), updateHost),
-    h("section", { "aria-labelledby": "er-versions" }, h("h2", { id: "er-versions" }, "Downloader versions"), versionsHost),
-    h("section", { "aria-labelledby": "er-history" }, h("h2", { id: "er-history" }, "Recent changes"), historyHost),
-    h("section", { "aria-labelledby": "er-hooks" }, h("h2", { id: "er-hooks" }, "Allowed hooks"), hooksHost),
+    h("section", { class: "ps-engine-section", "aria-labelledby": "er-update" }, h("h2", { id: "er-update" }, "Self-update"), updateHost),
+    h("section", { class: "ps-engine-section", "aria-labelledby": "er-versions" }, h("h2", { id: "er-versions" }, "Downloader versions"), versionsHost),
+    h("section", { class: "ps-engine-section", "aria-labelledby": "er-history" }, h("h2", { id: "er-history" }, "Recent changes"), historyHost),
+    h("section", { class: "ps-engine-section", "aria-labelledby": "er-hooks" }, h("h2", { id: "er-hooks" }, "Allowed hooks"), hooksHost),
     confirm,
   );
 
@@ -86,11 +88,13 @@ export function mountEngineRoom({ api, states }) {
         if (version.pinned) actions.push(h("button", { type: "button", onclick: unpin }, `Unpin ${name}`));
         else if (version.available && !pinned) actions.push(h("button", { type: "button", onclick: () => pin(version) }, `Pin ${name}`));
       }
+      const stateText = statusOf(version, snapshot.running);
+      const tone = !version.available ? "warning" : version.id === snapshot.running ? "success" : version.pinned ? "info" : "neutral";
       return h(
         "li",
         { class: "ps-engine-version", "data-version": version.id },
         h("div", {}, h("strong", {}, name), version.installed_at ? h("span", { class: "ps-muted" }, ` installed ${formatDate(version.installed_at)}`) : h("span", { class: "ps-muted" }, " from the deployment")),
-        h("span", { class: "ps-engine-status" }, statusOf(version, snapshot.running)),
+        h("span", { class: `ps-engine-status ps-status tone-${tone}` }, stateText),
         h("div", { class: "ps-engine-actions" }, actions),
       );
     });

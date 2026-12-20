@@ -34,13 +34,16 @@ export function mountSunsetDesk({ api, states, search = "", replace }) {
   let mounted = true;
   let deleting = new URLSearchParams(search).get("delete") ?? "";
   const heading = h("h1", { tabindex: "-1" }, "Sunset Desk");
-  const status = h("div");
-  const notice = h("p", { role: "status" });
-  const feedsHost = h("section", { "aria-labelledby": "sunset-feeds" });
-  const planHost = h("section", { "aria-label": "Deletion plan" });
+  const status = h("div", { class: "ps-sunset-status" });
+  const notice = h("p", { role: "status", class: "ps-sunset-notice" });
+  const feedsHost = h("section", { class: "ps-sunset-section", "aria-labelledby": "sunset-feeds" });
+  const planHost = h("section", { class: "ps-sunset-section ps-sunset-plan", "aria-label": "Deletion plan" });
   const confirm = h("ps-confirm");
-  const page = h("div", { class: "ps-page" }, heading,
-    h("p", {}, "Pause and resume synchronization, archive it to freeze automatic retention cleanup, unpublish or republish public RSS independently, or retire the configuration without deleting media or history. Restoring a retired feed returns it paused and unpublished until you resume and republish it. A retired feed can be deleted permanently after a Recovery Vault backup."),
+  const page = h("div", { class: "ps-page ps-sunset-desk" },
+    h("header", { class: "ps-sunset-head" },
+      h("p", { class: "ps-eyebrow" }, "Manage / Sunset"),
+      heading,
+      h("p", {}, "Pause and resume synchronization, archive it to freeze automatic retention cleanup, unpublish or republish public RSS independently, or retire the configuration without deleting media or history. Restoring a retired feed returns it paused and unpublished until you resume and republish it. A retired feed can be deleted permanently after a Recovery Vault backup.")),
     status, notice, feedsHost, planHost, confirm);
 
   // refused shows a refusal or failure in the server's words, falling back to the shared states.
@@ -118,14 +121,14 @@ export function mountSunsetDesk({ api, states, search = "", replace }) {
         h("dt", {}, "Signal rules"), h("dd", {}, plan.records.signal_rules.length ? plan.records.signal_rules.map((rule) => rule.name).join(", ") : "None")),
       ...(plan.files.length ? [h("details", {}, h("summary", {}, `The ${plan.files.length} files`),
         h("ul", { class: "ps-deletion-files" }, plan.files.map((file) => h("li", {}, h("code", {}, file.name), ` ${size(file.size)}`))))] : []),
-      ...(records.length ? [h("details", {}, h("summary", {}, "Management records"), h("ul", {}, records))] : []),
+      ...(records.length ? [h("details", {}, h("summary", {}, "Management records"), h("ul", { class: "ps-deletion-records" }, records))] : []),
       ...(blockers.length ? [h("section", { class: "ps-deletion-blockers" },
         h("h3", {}, "Deletion is blocked"),
         h("p", {}, "Resolve these blockers before deleting this feed. Nothing can be deleted yet."),
         h("ul", { "aria-label": "Deletion blockers" }, blockers.map((blocker) =>
           h("li", {}, h("strong", {}, blocker.kind), h("span", {}, blocker.message)))))] : []),
       h("h3", {}, "What deletion does"),
-      h("ul", {}, plan.effects.map((effect) => h("li", {}, effect))),
+      h("ul", { class: "ps-deletion-effects" }, plan.effects.map((effect) => h("li", {}, effect))),
       ...(blockers.length
         ? [h("p", { class: "ps-muted" }, "The delete confirmation stays disabled until these blockers are resolved.")]
         : [typedConfirmation({ confirm: plan.confirm, actionLabel: `Delete ${plan.feed.id} permanently`, onConfirm: (typed) => remove(plan, typed, result) })]),
@@ -159,22 +162,36 @@ export function mountSunsetDesk({ api, states, search = "", replace }) {
     return words;
   }
 
+  function summaryText(feeds) {
+    const count = (field) => feeds.filter((plan) => plan.feed[field]).length;
+    const parts = [`${feeds.length} ${feeds.length === 1 ? "feed" : "feeds"}`];
+    for (const [field, word] of [["paused_at", "paused"], ["archived_at", "archived"], ["unpublished_at", "unpublished"], ["retired_at", "retired"]]) {
+      const total = count(field);
+      if (total) parts.push(`${total} ${word}`);
+    }
+    return parts.join(" · ");
+  }
+
   function row(plan) {
     const id = plan.feed.id;
     if (plan.feed.deleting_at) {
-      return h("li", {}, h("strong", {}, id), h("span", {}, " · Deletion stopped partway "),
-        h("button", { type: "button", onclick: () => choose(id) }, `Finish deleting ${id}`));
+      return h("li", { class: "ps-sunset-row" },
+        h("strong", { class: "ps-sunset-feed" }, id),
+        h("span", { class: "ps-sunset-states ps-status tone-warning" }, "Deletion stopped partway"),
+        h("div", { class: "ps-sunset-actions" },
+          h("button", { type: "button", onclick: () => choose(id) }, `Finish deleting ${id}`)));
     }
     const statesText = lifecycleStates(plan.feed);
     const actions = actionsOf(plan);
-    return h("li", {},
-      h("strong", {}, id),
-      h("span", { class: "ps-sunset-states" }, " · ", statesText.length ? statesText.join(" · ") : "Updating"),
+    const tone = plan.feed.retired_at ? "tone-danger" : plan.feed.unpublished_at ? "tone-warning" : (plan.feed.paused_at || plan.feed.archived_at) ? "tone-info" : "tone-success";
+    return h("li", { class: "ps-sunset-row" },
+      h("strong", { class: "ps-sunset-feed" }, id),
+      h("span", { class: `ps-sunset-states ps-status ${tone}` }, statesText.length ? statesText.join(" · ") : "Updating"),
       h("div", { class: "ps-sunset-actions" }, ...actions.map((actionPlan) => {
         const label = actionPlan.label ?? ACTION_LABELS[actionPlan.action] ?? actionPlan.action;
         return h("button", { type: "button", onclick: () => change(plan, actionPlan) }, `${label} ${id}`);
-      })),
-      plan.feed.retired_at ? h("button", { type: "button", onclick: () => choose(id) }, `Plan deletion of ${id}`) : null);
+      }),
+      plan.feed.retired_at ? h("button", { type: "button", onclick: () => choose(id) }, `Plan deletion of ${id}`) : null));
   }
 
   async function load() {
@@ -187,6 +204,7 @@ export function mountSunsetDesk({ api, states, search = "", replace }) {
     status.replaceChildren();
     const feeds = outcome.body.feeds ?? [];
     feedsHost.replaceChildren(h("h2", { id: "sunset-feeds" }, "Feeds"),
+      ...(feeds.length ? [h("p", { class: "ps-sunset-summary" }, summaryText(feeds))] : []),
       feeds.length ? h("ul", { class: "ps-sunset-feeds" }, feeds.map(row)) : h("p", {}, "No feeds are configured."));
   }
 

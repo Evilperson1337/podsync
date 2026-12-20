@@ -104,6 +104,7 @@ test("independent lifecycle states and available actions are shown and confirmed
   shell.stage.append(view.page);
   await settle();
   assert.match(view.page.textContent, /Paused · Unpublished/);
+  assert.equal(view.page.querySelector(".ps-sunset-summary").textContent, "1 feed · 1 paused · 1 unpublished");
   assert.ok([...view.page.querySelectorAll("button")].find((node) => node.textContent === "Pause one"));
   assert.ok([...view.page.querySelectorAll("button")].find((node) => node.textContent === "Unpublish one"));
   let message = "";

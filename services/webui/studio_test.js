@@ -289,6 +289,8 @@ test("without a feed the studio lists every feed with its status, linking to its
     ["Brand New", "/app/publishing/fresh", "running"],
   ]);
   assert.match(page.querySelector(".ps-studio-rack").textContent, /The source answered 403/);
+  const metas = page.querySelectorAll(".ps-studio-rack li .ps-studio-rack-meta").map((node) => node.textContent);
+  assert.deepEqual(metas, ["Every 6 hours · 2 episodes", "Not scheduled · 0 episodes", "Not scheduled · 0 episodes"]);
 });
 
 test("with no feeds the studio is the shared empty state with Add feed", async () => {

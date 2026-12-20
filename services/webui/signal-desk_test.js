@@ -23,6 +23,12 @@ test("rule builder offers only catalogue events and sends the chosen feed", asyn
   await settle();
   assert.match(view.page.textContent, /Update failed/);
   assert.doesNotMatch(view.page.textContent, /expression/i);
+  const forms = view.page.querySelectorAll("form");
+  assert.equal(forms.length, 2, "rule editor and webhook forms keep their order");
+  assert.ok(view.page.querySelector(".ps-signal-editor"), "rule editor is a panel");
+  assert.ok(forms[0].querySelector(".ps-signal-fields"), "rule fields are grouped");
+  assert.ok(forms[0].querySelector(".ps-signal-fieldset"), "events are in a styled fieldset");
+  assert.equal(forms[0].querySelector('label[for="signal-name"]').textContent, "Rule name");
   view.page.querySelector("#signal-name").value = "Only one";
   view.page.querySelector('input[type="checkbox"]').checked = true;
   view.page.querySelector("#signal-feed").value = "one";
@@ -106,6 +112,7 @@ test("editing a rule restores policy fields and the rule list shows them", async
   assert.match(view.page.textContent, /aggregate 30 min/);
   assert.match(view.page.textContent, /cooldown 15 min/);
   assert.match(view.page.textContent, /reason provider_down/);
+  assert.ok(view.page.querySelector(".ps-signal-list .ps-signal-row"), "rules use styled list rows");
   [...view.page.querySelectorAll("button")].find((node) => node.textContent === "Edit Grouped").click();
   assert.equal(view.page.querySelector("#signal-policy").value, "aggregate");
   assert.equal(view.page.querySelector("#signal-group-window").value, "30");

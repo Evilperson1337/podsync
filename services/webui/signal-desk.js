@@ -33,21 +33,26 @@ const policyText = (rule) => {
   if (policy === "suppress") return "suppress";
   return "immediate";
 };
+const field = (id, text, control) => h("div", { class: "ps-signal-field" }, h("label", { for: id }, text), control);
+const check = (control, text) => h("label", { class: "ps-signal-check" }, control, ` ${text}`);
 
 export function mountSignalDesk({ api, states }) {
   let mounted = true;
   const heading = h("h1", { tabindex: "-1" }, "Signal Desk");
-  const status = h("div");
-  const notice = h("p", { role: "status" });
-  const editor = h("section", { "aria-labelledby": "signal-rule-heading" });
-  const rulesHost = h("section", { "aria-labelledby": "signal-rules-heading" });
-  const incidentsHost = h("section", { "aria-labelledby": "signal-incidents-heading" });
-  const settingsHost = h("section", { "aria-labelledby": "signal-settings-heading" });
-  const eventsHost = h("section", { "aria-labelledby": "signal-events-heading" });
-  const webhooksHost = h("section", { "aria-labelledby": "signal-webhooks-heading" });
+  const status = h("div", { class: "ps-signal-status" });
+  const notice = h("p", { role: "status", class: "ps-signal-notice" });
+  const editor = h("section", { class: "ps-signal-section ps-signal-editor", "aria-labelledby": "signal-rule-heading" });
+  const rulesHost = h("section", { class: "ps-signal-section", "aria-labelledby": "signal-rules-heading" });
+  const incidentsHost = h("section", { class: "ps-signal-section", "aria-labelledby": "signal-incidents-heading" });
+  const settingsHost = h("section", { class: "ps-signal-section", "aria-labelledby": "signal-settings-heading" });
+  const eventsHost = h("section", { class: "ps-signal-section", "aria-labelledby": "signal-events-heading" });
+  const webhooksHost = h("section", { class: "ps-signal-section", "aria-labelledby": "signal-webhooks-heading" });
   const confirm = h("ps-confirm");
-  const page = h("div", { class: "ps-page" }, heading,
-    h("p", {}, "Choose which events matter and where their webhooks go."),
+  const page = h("div", { class: "ps-page ps-signal-desk" },
+    h("header", { class: "ps-signal-head" },
+      h("p", { class: "ps-eyebrow" }, "Operate / Signals"),
+      heading,
+      h("p", {}, "Choose which events matter and where their webhooks go.")),
     status, notice, editor, rulesHost, incidentsHost, settingsHost, webhooksHost, eventsHost, confirm);
   let incidentRows = [];
   let incidentHasMore = false;
@@ -92,12 +97,13 @@ export function mountSignalDesk({ api, states }) {
     settingsHost.replaceChildren(
       h("h2", { id: "signal-settings-heading" }, "Delivery settings"),
       h("p", {}, "Quiet hours, daily digest hour and critical fallback are management settings. Times are UTC. Critical events always bypass quiet hours, cooldown, aggregation and suppression."),
-      h("label", {}, enabled, " Quiet hours enabled"),
-      h("label", { for: "signal-quiet-start" }, "Quiet start (UTC)"), start,
-      h("label", { for: "signal-quiet-end" }, "Quiet end (UTC)"), end,
-      h("label", {}, fallback, " Critical fallback to enabled destinations when no rule matches"),
-      h("label", { for: "signal-digest-hour" }, "Daily digest hour (UTC 0–23)"), digest,
-      save,
+      h("div", { class: "ps-signal-fields" },
+        check(enabled, "Quiet hours enabled"),
+        field("signal-quiet-start", "Quiet start (UTC)", start),
+        field("signal-quiet-end", "Quiet end (UTC)", end),
+        check(fallback, "Critical fallback to enabled destinations when no rule matches"),
+        field("signal-digest-hour", "Daily digest hour (UTC 0–23)", digest)),
+      h("div", { class: "ps-signal-actions" }, save),
     );
   }
 
@@ -114,19 +120,20 @@ export function mountSignalDesk({ api, states }) {
     incidentsHost.replaceChildren(
       h("h2", { id: "signal-incidents-heading" }, "Incidents"),
       h("p", {}, "Repeated problems for the same feed and type stay together while they are within the grouping window. A successful update closes that feed's update failures."),
-      h("label", {}, "Grouping window in seconds", input),
-      h("button", { type: "button", onclick: async () => {
-        const value = Number(input.value);
-        if (!Number.isInteger(value) || value < 1 || value > 604800) { notice.textContent = "Choose 1 to 604800 seconds."; input.focus(); return; }
-        const outcome = await api.request(`${PATH}/incidents/settings`, { method: "PUT", body: { incident_window_seconds: value } });
-        if (!mounted) return;
-        if (!outcome.ok) { states.render(fromOutcome(outcome) ?? stateOf("failure", { message: "The incident window could not be saved." }), { host: status }); return; }
-        notice.textContent = "Incident window saved.";
-        states.announce("Incident window saved.");
-      } }, "Save window"),
-      incidentRows.length ? h("ul", {}, incidentRows.map((incident) => h("li", {},
-        `${incident.type} · ${incident.feed_id || "system"} · ${incident.event_count} events · ${incident.closed_at ? `closed (${incident.close_reason})` : "open"}`,
-        incident.closed_at ? null : h("button", { type: "button", onclick: async () => {
+      h("div", { class: "ps-signal-inline" },
+        h("label", { class: "ps-signal-field" }, "Grouping window in seconds", input),
+        h("button", { type: "button", onclick: async () => {
+          const value = Number(input.value);
+          if (!Number.isInteger(value) || value < 1 || value > 604800) { notice.textContent = "Choose 1 to 604800 seconds."; input.focus(); return; }
+          const outcome = await api.request(`${PATH}/incidents/settings`, { method: "PUT", body: { incident_window_seconds: value } });
+          if (!mounted) return;
+          if (!outcome.ok) { states.render(fromOutcome(outcome) ?? stateOf("failure", { message: "The incident window could not be saved." }), { host: status }); return; }
+          notice.textContent = "Incident window saved.";
+          states.announce("Incident window saved.");
+        } }, "Save window")),
+      incidentRows.length ? h("ul", { class: "ps-signal-list" }, incidentRows.map((incident) => h("li", { class: "ps-signal-row" },
+        h("span", { class: "ps-signal-row-main" }, `${incident.type} · ${incident.feed_id || "system"} · ${incident.event_count} events · ${incident.closed_at ? `closed (${incident.close_reason})` : "open"}`),
+        incident.closed_at ? null : h("div", { class: "ps-signal-row-actions" }, h("button", { type: "button", onclick: async () => {
           const accepted = await confirm.open({
             title: `Close ${incident.type} incident?`,
             message: "This incident is marked closed. A later problem opens a new incident.",
@@ -139,7 +146,7 @@ export function mountSignalDesk({ api, states }) {
           notice.textContent = "Incident closed.";
           states.announce("Incident closed.");
           load();
-        } }, `Close ${incident.type} incident for ${incident.feed_id || "system"}`)))) : h("p", {}, "No incidents yet."),
+        } }, `Close ${incident.type} incident for ${incident.feed_id || "system"}`))))) : h("p", {}, "No incidents yet."),
       ...(incidentHasMore ? [h("button", { type: "button", onclick: async () => {
         const last = incidentCursor;
         const query = new URLSearchParams({ before_id: String(last.id), before_closed: last.closed_at ? "1" : "0" });
@@ -176,13 +183,16 @@ export function mountSignalDesk({ api, states }) {
       if (!result.ok) { states.render(fromOutcome(result) ?? stateOf("failure", { message: "Webhook could not be saved." }), { host: status }); return; }
       notice.textContent = "Webhook saved.";
       load();
-    } }, h("label", { for: "webhook-name" }, "Name"), name,
-      h("label", { for: "webhook-reference" }, "URL reference"), reference,
-      h("p", {}, "Use env:NAME or file:PATH. The URL stays outside the management database. Its origin must be allowed by the deployment outbound policy."),
-      h("label", {}, enabled, " Enabled"), save);
+    } },
+      h("div", { class: "ps-signal-fields" },
+        field("webhook-name", "Name", name),
+        field("webhook-reference", "URL reference", reference),
+        h("p", { class: "ps-signal-note" }, "Use env:NAME or file:PATH. The URL stays outside the management database. Its origin must be allowed by the deployment outbound policy."),
+        check(enabled, "Enabled")),
+      h("div", { class: "ps-signal-actions" }, save));
     const attempts = h("div", { role: "status" });
     webhooksHost.replaceChildren(h("h2", { id: "signal-webhooks-heading" }, "Webhook delivery"), form,
-      h("label", {}, "Maximum attempts", h("input", { type: "number", min: "1", max: "32", value: String(data.max_attempts), onchange: async (event) => {
+      h("label", { class: "ps-signal-field ps-signal-max-attempts" }, "Maximum attempts", h("input", { type: "number", min: "1", max: "32", value: String(data.max_attempts), onchange: async (event) => {
         const value = Number(event.target.value);
         if (!Number.isInteger(value) || value < 1 || value > 32) { notice.textContent = "Choose 1 to 32 attempts."; return; }
         const result = await api.request("/api/v1/webhooks/settings", { method: "PUT", body: { max_attempts: value } });
@@ -191,32 +201,33 @@ export function mountSignalDesk({ api, states }) {
         notice.textContent = "Attempt limit saved.";
       } })),
       h("h3", {}, "Destinations"),
-      data.destinations.length ? h("ul", {}, data.destinations.map((destination) => h("li", {},
-        `${destination.name} · ${destination.enabled ? "on" : "off"} · ${destination.url_ref}`,
-        h("button", { type: "button", onclick: () => {
-          editingID = destination.id;
-          name.value = destination.name;
-          reference.value = destination.url_ref;
-          enabled.checked = destination.enabled;
-          save.textContent = "Save webhook";
-          name.focus();
-        } }, `Edit ${destination.name}`),
-        h("button", { type: "button", onclick: async () => {
-          const result = await api.request(`/api/v1/webhooks/${destination.id}`, { method: "DELETE" });
-          if (!mounted) return;
-          if (result.ok) { notice.textContent = "Webhook removed."; load(); }
-          else states.render(fromOutcome(result) ?? stateOf("failure"), { host: status });
-        } }, `Remove ${destination.name}`)))) : h("p", {}, "No webhook destinations yet."),
+      data.destinations.length ? h("ul", { class: "ps-signal-list" }, data.destinations.map((destination) => h("li", { class: "ps-signal-row" },
+        h("span", { class: "ps-signal-row-main" }, `${destination.name} · ${destination.enabled ? "on" : "off"} · ${destination.url_ref}`),
+        h("div", { class: "ps-signal-row-actions" },
+          h("button", { type: "button", onclick: () => {
+            editingID = destination.id;
+            name.value = destination.name;
+            reference.value = destination.url_ref;
+            enabled.checked = destination.enabled;
+            save.textContent = "Save webhook";
+            name.focus();
+          } }, `Edit ${destination.name}`),
+          h("button", { type: "button", onclick: async () => {
+            const result = await api.request(`/api/v1/webhooks/${destination.id}`, { method: "DELETE" });
+            if (!mounted) return;
+            if (result.ok) { notice.textContent = "Webhook removed."; load(); }
+            else states.render(fromOutcome(result) ?? stateOf("failure"), { host: status });
+          } }, `Remove ${destination.name}`))))) : h("p", {}, "No webhook destinations yet."),
       h("h3", {}, "Recent deliveries"),
-      data.deliveries.length ? h("ul", {}, data.deliveries.map((delivery) => h("li", {},
-        `${delivery.event.type} · ${delivery.event.id}${delivery.event_count ? ` · ${delivery.event_count} events` : ""} · ${delivery.status} · ${delivery.attempts} attempts${delivery.last_error_code ? ` · ${delivery.last_error_code}` : ""}`,
-        h("button", { type: "button", onclick: async () => {
+      data.deliveries.length ? h("ul", { class: "ps-signal-list" }, data.deliveries.map((delivery) => h("li", { class: "ps-signal-row" },
+        h("span", { class: "ps-signal-row-main" }, `${delivery.event.type} · ${delivery.event.id}${delivery.event_count ? ` · ${delivery.event_count} events` : ""} · ${delivery.status} · ${delivery.attempts} attempts${delivery.last_error_code ? ` · ${delivery.last_error_code}` : ""}`),
+        h("div", { class: "ps-signal-row-actions" }, h("button", { type: "button", onclick: async () => {
           const result = await api.request(`/api/v1/webhooks/attempts/${delivery.id}`);
           if (!mounted) return;
-          if (result.ok) attempts.replaceChildren(h("h4", {}, "Attempts"), h("ul", {}, result.body.map((item) => h("li", {},
-            `${item.number} · ${item.started_at} · ${item.finished_at || "outcome unknown"} · ${item.http_status || item.error_code || "pending"}`))));
+          if (result.ok) attempts.replaceChildren(h("h4", {}, "Attempts"), h("ul", { class: "ps-signal-list" }, result.body.map((item) => h("li", { class: "ps-signal-row" },
+            h("span", { class: "ps-signal-row-main" }, `${item.number} · ${item.started_at} · ${item.finished_at || "outcome unknown"} · ${item.http_status || item.error_code || "pending"}`)))));
           else states.render(fromOutcome(result) ?? stateOf("failure"), { host: attempts });
-        } }, `Show attempts for ${delivery.event.id}`)))) : h("p", {}, "No deliveries yet."), attempts);
+        } }, `Show attempts for ${delivery.event.id}`))))) : h("p", {}, "No deliveries yet."), attempts);
   }
 
   function draw(data, feeds) {
@@ -257,43 +268,46 @@ export function mountSignalDesk({ api, states }) {
       states.announce("Rule saved.");
       load();
     } },
-      h("label", { for: "signal-name" }, "Rule name"), name,
-      h("fieldset", {}, h("legend", {}, "Events"), types.map(({ label }) => label)),
-      h("label", { for: "signal-feed" }, "Feed"), feedSelect,
-      h("label", { for: "signal-severity" }, "Minimum severity"), severity,
-      h("label", { for: "signal-policy" }, "Delivery policy"), policy,
-      h("label", { for: "signal-group-window" }, "Grouping window (minutes)"), groupWindow,
-      h("label", { for: "signal-cooldown" }, "Cooldown (minutes)"), cooldown,
-      h("label", { for: "signal-reason" }, "Reason code (optional)"), reason,
-      h("p", {}, "A feed-specific rule replaces global rules for its feed. Conflicting enabled rules are refused before saving."),
-      h("label", {}, enabled, " Enabled"), save);
+      h("div", { class: "ps-signal-fields" },
+        field("signal-name", "Rule name", name),
+        h("fieldset", { class: "ps-signal-fieldset" }, h("legend", {}, "Events"), h("div", { class: "ps-signal-checks" }, types.map(({ label }) => label))),
+        field("signal-feed", "Feed", feedSelect),
+        field("signal-severity", "Minimum severity", severity),
+        field("signal-policy", "Delivery policy", policy),
+        field("signal-group-window", "Grouping window (minutes)", groupWindow),
+        field("signal-cooldown", "Cooldown (minutes)", cooldown),
+        field("signal-reason", "Reason code (optional)", reason),
+        h("p", { class: "ps-signal-note" }, "A feed-specific rule replaces global rules for its feed. Conflicting enabled rules are refused before saving."),
+        check(enabled, "Enabled")),
+      h("div", { class: "ps-signal-actions" }, save));
     editor.replaceChildren(h("h2", { id: "signal-rule-heading" }, "New rule"), form);
     rulesHost.replaceChildren(h("h2", { id: "signal-rules-heading" }, "Rules"),
-      data.rules.length ? h("ul", {}, data.rules.map((rule) => h("li", {},
-        `${rule.name}: ${rule.types.join(", ")} · ${rule.feed_id || "all feeds"} · ${rule.min_severity} · ${policyText(rule)}${rule.cooldown_seconds ? ` · cooldown ${Math.round(rule.cooldown_seconds / 60)} min` : ""}${rule.reason ? ` · reason ${rule.reason}` : ""}${rule.enabled ? "" : " · off"}`,
-        h("button", { type: "button", onclick: () => {
-          editingID = rule.id;
-          name.value = rule.name;
-          feedSelect.value = rule.feed_id || "";
-          severity.value = rule.min_severity;
-          policy.value = rule.policy || "immediate";
-          groupWindow.value = String(rule.group_window_seconds ? Math.max(1, Math.round(rule.group_window_seconds / 60)) : 15);
-          cooldown.value = String(Math.round((rule.cooldown_seconds || 0) / 60));
-          reason.value = rule.reason || "";
-          enabled.checked = rule.enabled;
-          for (const { item, box } of types) box.checked = rule.types.includes(item.type);
-          save.textContent = "Save rule";
-          name.focus();
-        } }, `Edit ${rule.name}`),
-        h("button", { type: "button", onclick: async () => {
-          const outcome = await api.request(`${PATH}/rules/${rule.id}`, { method: "DELETE" });
-          if (!mounted) return;
-          if (outcome.ok) { notice.textContent = "Rule removed."; load(); }
-          else showFailure(outcome, "The rule could not be removed.");
-        } }, `Remove ${rule.name}`)))) : h("p", {}, "No rules yet."));
+      data.rules.length ? h("ul", { class: "ps-signal-list" }, data.rules.map((rule) => h("li", { class: "ps-signal-row" },
+        h("span", { class: "ps-signal-row-main" }, `${rule.name}: ${rule.types.join(", ")} · ${rule.feed_id || "all feeds"} · ${rule.min_severity} · ${policyText(rule)}${rule.cooldown_seconds ? ` · cooldown ${Math.round(rule.cooldown_seconds / 60)} min` : ""}${rule.reason ? ` · reason ${rule.reason}` : ""}${rule.enabled ? "" : " · off"}`),
+        h("div", { class: "ps-signal-row-actions" },
+          h("button", { type: "button", onclick: () => {
+            editingID = rule.id;
+            name.value = rule.name;
+            feedSelect.value = rule.feed_id || "";
+            severity.value = rule.min_severity;
+            policy.value = rule.policy || "immediate";
+            groupWindow.value = String(rule.group_window_seconds ? Math.max(1, Math.round(rule.group_window_seconds / 60)) : 15);
+            cooldown.value = String(Math.round((rule.cooldown_seconds || 0) / 60));
+            reason.value = rule.reason || "";
+            enabled.checked = rule.enabled;
+            for (const { item, box } of types) box.checked = rule.types.includes(item.type);
+            save.textContent = "Save rule";
+            name.focus();
+          } }, `Edit ${rule.name}`),
+          h("button", { type: "button", onclick: async () => {
+            const outcome = await api.request(`${PATH}/rules/${rule.id}`, { method: "DELETE" });
+            if (!mounted) return;
+            if (outcome.ok) { notice.textContent = "Rule removed."; load(); }
+            else showFailure(outcome, "The rule could not be removed.");
+          } }, `Remove ${rule.name}`))))) : h("p", {}, "No rules yet."));
     eventsHost.replaceChildren(h("h2", { id: "signal-events-heading" }, "Recent events"),
-      data.events.length ? h("ul", {}, data.events.map((event) => h("li", {},
-        `${event.type} · ${event.severity}${event.feed_id ? ` · ${event.feed_id}` : ""} · ${event.occurred_at}`)))
+      data.events.length ? h("ul", { class: "ps-signal-list" }, data.events.map((event) => h("li", { class: "ps-signal-row" },
+        h("span", { class: "ps-signal-row-main" }, `${event.type} · ${event.severity}${event.feed_id ? ` · ${event.feed_id}` : ""} · ${event.occurred_at}`))))
         : h("p", {}, "No events yet."));
   }
 

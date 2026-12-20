@@ -45,14 +45,21 @@ export function mountMediaArchive({ api, states, feeds, operations, search = "",
   const feedHost = h("div", {});
   const scan = h("button", { type: "button", class: "ps-primary", onclick: scanStorage }, "Scan checksums");
   const searchInput = h("input", { type: "search", value: filter, "aria-label": "Search storage objects", oninput: (event) => { filter = event.target.value; limit = 50; keepQuery(); drawInventory(); } });
-  const page = h("div", { class: "ps-page ps-media-archive" }, heading,
-    h("p", { class: "ps-muted" }, "Read the storage inventory and its SHA-256 checksums. A scan reads every object and may take time; it changes no media."), scan, notice,
+  const searchLabel = h("label", { hidden: true }, "Search storage objects", searchInput);
+  const page = h("div", { class: "ps-page ps-media-archive" },
+    h("header", { class: "ps-media-archive-head" },
+      h("p", { class: "ps-eyebrow" }, "Manage / Archive"),
+      heading,
+      h("p", { class: "ps-muted" }, "Read the storage inventory and its SHA-256 checksums. A scan reads every object and may take time; it changes no media."),
+      h("div", { class: "ps-media-archive-actions" }, scan)),
+    notice,
     h("section", { "aria-labelledby": "archive-findings-heading" }, h("h2", { id: "archive-findings-heading" }, "Findings"), findingsHost),
     h("section", { "aria-labelledby": "archive-inventory-heading" }, h("h2", { id: "archive-inventory-heading" }, "Storage inventory"),
-      h("label", {}, "Search storage objects", searchInput), objectsHost),
-    h("section", {}, h("h2", {}, "Storage cleanup"), feedHost, cleanupNotice, previewHost),
-    h("section", {}, h("h2", {}, "Move local storage to S3"), h("p", {}, "Stop Podsync and prepare a copy of its configuration with the destination S3 storage section and serve = podsync. The offline command copies, verifies and switches storage last. It keeps all source files."),
-      h("pre", {}, "podsync --config config.toml --migrate-storage destination.toml\npodsync --config config.toml --migrate-storage destination.toml --apply"),
+      searchLabel, objectsHost),
+    h("section", { "aria-labelledby": "archive-cleanup-heading" }, h("h2", { id: "archive-cleanup-heading" }, "Storage cleanup"), feedHost, cleanupNotice, previewHost),
+    h("section", { "aria-labelledby": "archive-migration-heading" }, h("h2", { id: "archive-migration-heading" }, "Move local storage to S3"),
+      h("p", {}, "Stop Podsync and prepare a copy of its configuration with the destination S3 storage section and serve = podsync. The offline command copies, verifies and switches storage last. It keeps all source files."),
+      h("pre", { class: "ps-media-archive-command" }, "podsync --config config.toml --migrate-storage destination.toml\npodsync --config config.toml --migrate-storage destination.toml --apply"),
       h("p", { class: "ps-muted" }, "Repeat the same command to resume after an interruption. This flow keeps all source files; source deletion is not available here.")));
 
   function keepQuery() {
@@ -77,10 +84,12 @@ export function mountMediaArchive({ api, states, feeds, operations, search = "",
 
   function drawInventory() {
     if (!inventory?.scanned_at) {
+      searchLabel.hidden = true;
       objectsHost.replaceChildren();
       findingsHost.replaceChildren(h("p", { class: "ps-muted" }, "Scan storage to classify findings. The scan cache is cleared on server restart."));
       return states.render(stateOf("empty", { heading: "No completed inventory", message: "Scan storage to read object checksums. The scan cache is cleared on server restart." }), { host: objectsHost });
     }
+    searchLabel.hidden = false;
     drawFindings();
     const items = (inventory.objects ?? []).filter((item) => item.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
     const rows = items.slice(0, limit).map((item) => h("li", {}, h("strong", {}, item.name), h("span", { class: "ps-muted" }, `${item.size} bytes`), h("code", {}, item.sha256)));

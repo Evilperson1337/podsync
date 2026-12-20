@@ -64,6 +64,7 @@ test("backups list their rehearsal, and only a rehearsed backup offers a restore
   assert.equal(rows.length, 2);
   assert.match(rows[0].textContent, /Rehearsal passed/);
   assert.match(rows[1].textContent, /Not rehearsed/);
+  assert.ok(rows[0].querySelector(".ps-vault-rehearsal.ps-status"));
   assert.ok(button(page, `Plan restore of ${BACKUP}`));
   assert.equal(button(page, `Plan restore of ${OLDER}`), undefined);
   assert.ok(button(page, `Rehearse ${OLDER}`));
@@ -98,6 +99,7 @@ test("the restore shows its dry-run plan and runs only with the phrase typed exa
   assert.match(page.textContent, /Dry-run plan/);
   assert.match(page.textContent, /Media checksums verified3/);
   assert.match(page.textContent, /replaced by the backup's/);
+  assert.ok(page.querySelector(".ps-vault-effects"), "restore effects use a styled list");
   assert.match(page.querySelector(".ps-typed-confirm label").textContent, new RegExp(`Type restore ${BACKUP.replaceAll(".", "\\.")} to confirm`));
   const go = button(page, "Restore this backup");
   for (const near of [BACKUP, `Restore ${BACKUP}`, `restore  ${BACKUP}`, `restore ${OLDER}`]) {

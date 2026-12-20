@@ -115,15 +115,18 @@ export function mountStudio(ctx) {
   // --- The feed list, when no feed is chosen. ---
 
   function drawRack() {
-    const items = rack(data.feeds, data.operations).map(({ feed, status: state }) =>
-      h(
+    const items = rack(data.feeds, data.operations).map(({ feed, status: state }) => {
+      const total = Object.values(feed.episodes ?? {}).reduce((sum, count) => sum + (Number(count) || 0), 0);
+      const meta = `${describeSchedule(feed.schedule)} · ${plural(total, "episode")}`;
+      return h(
         "li",
         {},
         h("a", { href: href("publishing-feed", { feedId: feed.id }) }, feed.title),
         h("ps-status-label", { status: state }),
-        feed.last_failure && state === "failed" ? h("span", { class: "ps-muted" }, feed.last_failure) : null,
-      ),
-    );
+        h("span", { class: "ps-studio-rack-meta" }, meta),
+        feed.last_failure && state === "failed" ? h("span", { class: "ps-studio-rack-failure ps-muted" }, feed.last_failure) : null,
+      );
+    });
     body.replaceChildren(h("ul", { class: "ps-studio-rack", "aria-label": "Feeds" }, items));
   }
 
